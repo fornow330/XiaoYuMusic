@@ -46,10 +46,11 @@ object DesktopLyrics {
     fun canDraw(ctx: Context): Boolean =
         if (Build.VERSION.SDK_INT >= 23) Settings.canDrawOverlays(ctx) else true
 
+    /** @return 是否真的把浮窗挂上去了（没权限/系统拒绝 addView 都是 false） */
     @SuppressLint("ClickableViewAccessibility")
-    fun show(ctx: Context) {
-        if (isShowing) return
-        if (!canDraw(ctx)) return
+    fun show(ctx: Context): Boolean {
+        if (isShowing) return true
+        if (!canDraw(ctx)) return false
         val c = ctx.applicationContext
         appCtx = c
         val manager = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -140,13 +141,14 @@ object DesktopLyrics {
         try {
             manager.addView(tv, lp)
         } catch (e: Exception) {
-            return
+            return false
         }
         wm = manager
         view = tv
         params = lp
         handler.removeCallbacks(ticker)
         handler.post(ticker)
+        return true
     }
 
     fun hide() {

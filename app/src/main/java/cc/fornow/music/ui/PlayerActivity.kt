@@ -88,6 +88,9 @@ class PlayerActivity : AppCompatActivity() {
     /** 等系统写入授权回来的那一首 */
     private var pendingTagTrack: Track? = null
 
+    /** 去系统设置开悬浮窗权限了：回来要自动把桌面歌词接上，而不是让用户再点一遍 */
+    private var awaitingOverlay = false
+
     /** Android 10 以下写回标签要先拿到存储写权限 */
     private val writePermLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -357,7 +360,7 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    /** 桌面歌词开关：没有悬浮窗权限就带用户去授权，授权后回到页面再自动开 */
+    /** 桌面歌词开关：没有悬浮窗权限就先申请，授权回来自动打开 */
     private fun toggleDesktopLyrics() {
         if (App.settings.desktopLyrics) {
             App.settings.desktopLyrics = false
@@ -366,28 +369,60 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         if (!DesktopLyrics.canDraw(this)) {
-            Dialogs.toast(this, "需要「显示在其他应用上层」权限，请在弹出的页面里打开")
-            runCatching {
-                startActivity(
-                    Intent(
-                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        android.net.Uri.parse("package:$packageName")
-                    )
-                )
-            }
+            requestOverlayPermission()
             return
         }
+        enableDesktopLyrics()
+    }
+
+    private fun enableDesktopLyrics() {
         App.settings.desktopLyrics = true
-        DesktopLyrics.show(this)
-        Dialogs.toast(this, "桌面歌词已开启：可拖动位置，双击收起")
+        if (DesktopLyrics.show(this)) {
+            Dialogs.toast(this, "桌面歌词已开启：可拖动位置，双击收起")
+        } else {
+            App.settings.desktopLyrics = false
+            Dialogs.toast(this, "桌面歌词没能显示，可能是系统拦截了悬浮窗，请检查权限后重试")
+        }
+    }
+
+    /** 悬浮窗权限没有"运行时弹窗"，只能引导到系统页面；说明清楚为什么需要，别让人莫名其妙 */
+    private fun requestOverlayPermission() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("需要「显示在其他应用上层」权限")
+            .setMessage(
+                "桌面歌词要浮在其他应用上面，得先打开这个权限。\n\n" +
+                    "点「去开启」→ 在系统页面里把「允许显示在其他应用上层」打开，返回后会自动开启桌面歌词。"
+            )
+            .setPositiveButton("去开启") { _, _ ->
+                awaitingOverlay = true
+                runCatching {
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:$packageName")
+                        )
+                    )
+                }.onFailure {
+                    awaitingOverlay = false
+                    Dialogs.toast(this, "打不开系统权限页，请到「设置 → 应用 → 特殊权限」里手动打开")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     override fun onResume() {
         super.onResume()
-        // 刚从权限页回来：设置里是开的但没显示，就补一次
-        if (inited && App.settings.desktopLyrics && !DesktopLyrics.isShowing &&
-            DesktopLyrics.canDraw(this)
-        ) {
+        if (!inited) return
+        // 刚从系统权限页回来：授权了就把桌面歌词接上，没授权说清楚，别让人以为按钮坏了
+        if (awaitingOverlay) {
+            awaitingOverlay = false
+            if (DesktopLyrics.canDraw(this)) enableDesktopLyrics()
+            else Dialogs.toast(this, "还没授予「显示在其他应用上层」权限，桌面歌词没有打开")
+            return
+        }
+        // 设置里是开的但没显示（进程重建/被系统收掉浮窗），补一次
+        if (App.settings.desktopLyrics && !DesktopLyrics.isShowing && DesktopLyrics.canDraw(this)) {
             DesktopLyrics.show(this)
         }
     }
