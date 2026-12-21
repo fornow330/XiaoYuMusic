@@ -32,6 +32,14 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         list.adapter = adapter
 
         modeBtn.setOnClickListener { switchMode() }
+
+        view.findViewById<View>(R.id.btnRescanFolders).setOnClickListener {
+            (activity as? MainActivity)?.rescanLibrary { ok, all ->
+                if (!isAdded) return@rescanLibrary
+                refresh()
+                Dialogs.toast(requireContext(), "扫描完成：$ok 首可播放 / 共 $all 个音频文件")
+            }
+        }
         refresh()
     }
 

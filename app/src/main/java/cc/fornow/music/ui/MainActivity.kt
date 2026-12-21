@@ -18,8 +18,13 @@ import androidx.fragment.app.Fragment
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.lifecycle.lifecycleScope
 import cc.fornow.music.App
 import cc.fornow.music.R
+import cc.fornow.music.data.Library
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import cc.fornow.music.play.PlayerHub
 import cc.fornow.music.util.audioPermission
 import cc.fornow.music.util.hasAudioPermission
@@ -171,6 +176,33 @@ class MainActivity : AppCompatActivity() {
     private fun notifySongsChanged() {
         val f = supportFragmentManager.findFragmentByTag("f0")
         if (f is SongsFragment) f.onLibraryChanged()
+    }
+
+    private var scanningLibrary = false
+
+    /** 歌曲页/文件夹页共用的「重新扫描媒体库」，扫完把三个页签一起刷新 */
+    fun rescanLibrary(onDone: ((Int, Int) -> Unit)? = null) {
+        if (scanningLibrary) {
+            Dialogs.toast(this, "正在扫描中，请稍候…")
+            return
+        }
+        if (!hasAudioPermission(this)) {
+            askPermissions()
+            return
+        }
+        scanningLibrary = true
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { Library.scan(applicationContext, App.settings) }
+            } finally {
+                scanningLibrary = false
+            }
+            notifySongsChanged()
+            (supportFragmentManager.findFragmentByTag("f1") as? FoldersFragment)?.refreshNow()
+            (supportFragmentManager.findFragmentByTag("f2") as? SettingsFragment)?.refreshInfo()
+            updateMini()
+            onDone?.invoke(Library.tracks.size, Library.allTracks.size)
+        }
     }
 
     fun refreshLibraryViews() {

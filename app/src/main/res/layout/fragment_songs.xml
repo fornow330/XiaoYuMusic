@@ -15,11 +15,11 @@
         android:paddingEnd="8dp">
 
         <ImageButton
-            android:id="@+id/btnRescan"
+            android:id="@+id/btnRefreshInfo"
             android:layout_width="38dp"
             android:layout_height="38dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="重新扫描媒体库"
+            android:contentDescription="刷新歌曲信息"
             android:padding="9dp"
             android:src="@drawable/ic_refresh"
             app:tint="@color/textSub" />

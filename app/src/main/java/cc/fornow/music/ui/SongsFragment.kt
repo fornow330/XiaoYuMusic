@@ -73,7 +73,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
 
         sortBtn.text = sortLabel(App.settings.sortMode)
         sortBtn.setOnClickListener { cycleSort() }
-        view.findViewById<View>(R.id.btnRescan).setOnClickListener { scan() }
+        // 顶部这个按钮现在只刷新歌曲信息（重读补全结果/重排列表），不再重扫媒体库
+        view.findViewById<View>(R.id.btnRefreshInfo).setOnClickListener { refreshSongInfo() }
 
         emptyView.setOnClickListener {
             if (!hasAudioPermission(requireContext())) (activity as? MainActivity)?.requestMusicPermission()
@@ -122,6 +123,13 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         sortBtn.text = sortLabel(next)
         Library.resort(next)
         applyFilter()
+    }
+
+    private fun refreshSongInfo() {
+        if (!isAdded) return
+        Library.refreshMeta()
+        applyData()
+        Dialogs.toast(requireContext(), "歌曲信息已刷新：${Library.tracks.size} 首")
     }
 
     private fun scan() {

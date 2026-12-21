@@ -44,4 +44,15 @@
         android:paddingBottom="12dp"
         android:scrollbars="none" />
 
+    <TextView
+        android:id="@+id/btnRescanFolders"
+        style="@style/SettingsButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="14dp"
+        android:gravity="center"
+        android:text="重新扫描媒体库" />
+
 </LinearLayout>
