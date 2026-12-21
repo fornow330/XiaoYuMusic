@@ -1,0 +1,255 @@
+package cc.fornow.music.ui
+
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import cc.fornow.music.App
+import cc.fornow.music.R
+import cc.fornow.music.data.Enricher
+import cc.fornow.music.data.Library
+import cc.fornow.music.data.MetaStore
+import cc.fornow.music.data.Track
+import cc.fornow.music.play.PlayerHub
+import cc.fornow.music.util.hasAudioPermission
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class SongsFragment : Fragment(R.layout.fragment_songs) {
+
+    private lateinit var adapter: TrackAdapter
+    private lateinit var list: RecyclerView
+    private lateinit var searchInput: EditText
+    private lateinit var sortBtn: TextView
+    private lateinit var countInfo: TextView
+    private lateinit var emptyView: View
+    private lateinit var emptyText: TextView
+
+    private var shown: List<Track> = emptyList()
+    private var query = ""
+    private var loading = false
+    /** 有权限但还是读不到媒体库（少数机型安全策略），避免反复自动重扫 */
+    private var scanFailed = false
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
+        list = view.findViewById(R.id.list)
+        searchInput = view.findViewById(R.id.searchInput)
+        sortBtn = view.findViewById(R.id.sortBtn)
+        countInfo = view.findViewById(R.id.countInfo)
+        emptyView = view.findViewById(R.id.emptyView)
+        emptyText = view.findViewById(R.id.emptyText)
+
+        adapter = TrackAdapter(
+            onClick = { i -> playFrom(i) },
+            onMore = { i, anchor ->
+                val t = shown.getOrNull(i) ?: return@TrackAdapter
+                Dialogs.trackMenu(requireActivity(), anchor, t) {
+                    Library.refreshMeta()
+                    applyData()
+                }
+            }
+        )
+        list.layoutManager = LinearLayoutManager(requireContext())
+        list.adapter = adapter
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString().orEmpty()
+                applyFilter()
+            }
+        })
+
+        sortBtn.text = sortLabel(App.settings.sortMode)
+        sortBtn.setOnClickListener { cycleSort() }
+        view.findViewById<View>(R.id.btnRescan).setOnClickListener { scan() }
+
+        emptyView.setOnClickListener {
+            if (!hasAudioPermission(requireContext())) (activity as? MainActivity)?.requestMusicPermission()
+        }
+
+        if (Library.scannedOnce) applyData() else scan()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Library.scannedOnce) {
+            applyData()
+            adapter.playingPath = PlayerHub.mediaIdOf()
+        }
+    }
+
+    /** 页签是 show/hide 切换的，onResume 不会再走，这里补一次刷新 */
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && Library.scannedOnce && ::adapter.isInitialized) applyData()
+    }
+
+    fun onLibraryChanged() {
+        if (!isAdded) return
+        if (!Library.scannedOnce || Library.permissionDenied) {
+            scan()
+            return
+        }
+        applyData()
+    }
+
+    fun highlightPlaying(path: String?) {
+        adapter.playingPath = path
+    }
+
+    private fun sortLabel(mode: Int): String = when (mode) {
+        1 -> "歌手"
+        2 -> "最近"
+        3 -> "时长"
+        else -> "标题"
+    }
+
+    private fun cycleSort() {
+        val next = (App.settings.sortMode + 1) % 4
+        App.settings.sortMode = next
+        sortBtn.text = sortLabel(next)
+        Library.resort(next)
+        applyFilter()
+    }
+
+    private fun scan() {
+        val ctx = requireContext()
+        if (!hasAudioPermission(ctx)) {
+            list.visibility = View.GONE
+            emptyView.visibility = View.VISIBLE
+            emptyText.text = "需要「音乐和音频」权限才能扫描本地歌曲\n点这里授权"
+            countInfo.text = ""
+            return
+        }
+        if (loading) return
+        loading = true
+        scanFailed = false
+        emptyView.visibility = View.GONE
+        countInfo.text = "正在扫描…"
+        val appCtx = ctx.applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { Library.scan(appCtx, App.settings) }
+            } finally {
+                // 扫描被取消也要把标记放掉，否则「重新扫描」以后永远没反应
+                loading = false
+            }
+            scanFailed = Library.permissionDenied
+            if (!isAdded) return@launch
+            applyData()
+        }
+    }
+
+    private fun applyData() {
+        if (!isAdded) return
+        emptyView.setOnClickListener {
+            if (!hasAudioPermission(requireContext())) (activity as? MainActivity)?.requestMusicPermission()
+        }
+        // 上次扫的时候没权限、现在拿到了：直接补一次扫描，别让页面卡在"请授权"
+        if (Library.permissionDenied) {
+            val granted = hasAudioPermission(requireContext())
+            if (granted && !scanFailed && !loading) {
+                scan()
+                return
+            }
+            list.visibility = View.GONE
+            emptyView.visibility = View.VISIBLE
+            emptyText.text = if (granted)
+                "扫描媒体库失败\n系统媒体库暂时读不到，点这里重新授权后再试"
+            else
+                "需要「音乐和音频」权限才能扫描本地歌曲\n点这里授权"
+            countInfo.text = ""
+            return
+        }
+        applyFilter()
+        adapter.playingPath = PlayerHub.mediaIdOf()
+    }
+
+    private fun applyFilter() {
+        val q = query.trim()
+        shown = if (q.isEmpty()) Library.tracks else Library.tracks.filter {
+            it.displayTitle.contains(q, true) ||
+                it.displayArtist.contains(q, true) ||
+                it.displayAlbum.contains(q, true) ||
+                it.fileName.contains(q, true)
+        }
+        adapter.submit(shown)
+        countInfo.text = if (q.isEmpty())
+            "共 ${Library.tracks.size} 首 · 扫描到 ${Library.allTracks.size} 个音频文件"
+        else
+            "找到 ${shown.size} 首 · 全部 ${Library.tracks.size} 首"
+        if (shown.isEmpty()) {
+            list.visibility = View.GONE
+            emptyView.visibility = View.VISIBLE
+            emptyText.text = when {
+                q.isNotEmpty() -> "没有找到「$q」"
+                App.settings.onlySelectedFolders && App.settings.includedFolders.isEmpty() ->
+                    "现在是白名单模式，还没有选任何文件夹\n去「文件夹」页点选要保留的目录"
+                Library.allTracks.isEmpty() ->
+                    "还没有扫描到音频\n点「重新扫描」，或确认已授予「音乐和音频」权限"
+                App.settings.hiddenPaths.isNotEmpty() ->
+                    "所有歌曲都被单独隐藏了\n去「设置 → 隐藏的歌曲 → 全部恢复」"
+                else ->
+                    "当前过滤规则下没有歌曲\n去「设置」里把最短时长调低，或放宽排除关键词和文件夹规则"
+            }
+        } else {
+            list.visibility = View.VISIBLE
+            emptyView.visibility = View.GONE
+            maybeAutoEnrich()
+        }
+    }
+
+    private var autoRunning = false
+    private val autoTried = HashSet<String>()
+
+    /** 补全记录被清空后，之前"试过就不再试"的名单也要清掉，否则这一轮里自动补全永远不再碰它们 */
+    fun onMetaCleared() {
+        autoTried.clear()
+        applyData()
+    }
+
+    private fun maybeAutoEnrich() {
+        if (!App.settings.autoEnrich || autoRunning || !isAdded) return
+        val todo = shown.filter {
+            it.meta?.coverPath.isNullOrBlank() && !autoTried.contains(it.path)
+        }.take(15)
+        if (todo.isEmpty()) return
+        autoRunning = true
+        todo.forEach { autoTried.add(it.path) }
+        val appCtx = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            var changed = false
+            for (t in todo) {
+                if (!isAdded) break
+                if (Enricher.autoEnrich(appCtx, t)) changed = true
+                delay(250)
+            }
+            autoRunning = false
+            withContext(Dispatchers.IO) { MetaStore.flush() }
+            if (changed && isAdded) {
+                Library.refreshMeta()
+                applyFilter()
+            }
+        }
+    }
+
+    private fun playFrom(index: Int) {
+        val track = shown.getOrNull(index) ?: return
+        PlayerHub.play(requireContext(), shown, index)
+        adapter.playingPath = track.path
+        (activity as? MainActivity)?.openPlayer()
+    }
+}

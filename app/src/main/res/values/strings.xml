@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小羽音乐</string>
+    <string name="notification_channel_name">正在播放</string>
+    <string name="notification_channel_id">xy_music_play</string>
+</resources>

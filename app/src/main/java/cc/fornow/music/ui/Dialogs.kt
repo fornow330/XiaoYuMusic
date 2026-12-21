@@ -1,0 +1,362 @@
+package cc.fornow.music.ui
+
+import android.app.Activity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import android.content.ClipData
+import android.content.Intent
+import android.content.ClipboardManager
+import android.content.Context
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import cc.fornow.music.App
+import cc.fornow.music.data.Enricher
+import cc.fornow.music.data.Library
+import cc.fornow.music.data.MetaFetcher
+import cc.fornow.music.data.MetaOverride
+import cc.fornow.music.data.MetaStore
+import cc.fornow.music.data.Track
+import cc.fornow.music.util.fmtSize
+import cc.fornow.music.util.fmtTime
+import cc.fornow.music.util.isUnknown
+import cc.fornow.music.util.stripLrc
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+object Dialogs {
+
+    fun openUrl(ctx: Context, url: String) {
+        runCatching {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }.onFailure {
+            toast(ctx, "没有可用的浏览器，链接已复制")
+            copyText(ctx, url)
+        }
+    }
+
+    fun copyText(ctx: Context, text: String) {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("text", text))
+        toast(ctx, "已复制")
+    }
+
+    /** 检查更新：版本号在 GitHub，下载地址给云盘 */
+    fun checkUpdate(activity: AppCompatActivity) {
+        val dlg = progress(activity, "正在检查更新…")
+        activity.lifecycleScope.launch {
+            val info = cc.fornow.music.data.Update.check()
+            runCatching { dlg.dismiss() }
+            if (activity.isFinishing ||
+                (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
+            ) return@launch
+            if (info == null) {
+                toast(activity, "检查更新失败，请检查网络后重试")
+                return@launch
+            }
+            if (info.versionCode <= cc.fornow.music.BuildConfig.VERSION_CODE) {
+                toast(activity, "已是最新版本 v${cc.fornow.music.BuildConfig.VERSION_NAME}")
+                return@launch
+            }
+            val url = info.downloadUrl.ifBlank { cc.fornow.music.data.Update.REPO_URL }
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("发现新版本 v${info.versionName}")
+                .setMessage(
+                    buildString {
+                        append("当前版本：v").append(cc.fornow.music.BuildConfig.VERSION_NAME).append('\n')
+                        append("最新版本：v").append(info.versionName).append("\n\n")
+                        if (info.notes.isNotBlank()) append(info.notes).append("\n\n")
+                        append("下载地址（云盘「小羽音乐」文件夹）：\n").append(url)
+                    }
+                )
+                .setPositiveButton("打开下载页") { _, _ -> openUrl(activity, url) }
+                .setNeutralButton("复制链接") { _, _ -> copyText(activity, url) }
+                .setNegativeButton("以后再说", null)
+                .show()
+        }
+    }
+
+    fun toast(ctx: Context, msg: String) {
+        Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    fun trackMenu(activity: Activity, anchor: View, track: Track, onChanged: () -> Unit) {
+        val popup = PopupMenu(activity, anchor)
+        popup.menu.add(0, 1, 0, "补全歌曲信息")
+        popup.menu.add(0, 2, 1, "歌曲信息 / 手动修改")
+        popup.menu.add(0, 3, 2, "查看歌词")
+        popup.menu.add(0, 4, 3, "隐藏这首歌")
+        popup.menu.add(0, 5, 4, "复制文件路径")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> if (activity is AppCompatActivity) enrich(activity, track, onChanged)
+                2 -> if (activity is AppCompatActivity) showInfo(activity, track, onChanged)
+                3 -> if (activity is AppCompatActivity) showLyrics(activity, track, onChanged)
+                4 -> hideTrack(activity, track, onChanged)
+                5 -> copyPath(activity, track.path)
+            }
+            true
+        }
+        runCatching { popup.show() }
+    }
+
+    private fun copyPath(activity: Activity, path: String) {
+        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("path", path))
+        toast(activity, "路径已复制")
+    }
+
+    private fun hideTrack(activity: Activity, track: Track, onChanged: () -> Unit) {
+        val hidden = App.settings.hiddenPaths
+        hidden.add(track.path)
+        App.settings.hiddenPaths = hidden
+        if (activity is AppCompatActivity) {
+            activity.lifecycleScope.launch {
+                // 隐藏只是过滤条件，重算即可，不用重扫全盘
+                withContext(Dispatchers.IO) { Library.rebuild(App.settings) }
+                toast(activity, "已隐藏：${track.displayTitle}（可在设置页「隐藏的歌曲」全部恢复）")
+                onChanged()
+            }
+        }
+    }
+
+    // ---------------- 歌曲信息 ----------------
+
+    fun showInfo(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val sb = StringBuilder()
+        sb.append("标题：").append(track.displayTitle).append('\n')
+        sb.append("艺术家：").append(track.displayArtist).append('\n')
+        // 没专辑时 displayAlbum 会兜底成"未知专辑"，这里不列
+        if (!isUnknown(track.meta?.album ?: track.album)) {
+            sb.append("专辑：").append(track.displayAlbum).append('\n')
+        }
+        if (track.displayYear > 0) sb.append("年份：").append(track.displayYear).append('\n')
+        if (track.displayGenre.isNotBlank()) sb.append("曲风：").append(track.displayGenre).append('\n')
+        sb.append("时长：").append(fmtTime(track.duration)).append('\n')
+        sb.append("大小：").append(fmtSize(track.size)).append('\n')
+        sb.append("格式：").append(track.ext.uppercase().ifBlank { "未知" }).append('\n')
+        sb.append("已补全：").append(if (track.enriched) "是（${track.meta?.source ?: "手动"}）" else "否").append('\n')
+        if (track.meta?.lyrics != null) sb.append("歌词：已获取").append('\n')
+        sb.append("路径：").append('\n').append(track.path)
+
+        val tv = TextView(activity).apply {
+            text = sb.toString()
+            setTextIsSelectable(true)
+            setLineSpacing(8f, 1f)
+            setPadding(48, 32, 48, 0)
+            setTextColor(0xFFF1F1F4.toInt())
+            textSize = 13f
+        }
+        val scroll = ScrollView(activity).apply { addView(tv) }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("歌曲信息")
+            .setView(scroll)
+            .setPositiveButton("补全信息") { _, _ -> enrich(activity, track, onChanged) }
+            .setNeutralButton("手动修改") { _, _ -> manualEdit(activity, track, onChanged) }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    fun manualEdit(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+        }
+        // 预填不能用 displayXxx 的兜底值，否则一保存就把"未知艺术家/未知专辑"写进记录里
+        val title = makeInput(activity, "歌名", track.displayTitle)
+        val artist = makeInput(activity, "艺术家", if (isUnknown(track.displayArtist)) "" else track.displayArtist)
+        val album = makeInput(activity, "专辑", if (isUnknown(track.displayAlbum)) "" else track.displayAlbum)
+        val year = makeInput(activity, "年份", if (track.displayYear > 0) track.displayYear.toString() else "")
+        year.inputType = InputType.TYPE_CLASS_NUMBER
+        val genre = makeInput(activity, "曲风", track.displayGenre)
+        box.addView(title.parent as View)
+        box.addView(artist.parent as View)
+        box.addView(album.parent as View)
+        box.addView(year.parent as View)
+        box.addView(genre.parent as View)
+
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("手动修改信息")
+            .setView(ScrollView(activity).apply { addView(box) })
+            .setPositiveButton("保存") { _, _ ->
+                val o = track.meta?.copy() ?: MetaOverride()
+                o.title = cleaned(title.text.toString())
+                o.artist = cleaned(artist.text.toString())
+                o.album = cleaned(album.text.toString())
+                o.year = (year.text.toString().trim().toIntOrNull() ?: 0).coerceIn(0, 2100)
+                o.genre = cleaned(genre.text.toString())
+                o.source = "手动"
+                val empty = o.title.isNullOrBlank() && o.artist.isNullOrBlank() &&
+                    o.album.isNullOrBlank() && o.year <= 0 && o.genre.isNullOrBlank() &&
+                    o.coverPath.isNullOrBlank() && o.lyrics.isNullOrBlank()
+                if (empty) {
+                    // 全空就等于"什么都没填"，别留一条空记录占着补全表
+                    MetaStore.remove(track.path)
+                    track.meta = null
+                } else {
+                    MetaStore.put(track.path, o)
+                    track.meta = o
+                }
+                toast(activity, if (empty) "已清空这首歌的补充信息" else "已保存")
+                Library.refreshMeta()
+                onChanged()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 空串和"未知xx"都当没填，别写进补全记录 */
+    private fun cleaned(s: String): String? =
+        s.trim().ifBlank { null }?.takeIf { !isUnknown(it) }
+
+    private fun makeInput(ctx: Context, hint: String, value: String): EditText {
+        val wrap = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 16, 0, 0)
+        }
+        val tv = TextView(ctx).apply {
+            text = hint
+            textSize = 11.5f
+            setTextColor(0xFF83838E.toInt())
+        }
+        val et = EditText(ctx).apply {
+            setText(value)
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(0xFFF1F1F4.toInt())
+        }
+        wrap.addView(tv)
+        wrap.addView(et)
+        return et
+    }
+
+    // ---------------- 歌词 ----------------
+
+    fun showLyrics(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val raw = track.meta?.lyrics
+        if (raw.isNullOrBlank()) {
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("还没有歌词")
+                .setMessage("要联网获取《${track.displayTitle}》的歌词吗？")
+                .setPositiveButton("联网获取") { _, _ -> fetchLyrics(activity, track, onChanged) }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+        val plain = stripLrc(raw)
+        if (plain.isBlank()) {
+            // 有些条目只带时间轴、没有正文，直接弹空框会让人以为坏了
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("歌词")
+                .setMessage("这条歌词只有时间轴，没有可用文本。可以换一首，或点「重新获取」试试。")
+                .setPositiveButton("重新获取") { _, _ -> fetchLyrics(activity, track, onChanged) }
+                .setNegativeButton("关闭", null)
+                .show()
+            return
+        }
+        val tv = TextView(activity).apply {
+            text = plain
+            setTextIsSelectable(true)
+            setLineSpacing(14f, 1.05f)
+            setPadding(48, 40, 48, 40)
+            setTextColor(0xFFE8E8EE.toInt())
+            textSize = 14f
+        }
+        val scroll = ScrollView(activity).apply { addView(tv) }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("歌词")
+            .setView(scroll)
+            .setPositiveButton("关闭", null)
+            .setNeutralButton("重新获取") { _, _ -> fetchLyrics(activity, track, onChanged) }
+            .show()
+    }
+
+    private fun fetchLyrics(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val dlg = progress(activity, "正在获取歌词…")
+        activity.lifecycleScope.launch {
+            val lyr = MetaFetcher.lyrics(
+                track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
+            )
+            runCatching { dlg.dismiss() }
+            if (activity.isFinishing || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)) return@launch
+            val text = lyr?.synced?.ifBlank { null } ?: lyr?.plain
+            if (text.isNullOrBlank() || stripLrc(text).isBlank()) {
+                toast(activity, "没找到可用歌词")
+                return@launch
+            }
+            val o = track.meta?.copy() ?: MetaOverride()
+            o.lyrics = text
+            MetaStore.put(track.path, o)
+            track.meta = o
+            onChanged()
+            showLyrics(activity, track, onChanged)
+        }
+    }
+
+    // ---------------- 联网补全 ----------------
+
+    fun enrich(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val dlg = progress(activity, "正在联网搜索「${track.displayTitle}」…")
+        activity.lifecycleScope.launch {
+            val list = MetaFetcher.search(
+                track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
+            )
+            runCatching { dlg.dismiss() }
+            if (activity.isFinishing || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)) return@launch
+            if (list.isEmpty()) {
+                toast(activity, "没有搜到匹配结果，可以试试手动修改信息后再补全")
+                return@launch
+            }
+            val labels = list.map {
+                buildString {
+                    append(it.title).append(" — ").append(it.artist)
+                    append("\n")
+                    append(it.album.ifBlank { "未知专辑" })
+                    if (it.year > 0) append(" · ").append(it.year)
+                    if (it.durationSec > 0) append(" · ").append(fmtTime(it.durationSec * 1000L))
+                    append("  [").append(it.source).append("]")
+                }
+            }.toTypedArray()
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("选择匹配的信息")
+                .setItems(labels) { _, which ->
+                    val c = list[which]
+                    val p = progress(activity, "正在保存封面与歌词…")
+                    activity.lifecycleScope.launch {
+                        val ok = Enricher.apply(activity.applicationContext, track, c)
+                        runCatching { p.dismiss() }
+                        if (ok) {
+                            Library.refreshMeta()
+                            toast(activity, "已补全：${track.displayTitle}")
+                            onChanged()
+                        } else {
+                            toast(activity, "保存失败，请稍后再试")
+                        }
+                    }
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    }
+
+    fun progress(activity: Activity, msg: String): androidx.appcompat.app.AlertDialog {
+        val dlg = MaterialAlertDialogBuilder(activity)
+            .setMessage(msg)
+            .setCancelable(false)
+            .create()
+        try {
+            dlg.show()
+        } catch (_: Exception) {
+            // 页面已经关掉了，别崩
+        }
+        return dlg
+    }
+}

@@ -1,0 +1,299 @@
+package cc.fornow.music.ui
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import android.os.Bundle
+import android.view.View
+import android.widget.EditText
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.materialswitch.MaterialSwitch
+import cc.fornow.music.App
+import cc.fornow.music.BuildConfig
+import cc.fornow.music.R
+import cc.fornow.music.data.Enricher
+import cc.fornow.music.data.Library
+import cc.fornow.music.data.MetaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class SettingsFragment : Fragment(R.layout.fragment_settings) {
+
+    private lateinit var minDuration: EditText
+    private lateinit var excludeKeywords: EditText
+    private lateinit var excludeRegex: EditText
+    private lateinit var includeRegex: EditText
+    private lateinit var autoEnrich: MaterialSwitch
+    private lateinit var libInfo: TextView
+    private lateinit var enrichInfo: TextView
+    private lateinit var hiddenInfo: TextView
+    private lateinit var about: TextView
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val s = App.settings
+
+        minDuration = view.findViewById(R.id.minDuration)
+        excludeKeywords = view.findViewById(R.id.excludeKeywords)
+        excludeRegex = view.findViewById(R.id.excludeRegex)
+        includeRegex = view.findViewById(R.id.includeRegex)
+        autoEnrich = view.findViewById(R.id.autoEnrich)
+        libInfo = view.findViewById(R.id.libInfo)
+        enrichInfo = view.findViewById(R.id.enrichInfo)
+        hiddenInfo = view.findViewById(R.id.hiddenInfo)
+        about = view.findViewById(R.id.about)
+
+        minDuration.setText(s.minDurationSec.toString())
+        excludeKeywords.setText(s.excludeKeywords)
+        excludeRegex.setText(s.excludeRegex)
+        includeRegex.setText(s.includeRegex)
+        autoEnrich.isChecked = s.autoEnrich
+        autoEnrich.setOnCheckedChangeListener { _, checked ->
+            s.autoEnrich = checked
+            if (checked) Dialogs.toast(requireContext(), "已开启：回到歌曲列表会后台补全前 15 首缺封面的歌")
+        }
+
+        about.text = buildString {
+            append("小羽音乐 v").append(BuildConfig.VERSION_NAME).append('\n')
+            append("作者：fornow").append('\n')
+            append("交流群：728403008").append('\n')
+            append('\n')
+            append("极简本地音乐播放器。只播放本机已有的音频，不上传任何文件。")
+            append("联网仅用于：按歌名/歌手搜索准确信息（iTunes、MusicBrainz）和歌词（lrclib.net），")
+            append("结果保存在应用内，不改动原文件。")
+            append('\n')
+            append("开源协议：GPL-3.0　｜　源码：").append(cc.fornow.music.data.Update.REPO)
+        }
+
+        view.findViewById<View>(R.id.btnScan).setOnClickListener {
+            if (saveFilters()) rescan()
+        }
+        view.findViewById<View>(R.id.btnApplyFilter).setOnClickListener {
+            if (!saveFilters()) return@setOnClickListener
+            snapshot = formKey()
+            rebuild { Dialogs.toast(requireContext(), "过滤规则已应用：${Library.tracks.size} 首") }
+        }
+        view.findViewById<View>(R.id.btnPermission).setOnClickListener {
+            if (cc.fornow.music.util.hasAudioPermission(requireContext())) {
+                Dialogs.toast(requireContext(), "已获得「音乐和音频」权限，可以直接扫描")
+            } else {
+                (activity as? MainActivity)?.requestMusicPermission()
+            }
+        }
+        view.findViewById<View>(R.id.btnCheckUpdate).setOnClickListener { Dialogs.checkUpdate(requireActivity() as AppCompatActivity) }
+        view.findViewById<View>(R.id.btnSource).setOnClickListener {
+            Dialogs.openUrl(requireContext(), cc.fornow.music.data.Update.REPO_URL)
+        }
+        view.findViewById<View>(R.id.btnEnrichAll).setOnClickListener { enrichAll() }
+        view.findViewById<View>(R.id.btnClearMeta).setOnClickListener { confirmClearMeta() }
+        view.findViewById<View>(R.id.btnRestoreHidden).setOnClickListener { restoreHidden() }
+
+        updateLibInfo()
+        snapshot = formKey()
+    }
+
+    private var snapshot = ""
+
+    /** 判断过滤条件是否被改过，改过才重算列表，避免"设了不生效"的错觉 */
+    private fun formKey(): String = listOf(
+        minDuration.text.toString().trim(),
+        excludeKeywords.text.toString().trim(),
+        excludeRegex.text.toString().trim(),
+        includeRegex.text.toString().trim()
+    ).joinToString("\u0001")
+
+    override fun onPause() {
+        super.onPause()
+        applyFormIfChanged()
+    }
+
+    /** 页签是 show/hide，切走时 onPause 不会触发，得靠 hidden 回调把改动落地 */
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (hidden) {
+            applyFormIfChanged()
+            // 切到别的页签就停掉批量补全，别让进度框挂在看不见的页面上
+            stopEnrich = true
+            runCatching { enrichDlg?.dismiss() }
+        } else if (::libInfo.isInitialized) updateLibInfo()
+    }
+
+    private fun applyFormIfChanged() {
+        if (!::minDuration.isInitialized) return
+        if (!saveFilters()) return
+        val key = formKey()
+        if (key == snapshot) return
+        snapshot = key
+        rebuild()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::libInfo.isInitialized) updateLibInfo()
+    }
+
+    private fun saveFilters(): Boolean {
+        val s = App.settings
+        val re = excludeRegex.text.toString().trim()
+        val ir = includeRegex.text.toString().trim()
+        for ((name, value) in listOf("排除正则" to re, "保留正则" to ir)) {
+            if (value.isNotEmpty()) {
+                try {
+                    Regex(value)
+                } catch (e: Exception) {
+                    Dialogs.toast(requireContext(), "${name}写法有误：${e.message}")
+                    return false
+                }
+            }
+        }
+        // 留空 = 不限时长（0），不要把用户清空的动作当成"回到默认 40 秒"
+        s.minDurationSec = minDuration.text.toString().toIntOrNull()?.coerceIn(0, 7200) ?: 0
+        s.excludeKeywords = excludeKeywords.text.toString().trim()
+        s.excludeRegex = re
+        s.includeRegex = ir
+        return true
+    }
+
+    private fun rebuild(onDone: (() -> Unit)? = null) {
+        if (!isAdded) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) { Library.rebuild(App.settings) }
+            if (!isAdded) return@launch
+            updateLibInfo()
+            (activity as? MainActivity)?.refreshLibraryViews()
+            onDone?.invoke()
+        }
+    }
+
+    private var scanning = false
+
+    private fun rescan() {
+        if (!isAdded || scanning) return
+        scanning = true
+        val appCtx = requireContext().applicationContext
+        libInfo.text = "正在扫描…"
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { Library.scan(appCtx, App.settings) }
+            } finally {
+                scanning = false
+            }
+            if (!isAdded) return@launch
+            updateLibInfo()
+            (activity as? MainActivity)?.refreshLibraryViews()
+            Dialogs.toast(requireContext(), "扫描完成：${Library.tracks.size} 首")
+        }
+    }
+
+    fun refreshInfo() {
+        if (::libInfo.isInitialized) updateLibInfo()
+    }
+
+    private fun updateLibInfo() {
+        libInfo.text = buildString {
+            append("已收录 ").append(Library.tracks.size).append(" 首")
+            append(" · 扫描到 ").append(Library.allTracks.size).append(" 个音频文件")
+            append('\n')
+            append("补全记录 ").append(MetaStore.size()).append(" 条")
+            val last = App.settings.lastScanAt
+            if (last > 0) {
+                append('\n')
+                append("上次扫描：")
+                append(java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(last)))
+            }
+            if (Library.permissionDenied) append("\n需要「音乐和音频」权限")
+        }
+        val hidden = App.settings.hiddenPaths.size
+        hiddenInfo.text = if (hidden == 0) "没有被单独隐藏的歌曲"
+        else "已单独隐藏 $hidden 首（按文件路径记住，不受文件夹规则影响）"
+        enrichInfo.text = "提示：补全时会依次搜索 iTunes / MusicBrainz 并下载封面与歌词，速度取决于网络。"
+    }
+
+    private fun restoreHidden() {
+        val hidden = App.settings.hiddenPaths
+        if (hidden.isEmpty()) {
+            Dialogs.toast(requireContext(), "没有被隐藏的歌曲")
+            return
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("恢复隐藏的歌曲")
+            .setMessage("会把 ${hidden.size} 首被单独隐藏的歌曲放回列表。")
+            .setPositiveButton("恢复") { _, _ ->
+                App.settings.hiddenPaths = HashSet()
+                updateLibInfo()
+                rebuild()
+                Dialogs.toast(requireContext(), "已全部恢复")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmClearMeta() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("清除补全数据")
+            .setMessage("会删除所有联网补全的歌名、封面和歌词记录（原文件不受影响）。")
+            .setPositiveButton("清除") { _, _ ->
+                MetaStore.clear()
+                runCatching { java.io.File(requireContext().filesDir, "covers").deleteRecursively() }
+                Library.refreshMeta()
+                updateLibInfo()
+                (parentFragmentManager.findFragmentByTag("f0") as? SongsFragment)?.onMetaCleared()
+                (activity as? MainActivity)?.refreshLibraryViews()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private var enrichDlg: androidx.appcompat.app.AlertDialog? = null
+    @Volatile
+    private var stopEnrich = false
+
+    private fun enrichAll() {
+        val act = activity as? AppCompatActivity ?: return
+        if (enrichDlg?.isShowing == true) {
+            Dialogs.toast(requireContext(), "正在补全中，先等这一轮跑完")
+            return
+        }
+        stopEnrich = false
+        val todo = Library.tracks.filter { it.meta?.coverPath.isNullOrBlank() }
+        if (todo.isEmpty()) {
+            Dialogs.toast(requireContext(), "所有歌曲都已有封面了")
+            return
+        }
+        val dlg = MaterialAlertDialogBuilder(act)
+            .setTitle("正在补全信息")
+            .setMessage("0 / ${todo.size}")
+            .setNegativeButton("停止") { _, _ -> stopEnrich = true }
+            .setCancelable(true)
+            .create()
+        dlg.setOnDismissListener { stopEnrich = true }
+        dlg.show()
+        enrichDlg = dlg
+
+        val appCtx = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            var done = 0
+            var ok = 0
+            for (t in todo) {
+                if (stopEnrich || !isAdded) break
+                if (dlg.isShowing) dlg.setMessage("$done / ${todo.size}\n${t.displayTitle}")
+                val success = Enricher.autoEnrich(appCtx, t)
+                if (success) ok++
+                done++
+                delay(200)
+            }
+            runCatching { dlg.dismiss() }
+            enrichDlg = null
+            withContext(Dispatchers.IO) { MetaStore.flush() }
+            Library.refreshMeta()
+            if (isAdded) {
+                updateLibInfo()
+                Dialogs.toast(requireContext(), "补全完成：成功 $ok 首")
+                (activity as? MainActivity)?.refreshLibraryViews()
+            }
+        }
+    }
+}

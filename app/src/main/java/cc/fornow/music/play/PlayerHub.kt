@@ -1,0 +1,160 @@
+package cc.fornow.music.play
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.MediaMetadata
+import androidx.media3.exoplayer.ExoPlayer
+import cc.fornow.music.data.Track
+import cc.fornow.music.util.Covers
+import cc.fornow.music.util.isUnknown
+import java.io.File
+
+/**
+ * 全局唯一的播放器实例：UI 直接操作它，PlaybackService 用 MediaSession 包住它出通知/锁屏控制。
+ */
+object PlayerHub {
+
+    private var exo: ExoPlayer? = null
+
+    /** 封面 content:// 的缓存：列表几千首时不要每首都走一遍 FileProvider + 文件 stat */
+    private val artCache = HashMap<String, Uri?>()
+
+    @Volatile
+    var queue: List<Track> = emptyList()
+        private set
+
+    fun player(context: Context): ExoPlayer {
+        var p = exo
+        if (p == null) {
+            p = ExoPlayer.Builder(context.applicationContext)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .build(),
+                    true
+                )
+                .setHandleAudioBecomingNoisy(true)
+                .build()
+            p.setWakeMode(C.WAKE_MODE_LOCAL)
+            exo = p
+        }
+        return p
+    }
+
+    fun currentIndex(context: Context): Int {
+        val p = player(context)
+        val i = p.currentMediaItemIndex
+        val id = p.currentMediaItem?.mediaId
+        // 正常情况下下标和队列对得上；对不上（随机播放/时间线异常）时按 mediaId 兜底找
+        if (i in queue.indices && (id == null || queue[i].path == id)) return i
+        if (id == null) return -1
+        return queue.indexOfFirst { it.path == id }
+    }
+
+    fun current(context: Context): Track? {
+        val i = currentIndex(context)
+        return queue.getOrNull(i)
+    }
+
+    fun trackAt(index: Int): Track? = queue.getOrNull(index)
+
+    /** 只读状态：调用方只想知道"在放吗"时，不要顺手把播放器创建出来 */
+    fun isPlayingNow(): Boolean = exo?.isPlaying == true
+
+    fun play(context: Context, tracks: List<Track>, startIndex: Int) {
+        if (tracks.isEmpty()) return
+        queue = tracks
+        val p = player(context)
+        val items = tracks.map { toMediaItem(context, it) }
+        val idx = startIndex.coerceIn(0, items.size - 1)
+        p.setMediaItems(items, idx, 0L)
+        p.prepare()
+        p.playWhenReady = true
+        startService(context)
+    }
+
+    fun toggle(context: Context) {
+        val p = player(context)
+        if (p.mediaItemCount == 0) return
+        // 缓冲中 isPlaying 还是 false，用 isPlaying 判断会导致"点了暂停没反应"
+        when {
+            p.playbackState == Player.STATE_ENDED || p.playbackState == Player.STATE_IDLE -> {
+                p.prepare()
+                p.play()
+                startService(context)
+            }
+            p.playWhenReady -> p.pause()
+            else -> {
+                p.play()
+                startService(context)
+            }
+        }
+    }
+
+    /** 界面上的"暂停键/播放键"该显示哪个：缓冲中也要算在播 */
+    fun isActiveNow(): Boolean =
+        exo?.let { it.playWhenReady && it.playbackState != Player.STATE_ENDED } == true
+
+    fun next(context: Context) {
+        val p = player(context)
+        if (p.mediaItemCount == 0) return
+        if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+        else if (p.mediaItemCount > 1) p.seekTo(0, 0L)   // 最后一首按下一首 = 回到第一首
+    }
+
+    fun prev(context: Context) {
+        val p = player(context)
+        if (p.mediaItemCount == 0) return
+        // 播了一会儿先回本曲开头，再按才切上一首，和常见播放器一致
+        if (p.currentPosition > 3000L) p.seekTo(0L)
+        else if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
+        else p.seekTo(0L)
+    }
+
+    /** 只读当前曲目 id：列表刷新时调用，没播过就别为了它 new 一个播放器出来 */
+    fun mediaIdOf(): String? = exo?.currentMediaItem?.mediaId
+
+    private fun startService(context: Context) {
+        try {
+            context.startService(Intent(context, PlaybackService::class.java))
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 封面 content://：同一张封面只解析一次，列表几千首时也不要每次都走 FileProvider */
+    private fun artworkUri(ctx: Context, track: Track): Uri? {
+        val src = Covers.source(track) ?: return null
+        return when (src) {
+            is Uri -> src
+            is File -> artCache.getOrPut(src.absolutePath) {
+                try {
+                    FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", src)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            else -> null
+        }
+    }
+
+    fun toMediaItem(ctx: Context, track: Track): MediaItem {
+        val meta = MediaMetadata.Builder()
+            .setTitle(track.displayTitle)
+            .setArtist(track.displayArtist)
+        // 没专辑就别把兜底的"未知专辑"塞进通知和锁屏
+        if (!isUnknown(track.meta?.album ?: track.album)) meta.setAlbumTitle(track.displayAlbum)
+        artworkUri(ctx, track)?.let { meta.setArtworkUri(it) }
+        return MediaItem.Builder()
+            .setUri(track.uri)
+            .setMediaId(track.path)
+            .setMediaMetadata(meta.build())
+            .build()
+    }
+}

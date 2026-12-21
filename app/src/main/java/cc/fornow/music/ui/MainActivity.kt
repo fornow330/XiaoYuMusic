@@ -1,0 +1,247 @@
+package cc.fornow.music.ui
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.Fragment
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import cc.fornow.music.App
+import cc.fornow.music.R
+import cc.fornow.music.play.PlayerHub
+import cc.fornow.music.util.audioPermission
+import cc.fornow.music.util.hasAudioPermission
+import cc.fornow.music.util.loadCover
+import com.google.android.material.bottomnavigation.BottomNavigationView
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var container: FrameLayout
+    private lateinit var miniPlayer: LinearLayout
+    private lateinit var miniCover: ImageView
+    private lateinit var miniTitle: TextView
+    private lateinit var miniArtist: TextView
+    private lateinit var miniPlay: ImageButton
+    private lateinit var miniNext: ImageButton
+    private lateinit var bottomNav: BottomNavigationView
+
+    private var currentTab = -1
+    private var miniBound = false
+    private var miniCoverKey: String? = null
+
+    private companion object {
+        const val KEY_TAB = "tab"
+    }
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            val granted = result[audioPermission()] ?: hasAudioPermission(this)
+            if (granted) {
+                // 在文件夹页/设置页授权时，那两个页签也得跟着刷新，不然要等切页才认账
+                (supportFragmentManager.findFragmentByTag("f1") as? FoldersFragment)?.refreshNow()
+                (supportFragmentManager.findFragmentByTag("f2") as? SettingsFragment)?.refreshInfo()
+                notifySongsChanged()
+            } else {
+                showPermissionHelp()
+            }
+            updateMini()
+        }
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) = updateMini()
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = updateMini()
+        override fun onPlaybackStateChanged(playbackState: Int) = updateMini()
+        override fun onPlayerError(error: PlaybackException) {
+            // 格式不支持（比如某些 ape / midi）时别一声不响地停住
+            Dialogs.toast(this@MainActivity, "这首歌无法播放（${error.errorCodeName}），可能格式不受支持")
+            updateMini()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+
+        container = findViewById(R.id.container)
+        miniPlayer = findViewById(R.id.miniPlayer)
+        miniCover = findViewById(R.id.miniCover)
+        miniTitle = findViewById(R.id.miniTitle)
+        miniArtist = findViewById(R.id.miniArtist)
+        miniPlay = findViewById(R.id.miniPlay)
+        miniNext = findViewById(R.id.miniNext)
+        bottomNav = findViewById(R.id.bottomNav)
+
+        applyInsets()
+
+        bottomNav.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_songs -> showTab(0)
+                R.id.nav_folders -> showTab(1)
+                R.id.nav_settings -> showTab(2)
+            }
+            true
+        }
+
+        miniPlayer.setOnClickListener { openPlayer() }
+        miniCover.setOnClickListener { openPlayer() }
+        miniPlay.setOnClickListener { PlayerHub.toggle(this); updateMini() }
+        miniNext.setOnClickListener { PlayerHub.next(this) }
+
+        // 旋转屏幕后回到原来的页签。
+        // 注意：BottomNavigationView 默认就选中了第一项，把 selectedItemId 设成同一个值
+        // 不会触发 OnItemSelectedListener，所以必须显式 showTab 一次，否则启动白屏。
+        val startTab = savedInstanceState?.getInt(KEY_TAB, 0) ?: 0
+        bottomNav.selectedItemId = when (startTab) {
+            1 -> R.id.nav_folders
+            2 -> R.id.nav_settings
+            else -> R.id.nav_songs
+        }
+        showTab(startTab)
+
+        if (!hasAudioPermission(this)) {
+            askPermissions()
+        }
+    }
+
+    private fun applyInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(0, bars.top, 0, 0)
+            insets
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(bottomNav) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, bars.bottom)
+            insets
+        }
+    }
+
+    fun askPermissions() {
+        val perms = ArrayList<String>()
+        if (!hasAudioPermission(this)) perms.add(audioPermission())
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (perms.isEmpty()) {
+            notifySongsChanged()
+            return
+        }
+        permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    /** 权限被拒（含"不再询问"）时给一条能走通的路，别让用户一直点授权 */
+    private fun showPermissionHelp() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("需要「音乐和音频」权限")
+            .setMessage("没有这个权限就读不到本机歌曲。\n如果系统不再弹授权框，请到「设置 → 应用 → 小羽音乐 → 权限」里手动打开。")
+            .setPositiveButton("去设置") { _, _ ->
+                runCatching {
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    fun requestMusicPermission() {
+        askPermissions()
+    }
+
+    private fun notifySongsChanged() {
+        val f = supportFragmentManager.findFragmentByTag("f0")
+        if (f is SongsFragment) f.onLibraryChanged()
+    }
+
+    fun refreshLibraryViews() {
+        notifySongsChanged()
+        updateMini()
+    }
+
+    private fun showTab(index: Int) {
+        if (index == currentTab) return
+        currentTab = index
+        val tag = "f$index"
+        val fm = supportFragmentManager
+        val tx = fm.beginTransaction()
+        fm.fragments.forEach { tx.hide(it) }
+        val existing = fm.findFragmentByTag(tag)
+        if (existing == null) {
+            val f: Fragment = when (index) {
+                0 -> SongsFragment()
+                1 -> FoldersFragment()
+                else -> SettingsFragment()
+            }
+            tx.add(R.id.container, f, tag)
+        } else {
+            tx.show(existing)
+        }
+        tx.commitAllowingStateLoss()
+        if (index == 0) notifySongsChanged()
+    }
+
+    fun openPlayer() {
+        startActivity(Intent(this, PlayerActivity::class.java))
+    }
+
+    private fun updateMini() {
+        if (!miniBound) return
+        val track = PlayerHub.current(this)
+        if (track == null) {
+            miniPlayer.visibility = View.GONE
+            miniCoverKey = null
+            return
+        }
+        miniPlayer.visibility = View.VISIBLE
+        miniTitle.text = track.displayTitle
+        miniArtist.text = track.displayArtist
+        val key = track.path + "|" + track.meta?.coverPath.orEmpty()
+        if (key != miniCoverKey) {
+            miniCoverKey = key
+            miniCover.loadCover(track)
+        }
+        // 缓冲中也算"在播"，否则刚点播放时图标还显示成三角
+        val playing = PlayerHub.isActiveNow()
+        miniPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        val songs = supportFragmentManager.findFragmentByTag("f0")
+        if (songs is SongsFragment) songs.highlightPlaying(track.path)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        miniBound = true
+        PlayerHub.player(this).addListener(playerListener)
+        updateMini()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(KEY_TAB, currentTab)
+    }
+
+    override fun onStop() {
+        miniBound = false
+        PlayerHub.player(this).removeListener(playerListener)
+        super.onStop()
+    }
+}

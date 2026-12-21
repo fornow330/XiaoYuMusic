@@ -1,0 +1,260 @@
+package cc.fornow.music.data
+
+import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Log
+import java.text.Collator
+import java.util.Locale
+
+/**
+ * 扫描本地音频 -> 过滤 -> 排序 -> 文件夹视图。
+ */
+object Library {
+    private const val TAG = "Library"
+
+    @Volatile
+    var tracks: List<Track> = emptyList()
+        private set
+
+    @Volatile
+    var allTracks: List<Track> = emptyList()
+        private set
+
+    @Volatile
+    var folders: List<FolderEntry> = emptyList()
+        private set
+
+    @Volatile
+    var scannedOnce = false
+        private set
+
+    @Volatile
+    var permissionDenied = false
+        private set
+
+    private val AUDIO_EXT = setOf(
+        "mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "wma", "ape", "alac",
+        "m4b", "mid", "midi", "amr", "dsf", "dff", "aiff", "aif", "mp2", "mka", "3gp", "mp4"
+    )
+
+    @Synchronized
+    fun scan(ctx: Context, settings: Settings): Boolean {
+        val all = queryAll(ctx)
+        permissionDenied = all == null
+        val list = all ?: emptyList()
+        val metas = MetaStore.all()
+        list.forEach { it.meta = metas[it.path] }
+        allTracks = list
+        val filter = Filter(settings)
+        val passed = list.filter { filter.pass(it) }
+        tracks = sortTracks(passed, settings.sortMode)
+        folders = buildFolders(list, filter)
+        scannedOnce = true
+        // 扫描失败别刷新"上次扫描"时间，否则设置页会显示一个其实没成功的扫描时刻
+        if (!permissionDenied) settings.lastScanAt = System.currentTimeMillis()
+        Log.i(TAG, "scan: all=${list.size} kept=${passed.size} folders=${folders.size}")
+        return !permissionDenied
+    }
+
+    /** 只改排序，不重新扫库 */
+    @Synchronized
+    fun resort(mode: Int) {
+        tracks = sortTracks(tracks, mode)
+    }
+
+    /** 只重算过滤（改文件夹规则、改过滤条件时用），不重新查 MediaStore */
+    @Synchronized
+    fun rebuild(settings: Settings) {
+        val list = allTracks
+        val filter = Filter(settings)
+        val passed = list.filter { filter.pass(it) }
+        tracks = sortTracks(passed, settings.sortMode)
+        folders = buildFolders(list, filter)
+    }
+
+    fun refreshMeta() {
+        val metas = MetaStore.all()
+        allTracks.forEach { it.meta = metas[it.path] }
+        tracks.forEach { it.meta = metas[it.path] }
+    }
+
+    fun sortTracks(list: List<Track>, mode: Int): List<Track> {
+        val collator = Collator.getInstance(Locale.CHINA)
+        val byTitle = Comparator<Track> { a, b -> collator.compare(a.displayTitle, b.displayTitle) }
+        val byArtist = Comparator<Track> { a, b -> collator.compare(a.displayArtist, b.displayArtist) }
+        val byPath = Comparator<Track> { a, b -> collator.compare(a.path, b.path) }
+        return when (mode) {
+            1 -> list.sortedWith(byArtist.thenComparing(byTitle))
+            2 -> list.sortedByDescending { it.dateAdded }
+            3 -> list.sortedBy { it.duration }
+            else -> list.sortedWith(byTitle.thenComparing(byPath))
+        }
+    }
+
+    fun folderUnder(path: String, folder: String): Boolean {
+        if (folder.isBlank()) return false
+        val f = folder.trimEnd('/')
+        return path == f || path.startsWith("$f/")
+    }
+
+    /**
+     * 一次扫描/重算用的过滤快照：设置项、关键词、正则都只读/编译一次。
+     * 以前每个文件都去读一遍 SharedPreferences、split 一遍关键词，几千首会明显发卡。
+     */
+    private class Filter(s: Settings) {
+        val minDurationMs: Long = s.minDurationSec * 1000L
+        val hidden: Set<String> = s.hiddenPaths
+        val keywords: List<String> = s.excludeKeywords
+            .split(',', '，', '\n')
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+        val excludeRe: Regex? = compile(s.excludeRegex)
+        val includeRe: Regex? = compile(s.includeRegex)
+        val onlySelected: Boolean = s.onlySelectedFolders
+        val included: Set<String> = s.includedFolders
+        val excluded: Set<String> = s.excludedFolders
+
+        private fun compile(src: String): Regex? =
+            if (src.isBlank()) null
+            else runCatching { Regex(src, RegexOption.IGNORE_CASE) }.getOrNull()
+
+        /** 时长、格式、隐藏、关键词、正则 —— 不含文件夹规则 */
+        fun isCandidate(t: Track): Boolean {
+            // 时长读不出来（0）不代表它太短，别按"太短"丢掉；只有明确短于门槛才过滤
+            if (t.duration in 1 until minDurationMs) return false
+            if (t.ext.isNotEmpty() && t.ext !in Library.AUDIO_EXT) return false
+            if (hidden.contains(t.path)) return false
+            if (keywords.isNotEmpty()) {
+                val lower = t.path.lowercase(Locale.ROOT)
+                if (keywords.any { lower.contains(it) }) return false
+            }
+            excludeRe?.let { if (it.containsMatchIn(t.path)) return false }
+            includeRe?.let { if (!it.containsMatchIn(t.path)) return false }
+            return true
+        }
+
+        /** 候选 + 文件夹规则，才是最终进列表的歌曲 */
+        fun pass(t: Track): Boolean {
+            if (!isCandidate(t)) return false
+            return if (onlySelected) included.any { Library.folderUnder(t.path, it) }
+            else excluded.none { Library.folderUnder(t.path, it) }
+        }
+
+        fun folderSelected(folder: String): Boolean =
+            if (onlySelected) included.any { Library.folderUnder(folder, it) }
+            else excluded.none { Library.folderUnder(folder, it) }
+    }
+
+    private fun buildFolders(all: List<Track>, f: Filter): List<FolderEntry> {
+        val map = LinkedHashMap<String, MutableList<Track>>()
+        for (t in all) {
+            // 只统计"像首歌"的文件，避免铃声/微信语音目录把文件夹页刷爆
+            if (!f.isCandidate(t)) continue
+            map.getOrPut(t.folder) { ArrayList() }.add(t)
+        }
+        val list = ArrayList<FolderEntry>(map.size)
+        for ((folder, items) in map) {
+            if (folder.isBlank() || !folder.contains('/')) continue
+            list.add(
+                FolderEntry(
+                    path = folder,
+                    name = folder.substringAfterLast('/').ifBlank { folder },
+                    total = items.size,
+                    // 与 pass() 同一套前缀规则，避免父目录屏蔽、子目录还显示"已选"
+                    included = items.count { f.pass(it) },
+                    selected = f.folderSelected(folder)
+                )
+            )
+        }
+        val collator = Collator.getInstance(Locale.CHINA)
+        list.sortWith(Comparator<FolderEntry> { a, b -> collator.compare(a.path, b.path) })
+        return list
+    }
+
+    private fun queryAll(ctx: Context): List<Track>? {
+        val result = ArrayList<Track>()
+        val col = ArrayList<String>()
+        col.add(MediaStore.Audio.Media._ID)
+        col.add(MediaStore.Audio.Media.TITLE)
+        col.add(MediaStore.Audio.Media.ARTIST)
+        col.add(MediaStore.Audio.Media.ALBUM)
+        col.add(MediaStore.Audio.Media.ALBUM_ID)
+        col.add(MediaStore.Audio.Media.YEAR)
+        col.add(MediaStore.Audio.Media.TRACK)
+        col.add(MediaStore.Audio.Media.DURATION)
+        col.add(MediaStore.Audio.Media.SIZE)
+        col.add(MediaStore.Audio.Media.DATE_ADDED)
+        col.add(MediaStore.Audio.Media.MIME_TYPE)
+        col.add(MediaStore.Audio.Media.DATA)
+        col.add(MediaStore.Audio.Media.DISPLAY_NAME)
+        if (Build.VERSION.SDK_INT >= 29) col.add(MediaStore.Audio.Media.RELATIVE_PATH)
+
+        var cursor: Cursor? = null
+        try {
+            // API 29+ 跳过还在写入中的文件（拷贝到一半的音频时长/大小都是 0，点开会直接报错）
+            val selection = if (Build.VERSION.SDK_INT >= 29) "${MediaStore.Audio.Media.IS_PENDING}=0" else null
+            cursor = ctx.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                col.toTypedArray(),
+                selection,
+                null,
+                null
+            ) ?: return result
+            val iId = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val iTitle = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
+            val iArtist = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+            val iAlbum = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+            val iAlbumId = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
+            val iYear = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
+            val iTrack = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+            val iDur = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+            val iSize = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+            val iDate = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+            val iMime = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+            val iData = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+            val iName = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+            val iRel = if (Build.VERSION.SDK_INT >= 29) cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH) else -1
+
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(iId)
+                val name = if (iName >= 0) cursor.getString(iName) ?: "" else ""
+                var path = if (iData >= 0) cursor.getString(iData) ?: "" else ""
+                if (path.isBlank() && iRel >= 0) {
+                    val rel = cursor.getString(iRel) ?: ""
+                    path = "/storage/emulated/0/" + rel + name
+                }
+                if (path.isBlank()) continue
+                result.add(
+                    Track(
+                        id = id,
+                        uri = Uri.withAppendedPath(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()
+                        ).toString(),
+                        path = path,
+                        title = if (iTitle >= 0) cursor.getString(iTitle) ?: "" else "",
+                        artist = if (iArtist >= 0) cursor.getString(iArtist) ?: "" else "",
+                        album = if (iAlbum >= 0) cursor.getString(iAlbum) ?: "" else "",
+                        albumId = if (iAlbumId >= 0) cursor.getLong(iAlbumId) else 0L,
+                        year = if (iYear >= 0) cursor.getInt(iYear) else 0,
+                        trackNo = if (iTrack >= 0) cursor.getInt(iTrack) else 0,
+                        duration = if (iDur >= 0) cursor.getLong(iDur) else 0L,
+                        size = if (iSize >= 0) cursor.getLong(iSize) else 0L,
+                        dateAdded = if (iDate >= 0) cursor.getLong(iDate) else 0L,
+                        mime = if (iMime >= 0) cursor.getString(iMime) ?: "" else ""
+                    )
+                )
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "no permission", e)
+            return null
+        } catch (e: Exception) {
+            Log.w(TAG, "query fail", e)
+        } finally {
+            cursor?.close()
+        }
+        return result
+    }
+}
