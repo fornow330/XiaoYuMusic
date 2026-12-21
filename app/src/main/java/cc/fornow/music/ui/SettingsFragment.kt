@@ -258,9 +258,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             return
         }
         stopEnrich = false
-        val todo = Library.tracks.filter { it.meta?.coverPath.isNullOrBlank() }
+        // 缺封面或缺口词都算没补全；之前只看封面，导致"有封面没歌词"的歌永远补不到
+        val todo = Library.tracks.filter {
+            it.meta?.coverPath.isNullOrBlank() || it.meta?.lyrics.isNullOrBlank()
+        }
         if (todo.isEmpty()) {
-            Dialogs.toast(requireContext(), "所有歌曲都已有封面了")
+            Dialogs.toast(requireContext(), "封面和歌词都已齐全")
             return
         }
         val dlg = MaterialAlertDialogBuilder(act)

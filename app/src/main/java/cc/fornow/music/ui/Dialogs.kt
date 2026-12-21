@@ -59,7 +59,7 @@ object Dialogs {
                 (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
             ) return@launch
             if (info == null) {
-                toast(activity, "检查更新失败，请检查网络后重试")
+                toast(activity, "3 秒内没取到版本信息，暂时没有新版本（可稍后重试）")
                 return@launch
             }
             if (info.versionCode <= cc.fornow.music.BuildConfig.VERSION_CODE) {

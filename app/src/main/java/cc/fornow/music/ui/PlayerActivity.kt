@@ -22,6 +22,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import cc.fornow.music.R
+import cc.fornow.music.data.Enricher
 import cc.fornow.music.data.Library
 import cc.fornow.music.data.Lyrics
 import cc.fornow.music.data.Track
@@ -170,6 +171,11 @@ class PlayerActivity : AppCompatActivity() {
                 Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                 else -> Player.REPEAT_MODE_OFF
             }
+            when (p.repeatMode) {
+                Player.REPEAT_MODE_ALL -> Dialogs.toast(this, "列表循环：播完继续从第一首开始")
+                Player.REPEAT_MODE_ONE -> Dialogs.toast(this, "单曲循环：只重复当前这一首")
+                else -> Dialogs.toast(this, "顺序播放：播完最后一首就停")
+            }
             syncUi()
         }
 
@@ -276,6 +282,15 @@ class PlayerActivity : AppCompatActivity() {
         btnShuffle.setColorFilter(
             if (p.shuffleModeEnabled) accent else 0xFF83838E.toInt()
         )
+        // 循环三态：图标本身要能区分「列表循环」和「单曲循环」
+        btnRepeat.setImageResource(
+            if (p.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat
+        )
+        btnRepeat.contentDescription = when (p.repeatMode) {
+            Player.REPEAT_MODE_ONE -> "单曲循环"
+            Player.REPEAT_MODE_ALL -> "列表循环"
+            else -> "顺序播放"
+        }
         btnRepeat.setColorFilter(
             when (p.repeatMode) {
                 Player.REPEAT_MODE_OFF -> 0xFF83838E.toInt()
@@ -340,8 +355,8 @@ class PlayerActivity : AppCompatActivity() {
         val raw = t.meta?.lyrics
         if (raw.isNullOrBlank()) {
             lyricLines = emptyList()
-            lyricsHint.text = "还没有歌词：回播放页点「补全信息」联网获取"
-            addPlainText("暂无歌词")
+            lyricsHint.text = "点下方按钮联网找一次歌词（多源检索）"
+            addFetchLyricsButton(t)
             return
         }
         val lines = Lyrics.parse(raw)
@@ -374,6 +389,45 @@ class PlayerActivity : AppCompatActivity() {
             lyricViews.add(tv)
         }
         updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
+    }
+
+    /** 没有歌词时给一个可直接点的「联网获取歌词」，省得绕回播放页 */
+    private fun addFetchLyricsButton(t: Track) {
+        val btn = TextView(this).apply {
+            text = "联网获取歌词"
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setTextColor(accent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = androidx.core.content.ContextCompat.getDrawable(
+                this@PlayerActivity, R.drawable.bg_button
+            )
+            setOnClickListener {
+                if (isFinishing) return@setOnClickListener
+                text = "正在检索…"
+                isEnabled = false
+                lifecycleScope.launch {
+                    val ok = Enricher.fetchLyrics(t)
+                    if (isFinishing || isDestroyed) return@launch
+                    if (ok) {
+                        Dialogs.toast(this@PlayerActivity, "歌词已获取")
+                        buildLyrics(t)
+                    } else {
+                        text = "联网获取歌词"
+                        isEnabled = true
+                        Dialogs.toast(this@PlayerActivity, "多源都没找到这首歌的歌词，可换首试试")
+                    }
+                }
+            }
+        }
+        lyricsBox.addView(
+            btn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        lyricViews.add(btn)
     }
 
     private fun addPlainText(text: String) {

@@ -31,7 +31,6 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private lateinit var list: RecyclerView
     private lateinit var searchInput: EditText
     private lateinit var sortBtn: TextView
-    private lateinit var countInfo: TextView
     private lateinit var emptyView: View
     private lateinit var emptyText: TextView
 
@@ -47,7 +46,6 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         list = view.findViewById(R.id.list)
         searchInput = view.findViewById(R.id.searchInput)
         sortBtn = view.findViewById(R.id.sortBtn)
-        countInfo = view.findViewById(R.id.countInfo)
         emptyView = view.findViewById(R.id.emptyView)
         emptyText = view.findViewById(R.id.emptyText)
 
@@ -132,14 +130,13 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             list.visibility = View.GONE
             emptyView.visibility = View.VISIBLE
             emptyText.text = "需要「音乐和音频」权限才能扫描本地歌曲\n点这里授权"
-            countInfo.text = ""
             return
         }
         if (loading) return
         loading = true
         scanFailed = false
         emptyView.visibility = View.GONE
-        countInfo.text = "正在扫描…"
+
         val appCtx = ctx.applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -151,6 +148,12 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             scanFailed = Library.permissionDenied
             if (!isAdded) return@launch
             applyData()
+            if (!Library.permissionDenied) {
+                Dialogs.toast(
+                    requireContext(),
+                    "扫描完成：${Library.tracks.size} 首可播放 / 共 ${Library.allTracks.size} 个音频文件"
+                )
+            }
         }
     }
 
@@ -172,7 +175,6 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 "扫描媒体库失败\n系统媒体库暂时读不到，点这里重新授权后再试"
             else
                 "需要「音乐和音频」权限才能扫描本地歌曲\n点这里授权"
-            countInfo.text = ""
             return
         }
         applyFilter()
@@ -188,10 +190,6 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 it.fileName.contains(q, true)
         }
         adapter.submit(shown)
-        countInfo.text = if (q.isEmpty())
-            "共 ${Library.tracks.size} 首 · 扫描到 ${Library.allTracks.size} 个音频文件"
-        else
-            "找到 ${shown.size} 首 · 全部 ${Library.tracks.size} 首"
         if (shown.isEmpty()) {
             list.visibility = View.GONE
             emptyView.visibility = View.VISIBLE
@@ -225,7 +223,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private fun maybeAutoEnrich() {
         if (!App.settings.autoEnrich || autoRunning || !isAdded) return
         val todo = shown.filter {
-            it.meta?.coverPath.isNullOrBlank() && !autoTried.contains(it.path)
+            (it.meta?.coverPath.isNullOrBlank() || it.meta?.lyrics.isNullOrBlank()) &&
+                !autoTried.contains(it.path)
         }.take(24)
         if (todo.isEmpty()) return
         autoRunning = true

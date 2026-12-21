@@ -2,21 +2,21 @@ package cc.fornow.music.data
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Collections
 
 /**
  * 检查更新：版本号清单放 GitHub（公开仓库），下载地址指向云盘。
  *
- * 清单固定地址容易被墙/被缓存，所以按「国内镜像 → 官方 raw → jsDelivr」并发拉，
- * 拿到哪个算哪个，取 versionCode 最大的那份，避免某个节点的旧缓存把新版本盖掉。
+ * raw.githubusercontent 在国内时通时不通，所以把「8 个镜像 + 官方原始地址」共 9 条线一起发，
+ * 谁先成功返回就用谁，随即取消其余请求；3 秒内一条都没回来就当没有新版本。
  */
 object Update {
     private const val TAG = "Update"
@@ -27,11 +27,21 @@ object Update {
 
     private const val RAW = "https://raw.githubusercontent.com/$REPO/main/version.json"
 
+    /** 8 个 CDN 镜像 + 官方原始链接 */
     private val SOURCES = listOf(
         "https://ghproxy.net/$RAW",
-        RAW,
-        "https://cdn.jsdelivr.net/gh/$REPO@main/version.json"
+        "https://gh-proxy.com/$RAW",
+        "https://ghfast.top/$RAW",
+        "https://jsdelivr.b-cdn.net/gh/$REPO@main/version.json",
+        "https://cdn.jsdelivr.net/gh/$REPO@main/version.json",
+        "https://fastly.jsdelivr.net/gh/$REPO@main/version.json",
+        "https://gcore.jsdelivr.net/gh/$REPO@main/version.json",
+        "https://testingcf.jsdelivr.net/gh/$REPO@main/version.json",
+        RAW
     )
+
+    /** 竞速总预算：3 秒 */
+    const val TIMEOUT_MS = 3_000L
 
     data class Info(
         val versionCode: Int,
@@ -40,27 +50,30 @@ object Update {
         val downloadUrl: String
     )
 
-    /** 并发去各个源要清单，最多等 9 秒；全都失败返回 null */
+    /** 9 条线竞速，先拿到清单的那条胜出并立刻停掉其余请求；3 秒都没结果返回 null */
     suspend fun check(): Info? = withContext(Dispatchers.IO) {
-        val got = Collections.synchronizedList(ArrayList<Info>())
         coroutineScope {
-            val jobs = SOURCES.map { url ->
-                async {
-                    fetch(url)?.let { got.add(it) }
+            val ch = Channel<Info?>(Channel.UNLIMITED)
+            SOURCES.forEach { url -> launch { ch.send(fetch(url)) } }
+            val first = withTimeoutOrNull(TIMEOUT_MS) {
+                var hit: Info? = null
+                while (hit == null) {
+                    val v = ch.receive()
+                    if (v != null) hit = v
                 }
+                hit
             }
-            withTimeoutOrNull(9_000L) { jobs.awaitAll() }
-            jobs.forEach { it.cancel() }
+            coroutineContext.cancelChildren()
+            first
         }
-        got.maxByOrNull { it.versionCode }
     }
 
     private fun fetch(url: String): Info? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 6000
+                connectTimeout = 3000
+                readTimeout = 3000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "XiaoYuMusic-Update")

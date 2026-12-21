@@ -14,6 +14,16 @@
         android:paddingStart="16dp"
         android:paddingEnd="8dp">
 
+        <ImageButton
+            android:id="@+id/btnRescan"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="重新扫描媒体库"
+            android:padding="9dp"
+            android:src="@drawable/ic_refresh"
+            app:tint="@color/textSub" />
+
         <ImageView
             android:layout_width="18dp"
             android:layout_height="18dp"
@@ -50,36 +60,6 @@
             android:textSize="13sp" />
     </LinearLayout>
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="18dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="4dp">
-
-        <TextView
-            android:id="@+id/countInfo"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textColor="@color/textSub"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/btnRescan"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:paddingStart="10dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="6dp"
-            android:text="重新扫描"
-            android:textColor="@color/textSub"
-            android:textSize="12sp" />
-    </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"

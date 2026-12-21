@@ -2,6 +2,7 @@ package cc.fornow.music.data
 
 import android.util.Log
 import cc.fornow.music.util.isUnknown
+import cc.fornow.music.util.stripLrc
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -17,7 +18,10 @@ import kotlin.math.abs
  * 联网补全歌曲信息：
  * - iTunes Search API：歌名、艺术家、专辑、年份、曲风、600x600 封面（免费、无需 Key）
  * - MusicBrainz + Cover Art Archive：iTunes 没结果时兜底
+ * - Deezer Search API：元数据 + 高清封面，中文/西文命中都不错，免费、无需 Key
+ * - Cover Art Archive：Deezer 也没有封面时，按 MusicBrainz 结果再兜一层
  * - lrclib.net：歌词（含时间轴），免费、无需 Key
+ * - 网易云音乐公开接口：中文歌歌词兜底（lrclib 对华语曲库覆盖很差）
  */
 object MetaFetcher {
 
@@ -25,6 +29,10 @@ object MetaFetcher {
     private const val UA = "XiaoYuMusic/0.0.5 (Android)"
     /** MusicBrainz 要求 UA 里带联系方式，否则容易被 403，兜底就形同虚设 */
     private const val MB_UA = "XiaoYuMusic/0.0.5 (contact: fornow330@users.noreply.github.com)"
+    /** 网易云公开接口对 UA/Referer 挑剔，伪装成桌面网页更稳 */
+    private const val NET_EASE_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/120.0 Safari/537.36"
 
     data class Candidate(
         val title: String,
@@ -55,7 +63,21 @@ object MetaFetcher {
         } catch (e: Exception) {
             Log.w(TAG, "itunes fail", e)
         }
+        if ((out.maxOfOrNull { it.score } ?: 0) < 70) {
+            try {
+                out += fromDeezer(title, artist, durationSec)
+            } catch (e: Exception) {
+                Log.w(TAG, "deezer fail", e)
+            }
+        }
         // iTunes 只给了低分结果（常见于中文标题的英文歌）时，也别放弃 MusicBrainz 兜底
+        if ((out.maxOfOrNull { it.score } ?: 0) < 55) {
+            try {
+                out += fromNetEase(title, artist, durationSec)
+            } catch (e: Exception) {
+                Log.w(TAG, "netease search fail", e)
+            }
+        }
         if ((out.maxOfOrNull { it.score } ?: 0) < 45) {
             try {
                 out += fromMusicBrainz(title, artist, durationSec)
@@ -74,18 +96,86 @@ object MetaFetcher {
         album: String,
         durationSec: Long
     ): Lyrics? = withContext(Dispatchers.IO) {
-        try {
+        // 华语歌 lrclib 覆盖差，先问网易云；非中文先问 lrclib
+        val cjk = title.any { it.code in 0x3400..0x9FFF }
+        if (cjk) {
+            lyricsNetEase(title, artist)?.let { return@withContext it }
+        }
+        lrcLib(title, artist, album, durationSec)?.let { return@withContext it }
+        if (!cjk) lyricsNetEase(title, artist) else null
+    }
+
+    /** 网易云：搜索歌曲 -> 取歌词。仅用于公开检索，不下载音频 */
+    private fun lyricsNetEase(title: String, artist: String): Lyrics? {
+        val kw = listOf(title, artist)
+            .filter { it.isNotBlank() && !isUnknown(it) }
+            .joinToString(" ")
+        if (kw.isBlank()) return null
+        val enc = URLEncoder.encode(kw, "UTF-8")
+        val body = httpGet(
+            "https://music.163.com/api/search/get?s=$enc&type=1&limit=8&offset=0",
+            NET_EASE_UA, "https://music.163.com/"
+        ) ?: return null
+        val songs = JSONObject(body).optJSONObject("result")?.optJSONArray("songs") ?: return null
+        val nt = norm(title)
+        val na = if (artist.isNotBlank() && !isUnknown(artist)) norm(artist) else ""
+        var bestId = ""
+        var bestScore = -1
+        for (i in 0 until songs.length()) {
+            val o = songs.optJSONObject(i) ?: continue
+            val name = norm(o.optString("name"))
+            if (name.isEmpty()) continue
+            var sc = when {
+                name == nt -> 60
+                name.contains(nt) || nt.contains(name) -> 32
+                else -> 0
+            }
+            if (sc == 0) continue
+            val art = o.optJSONArray("artists")
+            var singer = ""
+            if (art != null && art.length() > 0) {
+                singer = art.optJSONObject(0)?.optString("name").orEmpty()
+            }
+            val ar = norm(singer)
+            if (na.isNotEmpty() && ar.isNotEmpty()) {
+                if (ar == na) sc += 40
+                else if (ar.contains(na) || na.contains(ar)) sc += 22
+                else sc -= 20
+            }
+            if (sc > bestScore) {
+                bestScore = sc
+                bestId = o.optString("id")
+            }
+        }
+        if (bestId.isBlank() || bestScore < 40) return null
+        val lrcBody = httpGet(
+            "https://music.163.com/api/song/lyric?id=$bestId&lv=1&kv=1&tv=-1",
+            NET_EASE_UA, "https://music.163.com/"
+        ) ?: return null
+        val lrc = JSONObject(lrcBody).optJSONObject("lrc")?.optString("lyric").orEmpty()
+        if (lrc.isBlank()) return null
+        // 版权/无歌词时接口会返回纯提示文本，直接丢掉，别当成歌词塞进库里
+        if (!lrc.contains("[")) return Lyrics(plain = lrc.trim().ifBlank { null }, synced = null).let {
+            if (it.plain.isNullOrBlank()) null else it
+        }
+        return Lyrics(plain = stripLrc(lrc), synced = lrc)
+    }
+
+    private fun lrcLib(
+        title: String, artist: String, album: String, durationSec: Long
+    ): Lyrics? {
+        return try {
             // 1) 歌名+歌手完全对上时用 /api/get，命中率与准确度都更高
             exactLyrics(title, artist, album, durationSec)?.let { o ->
                 val p = o.optString("plainLyrics").ifBlank { null }
                 val s = o.optString("syncedLyrics").ifBlank { null }
-                if (p != null || s != null) return@withContext Lyrics(p, s)
+                if (p != null || s != null) return Lyrics(p, s)
             }
             // 2) 退回模糊搜索，但要求歌名相似、歌手对得上
             val kw = listOf(title, artist).filter { it.isNotBlank() && !isUnknown(it) }.joinToString(" ")
-            if (kw.isBlank()) return@withContext null
+            if (kw.isBlank()) return null
             val q = URLEncoder.encode(kw, "UTF-8")
-            val body = httpGet("https://lrclib.net/api/search?q=$q") ?: return@withContext null
+            val body = httpGet("https://lrclib.net/api/search?q=$q") ?: return null
             val arr = JSONArray(body)
             val nt = norm(title)
             val na = if (artist.isNotBlank() && !isUnknown(artist)) norm(artist) else ""
@@ -112,11 +202,11 @@ object MetaFetcher {
                     best = o
                 }
             }
-            val hit = best ?: return@withContext null
-            if (bestScore < 20) return@withContext null
+            val hit = best ?: return null
+            if (bestScore < 20) return null
             val plain = hit.optString("plainLyrics").ifBlank { null }
             val synced = hit.optString("syncedLyrics").ifBlank { null }
-            if (plain == null && synced == null) null else Lyrics(plain, synced)
+            return if (plain == null && synced == null) null else Lyrics(plain, synced)
         } catch (e: Exception) {
             Log.w(TAG, "lyrics fail", e)
             null
@@ -195,6 +285,92 @@ object MetaFetcher {
         query("CN")
         // 中文库没有高分命中（比如英文歌）时，再查一次美区，别因为 CN 有低分结果就错过正确条目
         if ((result.maxOfOrNull { it.score } ?: 0) < 60) query("US")
+        return result.distinctBy { it.title + "|" + it.artist }
+    }
+
+    // ---------- 网易云公开检索（华语曲库全，封面/专辑/时长都能带出来） ----------
+
+    private fun fromNetEase(title: String, artist: String, durationSec: Long): List<Candidate> {
+        val q = buildString {
+            append(title)
+            if (artist.isNotBlank() && !isUnknown(artist)) append(' ').append(artist)
+        }.trim()
+        if (q.isBlank()) return emptyList()
+        val body = httpGet(
+            "https://music.163.com/api/search/get?s=${urlEnc(q)}&type=1&limit=15&offset=0",
+            NET_EASE_UA, "https://music.163.com/"
+        ) ?: return emptyList()
+        val songs = JSONObject(body).optJSONObject("result")?.optJSONArray("songs")
+            ?: return emptyList()
+        val result = ArrayList<Candidate>()
+        for (i in 0 until songs.length()) {
+            val o = songs.optJSONObject(i) ?: continue
+            val t = o.optString("name")
+            if (t.isBlank()) continue
+            val artists = o.optJSONArray("artists")
+            val a = if (artists != null && artists.length() > 0)
+                artists.optJSONObject(0)?.optString("name").orEmpty() else ""
+            val albumObj = o.optJSONObject("album")
+            val al = albumObj?.optString("name").orEmpty()
+            // picUrl 支持 ?param=宽y高 直接要高清图
+            val art = albumObj?.optString("picUrl").orEmpty()
+                .ifBlank { null }
+                ?.let { if (it.contains('?')) it else "$it?param=600y600" }
+            val dur = (o.optLong("duration") / 1000).toInt()
+            result.add(
+                Candidate(
+                    title = t,
+                    artist = a,
+                    album = al,
+                    year = 0,
+                    genre = "",
+                    artworkUrl = art,
+                    source = "网易云",
+                    durationSec = dur,
+                    score = score(title, artist, durationSec, t, a, dur)
+                )
+            )
+        }
+        return result.distinctBy { it.title + "|" + it.artist }
+    }
+
+    // ---------- Deezer（免费、无需 Key，封面给到 1000x1000） ----------
+
+    private fun fromDeezer(title: String, artist: String, durationSec: Long): List<Candidate> {
+        val q = buildString {
+            append(title)
+            if (artist.isNotBlank() && !isUnknown(artist)) append(' ').append(artist)
+        }.trim()
+        if (q.isBlank()) return emptyList()
+        val body = httpGet("https://api.deezer.com/search?q=${urlEnc(q)}&limit=15")
+            ?: return emptyList()
+        val arr = JSONObject(body).optJSONArray("data") ?: return emptyList()
+        val result = ArrayList<Candidate>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val t = o.optString("title")
+            if (t.isBlank()) continue
+            val a = o.optJSONObject("artist")?.optString("name").orEmpty()
+            val albumObj = o.optJSONObject("album")
+            val al = albumObj?.optString("title").orEmpty()
+            val art = albumObj?.optString("cover_xl")
+                ?.ifBlank { albumObj.optString("cover_big") }
+                ?.ifBlank { null }
+            val dur = o.optInt("duration", 0)
+            result.add(
+                Candidate(
+                    title = t,
+                    artist = a,
+                    album = al,
+                    year = 0,
+                    genre = "",
+                    artworkUrl = art,
+                    source = "Deezer",
+                    durationSec = dur,
+                    score = score(title, artist, durationSec, t, a, dur)
+                )
+            )
+        }
         return result.distinctBy { it.title + "|" + it.artist }
     }
 
@@ -287,7 +463,9 @@ object MetaFetcher {
             .replace(Regex("[\\s\\-_.,;:!?·'\"~|/\\\\+&]"), "")
     }
 
-    private fun httpGet(url: String, ua: String = UA): String? {
+    private fun urlEnc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    private fun httpGet(url: String, ua: String = UA, referer: String? = null): String? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -297,6 +475,7 @@ object MetaFetcher {
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", ua)
                 setRequestProperty("Accept", "application/json")
+                if (referer != null) setRequestProperty("Referer", referer)
             }
             if (conn.responseCode in 200..299) {
                 conn.inputStream.bufferedReader().use { it.readText() }

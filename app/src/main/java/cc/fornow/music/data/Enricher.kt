@@ -55,6 +55,20 @@ object Enricher {
         return s.replace(Regex("""\s+"""), " ").trim()
     }
 
+    /** 只补歌词，不动其它字段（播放页「联网获取歌词」用） */
+    suspend fun fetchLyrics(track: Track): Boolean = withContext(Dispatchers.IO) {
+        val l = MetaFetcher.lyrics(
+            track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
+        ) ?: return@withContext false
+        val text = l.synced?.ifBlank { null } ?: l.plain?.ifBlank { null } ?: return@withContext false
+        val old = track.meta?.copy() ?: MetaOverride()
+        val o = old.copy(lyrics = text)
+        MetaStore.put(track.path, o)
+        MetaStore.flush()
+        track.meta = o
+        true
+    }
+
     suspend fun apply(ctx: Context, track: Track, c: MetaFetcher.Candidate): Boolean =
         withContext(Dispatchers.IO) {
             try {
