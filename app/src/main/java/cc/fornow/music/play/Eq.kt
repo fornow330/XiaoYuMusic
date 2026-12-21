@@ -87,7 +87,9 @@ object Eq {
         val levels = App.settings.eqBands.toMutableList()
         while (levels.size < bandCount) levels.add(50)
         if (index !in levels.indices) return
-        levels[index] = ui.coerceIn(0, 100)
+        val v = ui.coerceIn(0, 100)
+        if (levels[index] == v) return
+        levels[index] = v
         App.settings.eqBands = levels
         val e = eq ?: return
         val mb = (loMb + (hiMb - loMb) * (ui.coerceIn(0, 100) / 100f)).toInt().toShort()

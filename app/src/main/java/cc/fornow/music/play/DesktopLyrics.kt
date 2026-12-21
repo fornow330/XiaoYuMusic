@@ -82,8 +82,10 @@ object DesktopLyrics {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            x = sp.getInt(KEY_X, dp(c, 24))
-            y = sp.getInt(KEY_Y, dp(c, 160))
+            val dm = c.resources.displayMetrics
+            // 上次可能是横屏/小屏保存的位置，这里夹进当前屏幕，避免浮窗落在屏幕外找不回来
+            x = sp.getInt(KEY_X, dp(c, 24)).coerceIn(0, (dm.widthPixels - dp(c, 120)).coerceAtLeast(0))
+            y = sp.getInt(KEY_Y, dp(c, 160)).coerceIn(0, (dm.heightPixels - dp(c, 60)).coerceAtLeast(0))
         }
 
         var downX = 0f
@@ -107,8 +109,10 @@ object DesktopLyrics {
                     val dy = (e.rawY - downY).toInt()
                     if (kotlin.math.abs(dx) > dp(c, 6) || kotlin.math.abs(dy) > dp(c, 6)) moved = true
                     if (moved) {
-                        lp.x = startX + dx
-                        lp.y = startY + dy
+                        val dm = c.resources.displayMetrics
+                        // 夹在屏幕内：拖出边界等于把浮窗弄丢
+                        lp.x = (startX + dx).coerceIn(0, (dm.widthPixels - v.width).coerceAtLeast(0))
+                        lp.y = (startY + dy).coerceIn(0, (dm.heightPixels - v.height).coerceAtLeast(0))
                         runCatching { manager.updateViewLayout(v, lp) }
                     }
                     true

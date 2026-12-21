@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "0.2.8",
+  "versionCode": 20,
+  "versionName": "0.2.9",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
-  "notes": "v0.2.8 新增通知栏歌词（设置页开关，默认关）：把当前歌词行显示在媒体通知正文，800ms 跟随刷新，上一首/播放暂停/下一首保持官方动作。出问题可在设置里关掉恢复系统默认通知。"
+  "notes": "v0.2.9 抠 bug 版：修好「补全后仍然没有滚动歌词」——主源只返回纯文本时会再去另一个源取带时间轴的版本；LRC [offset:] 方向修正；收藏/歌单不再显示被隐藏或被文件夹规则排除的歌；桌面歌词拖出屏幕会自动夹回；暂停时不再每 120ms 空转；写标签按真实图片类型嵌封面，Android 10 给出准确提示，10 以下补上存储写权限；「歌曲信息」里的已补全状态不再误报。"
 }

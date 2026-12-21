@@ -101,6 +101,12 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         }
     }
 
+    override fun onDestroyView() {
+        // 补全线程以 isAdded 为条件，页面销毁后标记必须复位，否则下次进来永远不自动补全
+        autoRunning = false
+        super.onDestroyView()
+    }
+
     /** 页签是 show/hide 切换的，onResume 不会再走，这里补一次刷新 */
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
@@ -199,10 +205,15 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         adapter.playingPath = PlayerHub.mediaIdOf()
     }
 
-    /** 当前筛选下的基础列表（未叠加搜索词） */
-    private fun baseList(): List<Track> = when (filterKind) {
-        1 -> Collect.favoriteTracks()
-        2 -> filterPlaylist?.let { Collect.tracksOf(it) } ?: emptyList()
+    /**
+     * 当前筛选下的基础列表（未叠加搜索词）。
+     * 收藏/歌单也要过一遍当前过滤：被隐藏或被文件夹规则排除的歌不该从收藏页"复活"。
+     * allowed 用路径集合一次建好，避免每首走一遍 List.contains 变成 O(n²)。
+     */
+    private fun baseList(allowed: Set<String>): List<Track> = when (filterKind) {
+        1 -> Collect.favoriteTracks().filter { allowed.contains(it.path) }
+        2 -> (filterPlaylist?.let { Collect.tracksOf(it) } ?: emptyList())
+            .filter { allowed.contains(it.path) }
         else -> Library.tracks
     }
 
@@ -266,7 +277,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private fun applyFilter() {
         refreshBase()
         val q = query.trim()
-        val base = baseList()
+        val allowed = Library.tracks.mapTo(HashSet()) { it.path }
+        val base = baseList(allowed)
         shown = if (q.isEmpty()) base else base.filter {
             it.displayTitle.contains(q, true) ||
                 it.displayArtist.contains(q, true) ||
@@ -278,9 +290,10 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             list.visibility = View.GONE
             emptyView.visibility = View.VISIBLE
             emptyText.text = when {
-                filterKind == 1 -> "还没有收藏的歌曲\n在歌曲右侧「⋮」里点「收藏」"
-                filterKind == 2 -> "歌单「${filterPlaylist.orEmpty()}」还是空的\n在歌曲菜单里「加入播放列表」"
+                // 搜索词优先：在收藏里搜不到，不能提示成"还没有收藏"
                 q.isNotEmpty() -> "没有找到「$q」"
+                filterKind == 1 -> "还没有收藏的歌曲（或都被过滤/隐藏了）\n在歌曲右侧「⋮」里点「收藏」"
+                filterKind == 2 -> "歌单「${filterPlaylist.orEmpty()}」还是空的\n在歌曲菜单里「加入播放列表」"
                 App.settings.onlySelectedFolders && App.settings.includedFolders.isEmpty() ->
                     "现在是白名单模式，还没有选任何文件夹\n去「文件夹」页点选要保留的目录"
                 Library.allTracks.isEmpty() ->

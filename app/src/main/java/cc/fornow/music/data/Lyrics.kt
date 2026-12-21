@@ -38,7 +38,8 @@ object Lyrics {
             if (times.isEmpty()) continue
             val text = TAG_RE.replace(line, "").trim()
             if (text.isEmpty()) continue
-            for (t in times) out.add(Line((t + offsetMs).coerceAtLeast(0L), text))
+            // 规范里 [offset:+500] 表示歌词提前 500ms，所以时间轴要减去它（之前写反了）
+            for (t in times) out.add(Line((t - offsetMs).coerceAtLeast(0L), text))
         }
         out.sortBy { it.timeMs }
         return out

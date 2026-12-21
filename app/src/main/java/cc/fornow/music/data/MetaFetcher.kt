@@ -98,11 +98,17 @@ object MetaFetcher {
     ): Lyrics? = withContext(Dispatchers.IO) {
         // 华语歌 lrclib 覆盖差，先问网易云；非中文先问 lrclib
         val cjk = title.any { it.code in 0x3400..0x9FFF }
-        if (cjk) {
-            lyricsNetEase(title, artist)?.let { return@withContext it }
+        val first = if (cjk) lyricsNetEase(title, artist) else lrcLib(title, artist, album, durationSec)
+        // 关键：先拿到的可能只有纯文本（没时间轴），那就不能再直接返回，
+        // 否则滚动歌词/桌面歌词永远"没有歌词"。再用另一个源试一次时间轴版本。
+        if (!first?.synced.isNullOrBlank()) return@withContext first
+        val second = if (cjk) lrcLib(title, artist, album, durationSec) else lyricsNetEase(title, artist)
+        val synced = second?.synced?.ifBlank { null }
+        when {
+            synced != null -> Lyrics(second.plain?.ifBlank { null } ?: first?.plain, synced)
+            first != null -> first
+            else -> second
         }
-        lrcLib(title, artist, album, durationSec)?.let { return@withContext it }
-        if (!cjk) lyricsNetEase(title, artist) else null
     }
 
     /** 网易云：搜索歌曲 -> 取歌词。仅用于公开检索，不下载音频 */

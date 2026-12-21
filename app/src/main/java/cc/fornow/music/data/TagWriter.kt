@@ -51,6 +51,16 @@ object TagWriter {
 
     // ---------------- ID3v2.3 拼装 ----------------
 
+    /** 按文件头判断真实图片类型：写死 image/jpeg 会让 PNG 封面在播放器里显示不出来 */
+    private fun mimeOf(b: ByteArray): String = when {
+        b.size > 8 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() &&
+            b[2] == 'N'.code.toByte() && b[3] == 'G'.code.toByte() -> "image/png"
+        b.size > 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() -> "image/jpeg"
+        b.size > 12 && b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() &&
+            b[8] == 'W'.code.toByte() && b[9] == 'E'.code.toByte() -> "image/webp"
+        else -> "image/jpeg"
+    }
+
     private fun buildTag(track: Track, cover: ByteArray?): ByteArray {
         val frames = ByteArrayOutputStream()
         fun text(id: String, value: String?) {
@@ -66,7 +76,7 @@ object TagWriter {
         if (cover != null && cover.isNotEmpty()) {
             val apic = ByteArrayOutputStream()
             apic.write(0x00)                       // 文本编码：ISO-8859-1
-            apic.write("image/jpeg".toByteArray(Charsets.ISO_8859_1))
+            apic.write(mimeOf(cover).toByteArray(Charsets.ISO_8859_1))
             apic.write(0x00)                       // mime 结束
             apic.write(0x03)                       // 图片类型：封面（正面）
             apic.write(0x00)                       // 描述为空

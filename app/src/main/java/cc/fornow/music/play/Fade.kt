@@ -37,7 +37,8 @@ object Fade {
                 gain = minOf(gain, (pos.toFloat() / fadeMs).coerceIn(0.04f, 1f))
             }
             p.volume = gain
-            if (running) handler.postDelayed(this, 120)
+            // 暂停/缓冲时不要继续空转，否则一暂停就永远每 120ms 醒一次
+            if (running && p.isPlaying) handler.postDelayed(this, 120) else running = false
         }
     }
 

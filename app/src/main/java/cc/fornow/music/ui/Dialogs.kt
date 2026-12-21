@@ -114,7 +114,11 @@ object Dialogs {
                 val v = speeds[which]
                 App.settings.playbackSpeed = v
                 runCatching { PlayerHub.player(activity).setPlaybackSpeed(v) }
-                toast(activity, if (v == 1f) "已恢复原速" else "播放速度 ${labels[which]}")
+                toast(
+                    activity,
+                    if (v == 1f) "已恢复原速"
+                    else "播放速度 ${v.toString().trimEnd('0').trimEnd('.')}×"
+                )
             }
             .setNegativeButton("取消", null)
             .show()
@@ -255,7 +259,6 @@ object Dialogs {
     fun writeTags(
         activity: AppCompatActivity,
         track: Track,
-        onChanged: () -> Unit,
         requestWrite: (Track) -> Unit,
     ) {
         if (!cc.fornow.music.data.TagWriter.isSupported(track)) {
@@ -282,10 +285,12 @@ object Dialogs {
             .setTitle("写入文件标签")
             .setMessage(summary)
             .setPositiveButton("写入") { _, _ ->
-                if (android.os.Build.VERSION.SDK_INT >= 30) {
-                    requestWrite(track)
-                } else {
-                    runWrite(activity, track, onChanged)
+                when {
+                    android.os.Build.VERSION.SDK_INT >= 30 -> requestWrite(track)
+                    // Android 10 没有 MediaStore 写请求，也不允许改写别的应用的文件
+                    android.os.Build.VERSION.SDK_INT == 29 ->
+                        toast(activity, "Android 10 不允许改写其它应用的音乐文件，请用 Android 11 以上再试")
+                    else -> requestWrite(track)
                 }
             }
             .setNegativeButton("取消", null)
@@ -374,8 +379,22 @@ object Dialogs {
         sb.append("时长：").append(fmtTime(track.duration)).append('\n')
         sb.append("大小：").append(fmtSize(track.size)).append('\n')
         sb.append("格式：").append(track.ext.uppercase().ifBlank { "未知" }).append('\n')
-        sb.append("已补全：").append(if (track.enriched) "是（${track.meta?.source ?: "手动"}）" else "否").append('\n')
-        if (track.meta?.lyrics != null) sb.append("歌词：已获取").append('\n')
+        // 只知道有记录就写"已补全"会骗人：只存了歌词或歌词校准也算有记录
+        val m = track.meta
+        val hasBasic = m != null && (!m.title.isNullOrBlank() || !m.artist.isNullOrBlank() ||
+            !m.album.isNullOrBlank() || m.year > 0 || !m.genre.isNullOrBlank())
+        sb.append("补充信息：").append(
+            when {
+                m == null -> "无"
+                hasBasic -> "已补全（${m.source ?: "手动"}）"
+                else -> "仅有歌词/歌词校准"
+            }
+        ).append('\n')
+        if (!m?.lyrics.isNullOrBlank()) sb.append("歌词：已获取").append('\n')
+        if ((m?.lyrOffsetMs ?: 0) != 0) {
+            sb.append("歌词偏移：").append(if (m!!.lyrOffsetMs > 0) "+" else "")
+                .append(m.lyrOffsetMs).append("ms").append('\n')
+        }
         sb.append("路径：").append('\n').append(track.path)
 
         val tv = TextView(activity).apply {

@@ -1,6 +1,8 @@
 package cc.fornow.music.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
@@ -20,6 +22,7 @@ import android.widget.PopupMenu
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.PlaybackException
@@ -82,6 +85,19 @@ class PlayerActivity : AppCompatActivity() {
 
     /** 等系统写入授权回来的那一首 */
     private var pendingTagTrack: Track? = null
+
+    /** Android 10 以下写回标签要先拿到存储写权限 */
+    private val writePermLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val t = pendingTagTrack
+        pendingTagTrack = null
+        if (granted && t != null) {
+            Dialogs.runWrite(this, t) { afterMetaChanged() }
+        } else {
+            Dialogs.toast(this, "没有存储写权限，文件未改动")
+        }
+    }
 
     private val tagWriteLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
@@ -281,7 +297,9 @@ class PlayerActivity : AppCompatActivity() {
         popup.menu.add(0, 5, 4, if (SleepTimer.isActive) "睡眠定时（剩 ${SleepTimer.remainingMinutes} 分钟）" else "睡眠定时")
         popup.menu.add(0, 6, 5, "播放速度")
         popup.menu.add(0, 7, 6, "均衡器")
-        popup.menu.add(0, 8, 7, "写入文件标签（MP3）")
+        if (cc.fornow.music.data.TagWriter.isSupported(t)) {
+            popup.menu.add(0, 8, 7, "写入文件标签（MP3）")
+        }
         popup.menu.add(0, 9, 8, if (App.settings.let { cc.fornow.music.data.Collect.isFavorite(t.path) }) "取消收藏" else "收藏")
         popup.menu.add(0, 10, 9, "加入播放列表")
         popup.menu.add(0, 11, 10, "歌词校准")
@@ -294,7 +312,7 @@ class PlayerActivity : AppCompatActivity() {
                 5 -> Dialogs.sleepTimer(this)
                 6 -> Dialogs.playbackSpeed(this)
                 7 -> EqPanel.show(this)
-                8 -> Dialogs.writeTags(this, t, { afterMetaChanged() }, ::requestTagWrite)
+                8 -> Dialogs.writeTags(this, t, ::requestTagWrite)
                 9 -> Dialogs.toggleFavorite(this, t) { afterMetaChanged() }
                 10 -> Dialogs.addToPlaylist(this, t) { afterMetaChanged() }
                 11 -> Dialogs.lyricOffset(this, t) { afterMetaChanged() }
@@ -304,10 +322,17 @@ class PlayerActivity : AppCompatActivity() {
         runCatching { popup.show() }
     }
 
-    /** Android 11+ 写别人的音乐文件必须先拿 MediaStore 的写入授权 */
+    /** Android 11+ 写别人的音乐文件必须先拿 MediaStore 的写入授权；老系统走存储写权限 */
     private fun requestTagWrite(t: Track) {
         if (Build.VERSION.SDK_INT < 30) {
-            Dialogs.runWrite(this, t) { afterMetaChanged() }
+            val perm = Manifest.permission.WRITE_EXTERNAL_STORAGE
+            if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+                pendingTagTrack = null
+                Dialogs.runWrite(this, t) { afterMetaChanged() }
+            } else {
+                pendingTagTrack = t
+                writePermLauncher.launch(perm)
+            }
             return
         }
         runCatching {
