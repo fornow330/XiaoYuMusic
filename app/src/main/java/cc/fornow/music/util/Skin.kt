@@ -1,0 +1,117 @@
+package cc.fornow.music.util
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
+import cc.fornow.music.data.Track
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * 从封面取主色做皮肤色。
+ * 不引 Palette 依赖：封面缩到 32×32 后按 RGB 高 4 位分桶统计，取最多的那桶再平均，
+ * 顺带把太黑/太白的颜色往中间拉一档，保证在纯黑背景上仍然看得清。
+ */
+object Skin {
+
+    /** 默认强调色，和主题里的 accent 一致 */
+    const val DEFAULT = 0xFFB6A2FF.toInt()
+
+    private val cache = ConcurrentHashMap<String, Int>()
+
+    fun accentFor(ctx: Context, track: Track?): Int {
+        if (track == null) return DEFAULT
+        val key = keyOf(track)
+        cache[key]?.let { return it }
+        val color = compute(ctx, track)
+        cache[key] = color
+        return color
+    }
+
+    private fun keyOf(t: Track): String = t.path + "|" + t.meta?.coverPath.orEmpty() + "|" + t.albumId
+
+    private fun compute(ctx: Context, track: Track): Int {
+        val bmp = loadBitmap(ctx, track) ?: return DEFAULT
+        return try {
+            dominant(bmp) ?: DEFAULT
+        } catch (e: Exception) {
+            DEFAULT
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    private fun loadBitmap(ctx: Context, track: Track): Bitmap? {
+        return try {
+            when (val src = Covers.source(track)) {
+                is File -> {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(src.absolutePath, opts)
+                    if (opts.outWidth <= 0) return null
+                    var scale = 1
+                    while (opts.outWidth / scale > 96) scale *= 2
+                    BitmapFactory.decodeFile(
+                        src.absolutePath,
+                        BitmapFactory.Options().apply { inSampleSize = scale }
+                    )
+                }
+                is Uri -> ctx.contentResolver.openInputStream(src)?.use { input ->
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    BitmapFactory.decodeStream(input, null, opts)
+                }
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun dominant(bmp: Bitmap): Int? {
+        val small = if (bmp.width > 48 || bmp.height > 48) {
+            Bitmap.createScaledBitmap(bmp, 48, 48, true)
+        } else bmp
+        val w = small.width
+        val h = small.height
+        val pixels = IntArray(w * h)
+        small.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (small !== bmp) small.recycle()
+
+        val count = HashMap<Int, Int>()
+        val sumR = HashMap<Int, Long>()
+        val sumG = HashMap<Int, Long>()
+        val sumB = HashMap<Int, Long>()
+        for (p in pixels) {
+            val a = Color.alpha(p)
+            if (a < 128) continue
+            val r = Color.red(p)
+            val g = Color.green(p)
+            val b = Color.blue(p)
+            val lum = (r * 299 + g * 587 + b * 114) / 1000
+            // 太黑或太白的像素对"主色"没意义，跳过
+            if (lum < 24 || lum > 236) continue
+            val key = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+            count[key] = (count[key] ?: 0) + 1
+            sumR[key] = (sumR[key] ?: 0L) + r
+            sumG[key] = (sumG[key] ?: 0L) + g
+            sumB[key] = (sumB[key] ?: 0L) + b
+        }
+        val best = count.maxByOrNull { it.value }?.key ?: return null
+        val n = (count[best] ?: 0).coerceAtLeast(1)
+        val r = ((sumR[best] ?: 0L) / n).toInt()
+        val g = ((sumG[best] ?: 0L) / n).toInt()
+        val b = ((sumB[best] ?: 0L) / n).toInt()
+        return readable(Color.rgb(r, g, b))
+    }
+
+    /** 保证在深色背景上有足够亮度：整体提亮到至少 ~62% 明度 */
+    private fun readable(color: Int): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        if (hsv[2] < 0.62f) hsv[2] = 0.72f
+        if (hsv[1] < 0.18f) hsv[1] = 0.28f      // 灰白封面也给一点色彩倾向
+        if (hsv[1] > 0.92f) hsv[1] = 0.82f
+        return Color.HSVToColor(hsv)
+    }
+}

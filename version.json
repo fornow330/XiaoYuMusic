@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "0.1.0",
+  "versionCode": 11,
+  "versionName": "0.2.0",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
-  "notes": "v0.1.0 新增版本更新：设置页「检查更新」，版本清单放 GitHub，最新 APK 只保留在云盘「小羽音乐」文件夹；项目以 GPL-3.0 开源。"
+  "notes": "v0.2.0 新增滚动歌词（播放页右滑进入/左滑返回，逐行高亮自动居中、点行跳转）、封面主色皮肤（播放键/进度条/时间/歌词高亮跟随封面配色）、补全信息 3 路并发并加重查兜底（去括号噪声、歌手-歌名拆分），命中率与速度都提升。"
 }

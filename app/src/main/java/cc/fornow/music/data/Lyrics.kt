@@ -1,0 +1,64 @@
+package cc.fornow.music.data
+
+/**
+ * LRC 解析：支持一行多个时间标签、毫秒/两位小数、[offset:] 偏移。
+ * 只保留带时间轴的正文行，纯文本歌词由上层另行展示。
+ */
+object Lyrics {
+
+    data class Line(val timeMs: Long, val text: String)
+
+    private val TAG_RE = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
+
+    fun parse(raw: String?): List<Line> {
+        if (raw.isNullOrBlank()) return emptyList()
+        var offsetMs = 0L
+        val out = ArrayList<Line>()
+        for (lineRaw in raw.lines()) {
+            val line = lineRaw.trim()
+            if (line.isEmpty()) continue
+            // [offset:+500] / [offset:-500]
+            if (line.startsWith("[offset:", true)) {
+                val v = line.substringAfter(':').substringBefore(']').trim().toLongOrNull()
+                if (v != null) offsetMs = v
+                continue
+            }
+            val times = TAG_RE.findAll(line).mapNotNull { m ->
+                val min = m.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+                val sec = m.groupValues[2].toLongOrNull() ?: return@mapNotNull null
+                val fracRaw = m.groupValues[3]
+                val ms = when (fracRaw.length) {
+                    0 -> 0L
+                    1 -> fracRaw.toLong() * 100
+                    2 -> fracRaw.toLong() * 10
+                    else -> fracRaw.toLong()
+                }
+                (min * 60 + sec) * 1000 + ms
+            }.toList()
+            if (times.isEmpty()) continue
+            val text = TAG_RE.replace(line, "").trim()
+            if (text.isEmpty()) continue
+            for (t in times) out.add(Line((t + offsetMs).coerceAtLeast(0L), text))
+        }
+        out.sortBy { it.timeMs }
+        return out
+    }
+
+    /** 当前播放位置落在第几行（-1 = 还没到第一行） */
+    fun indexAt(lines: List<Line>, posMs: Long): Int {
+        if (lines.isEmpty()) return -1
+        var lo = 0
+        var hi = lines.size - 1
+        var ans = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) / 2
+            if (lines[mid].timeMs <= posMs) {
+                ans = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return ans
+    }
+}

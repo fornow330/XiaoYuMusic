@@ -1,10 +1,17 @@
 package cc.fornow.music.ui
 
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.ImageView
 import android.widget.PopupMenu
 import android.widget.SeekBar
@@ -16,11 +23,18 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import cc.fornow.music.R
 import cc.fornow.music.data.Library
+import cc.fornow.music.data.Lyrics
 import cc.fornow.music.data.Track
 import cc.fornow.music.play.PlayerHub
 import cc.fornow.music.util.fmtTime
+import cc.fornow.music.util.Skin
 import cc.fornow.music.util.isUnknown
 import cc.fornow.music.util.loadCover
+import cc.fornow.music.util.stripLrc
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.lifecycleScope
 
 class PlayerActivity : AppCompatActivity() {
 
@@ -39,6 +53,19 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnLyrics: TextView
     private lateinit var btnInfo: TextView
     private lateinit var btnEnrich: TextView
+    private lateinit var lyricsPage: View
+    private lateinit var lyricsScroll: ScrollView
+    private lateinit var lyricsBox: LinearLayout
+    private lateinit var lyricsTitle: TextView
+    private lateinit var lyricsHint: TextView
+    private lateinit var btnLyricsBack: View
+
+    /** 当前曲目的时间轴歌词与对应视图，空 = 没有可用时间轴 */
+    private var lyricLines: List<Lyrics.Line> = emptyList()
+    private val lyricViews = ArrayList<TextView>()
+    private var lyricIndex = -1
+    private var skinKey: String? = null
+    private var accent: Int = Skin.DEFAULT
 
     private val handler = Handler(Looper.getMainLooper())
     private var dragging = false
@@ -101,6 +128,12 @@ class PlayerActivity : AppCompatActivity() {
         btnLyrics = findViewById(R.id.btnLyrics)
         btnInfo = findViewById(R.id.btnInfo)
         btnEnrich = findViewById(R.id.btnEnrich)
+        lyricsPage = findViewById(R.id.lyricsPage)
+        lyricsScroll = findViewById(R.id.lyricsScroll)
+        lyricsBox = findViewById(R.id.lyricsBox)
+        lyricsTitle = findViewById(R.id.lyricsTitle)
+        lyricsHint = findViewById(R.id.lyricsHint)
+        btnLyricsBack = findViewById(R.id.btnLyricsBack)
         inited = true
         val playerRoot = findViewById<View>(R.id.cover).parent as View
         val baseTop = playerRoot.paddingTop
@@ -140,9 +173,9 @@ class PlayerActivity : AppCompatActivity() {
             syncUi()
         }
 
-        btnLyrics.setOnClickListener {
-            currentTrack()?.let { Dialogs.showLyrics(this, it) { afterMetaChanged() } }
-        }
+        // 歌词按钮直接翻到滚动歌词页（纯文本歌词仍可在「更多 → 查看歌词」里看）
+        btnLyrics.setOnClickListener { openLyricsPage() }
+        btnLyricsBack.setOnClickListener { closeLyricsPage() }
         btnInfo.setOnClickListener {
             currentTrack()?.let { Dialogs.showInfo(this, it) { afterMetaChanged() } }
         }
@@ -168,11 +201,37 @@ class PlayerActivity : AppCompatActivity() {
         })
     }
 
+    private val gesture by lazy {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val a = e1 ?: return false
+                val dx = e2.x - a.x
+                val dy = e2.y - a.y
+                // 以横向为主、且有足够距离才算翻页，避免误触
+                if (kotlin.math.abs(dx) < dp(90)) return false
+                if (kotlin.math.abs(dx) < kotlin.math.abs(dy) * 1.5f) return false
+                if (dx > 0) openLyricsPage() else closeLyricsPage()
+                return true
+            }
+        })
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (inited) runCatching { gesture.onTouchEvent(ev) }
+        return super.dispatchTouchEvent(ev)
+    }
+
     private fun currentTrack(): Track? = PlayerHub.current(this)
 
     private fun afterMetaChanged() {
         Library.refreshMeta()
+        if (::cover.isInitialized) coverKey = null   // 封面可能换了，强制重载
         syncUi()
+        if (inited && lyricsPage.visibility == View.VISIBLE) currentTrack()?.let { buildLyrics(it) }
     }
 
     private fun showMore() {
@@ -208,16 +267,19 @@ class PlayerActivity : AppCompatActivity() {
             if (key != coverKey) {
                 coverKey = key
                 cover.loadCover(t)
+                // 皮肤色取这张封面的主色
+                applySkinIfNeeded(t)
+                if (inited && lyricsPage.visibility == View.VISIBLE) buildLyrics(t)
             }
         }
         btnPlay.setImageResource(if (PlayerHub.isActiveNow()) R.drawable.ic_pause else R.drawable.ic_play)
         btnShuffle.setColorFilter(
-            if (p.shuffleModeEnabled) 0xFFB6A2FF.toInt() else 0xFF83838E.toInt()
+            if (p.shuffleModeEnabled) accent else 0xFF83838E.toInt()
         )
         btnRepeat.setColorFilter(
             when (p.repeatMode) {
                 Player.REPEAT_MODE_OFF -> 0xFF83838E.toInt()
-                else -> 0xFFB6A2FF.toInt()
+                else -> accent
             }
         )
         val duration = if (p.duration > 0) p.duration else (t?.duration ?: 0L)
@@ -228,9 +290,10 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun syncProgress() {
         if (!inited) return
-        if (dragging) return
         val p = PlayerHub.player(this)
         val pos = p.currentPosition.coerceAtLeast(0)
+        updateLyricHighlight(pos)
+        if (dragging) return
         curTime.text = fmtTime(pos)
         seek.progress = (pos / 1000).toInt().coerceAtLeast(0)
     }
@@ -248,5 +311,138 @@ class PlayerActivity : AppCompatActivity() {
         dragging = false   // 拖到一半被电话/切后台打断，别让进度一直冻住
         if (inited) PlayerHub.player(this).removeListener(listener)
         super.onStop()
+    }
+
+    // ---------------- 滚动歌词 ----------------
+
+    private fun openLyricsPage() {
+        val t = currentTrack() ?: return
+        if (lyricsPage.visibility == View.VISIBLE) return
+        buildLyrics(t)
+        lyricsPage.alpha = 0f
+        lyricsPage.visibility = View.VISIBLE
+        lyricsPage.animate().alpha(1f).setDuration(160).start()
+        updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
+    }
+
+    private fun closeLyricsPage() {
+        if (lyricsPage.visibility != View.VISIBLE) return
+        lyricsPage.animate().alpha(0f).setDuration(140).withEndAction {
+            lyricsPage.visibility = View.GONE
+        }.start()
+    }
+
+    private fun buildLyrics(t: Track) {
+        lyricsBox.removeAllViews()
+        lyricViews.clear()
+        lyricIndex = -1
+        lyricsTitle.text = t.displayTitle
+        val raw = t.meta?.lyrics
+        if (raw.isNullOrBlank()) {
+            lyricLines = emptyList()
+            lyricsHint.text = "还没有歌词：回播放页点「补全信息」联网获取"
+            addPlainText("暂无歌词")
+            return
+        }
+        val lines = Lyrics.parse(raw)
+        if (lines.isEmpty()) {
+            // 只有纯文本（没有时间轴）就没法滚动，整段静态展示
+            lyricLines = emptyList()
+            lyricsHint.text = "只有纯文本歌词，没有时间轴"
+            addPlainText(stripLrc(raw))
+            return
+        }
+        lyricLines = lines
+        lyricsHint.text = "点歌词跳转 · 左右滑动切换页面"
+        for (l in lines) {
+            val tv = TextView(this).apply {
+                text = l.text
+                gravity = android.view.Gravity.CENTER
+                setTextColor(0xFF83838E.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setLineSpacing(dp(3).toFloat(), 1.15f)
+                setPadding(dp(2), dp(9), dp(2), dp(9))
+                setOnClickListener { PlayerHub.player(this@PlayerActivity).seekTo(l.timeMs) }
+            }
+            lyricsBox.addView(
+                tv,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            lyricViews.add(tv)
+        }
+        updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
+    }
+
+    private fun addPlainText(text: String) {
+        val tv = TextView(this).apply {
+            this.text = text
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFE8E8EE.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setLineSpacing(dp(4).toFloat(), 1.25f)
+        }
+        lyricsBox.addView(tv)
+        lyricViews.add(tv)
+    }
+
+    private fun updateLyricHighlight(posMs: Long, force: Boolean = false) {
+        if (lyricLines.isEmpty() || lyricsPage.visibility != View.VISIBLE) return
+        val idx = Lyrics.indexAt(lyricLines, posMs)
+        if (idx == lyricIndex && !force) return
+        if (lyricIndex in lyricViews.indices) styleLine(lyricViews[lyricIndex], false)
+        lyricIndex = idx
+        if (idx in lyricViews.indices) {
+            styleLine(lyricViews[idx], true)
+            scrollToLine(lyricViews[idx])
+        }
+    }
+
+    private fun styleLine(tv: TextView, active: Boolean) {
+        if (active) {
+            tv.setTextColor(accent)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            tv.setTypeface(null, Typeface.BOLD)
+            tv.alpha = 1f
+        } else {
+            tv.setTextColor(0xFF83838E.toInt())
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            tv.setTypeface(null, Typeface.NORMAL)
+            tv.alpha = 0.92f
+        }
+    }
+
+    private fun scrollToLine(tv: TextView) {
+        val target = tv.top + tv.height / 2 - lyricsScroll.height / 2
+        lyricsScroll.smoothScrollTo(0, target.coerceAtLeast(0))
+    }
+
+    // ---------------- 皮肤色（封面主色） ----------------
+
+    private fun applySkinIfNeeded(t: Track) {
+        val key = t.path + "|" + t.meta?.coverPath.orEmpty() + "|" + t.albumId
+        if (key == skinKey) return
+        skinKey = key
+        val appCtx = applicationContext
+        lifecycleScope.launch {
+            val c = withContext(Dispatchers.IO) { Skin.accentFor(appCtx, t) }
+            if (isFinishing || isDestroyed) return@launch
+            applyAccent(c)
+        }
+    }
+
+    private fun applyAccent(color: Int) {
+        if (!inited) return
+        accent = color
+        btnPlay.backgroundTintList = ColorStateList.valueOf(color)
+        seek.progressTintList = ColorStateList.valueOf(color)
+        seek.thumbTintList = ColorStateList.valueOf(color)
+        curTime.setTextColor(color)
+        val p = PlayerHub.player(this)
+        if (p.shuffleModeEnabled) btnShuffle.setColorFilter(color)
+        if (p.repeatMode != Player.REPEAT_MODE_OFF) btnRepeat.setColorFilter(color)
+        if (lyricIndex in lyricViews.indices) styleLine(lyricViews[lyricIndex], true)
     }
 }

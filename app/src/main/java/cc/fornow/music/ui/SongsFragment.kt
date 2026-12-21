@@ -20,6 +20,7 @@ import cc.fornow.music.data.Track
 import cc.fornow.music.play.PlayerHub
 import cc.fornow.music.util.hasAudioPermission
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -225,21 +226,27 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         if (!App.settings.autoEnrich || autoRunning || !isAdded) return
         val todo = shown.filter {
             it.meta?.coverPath.isNullOrBlank() && !autoTried.contains(it.path)
-        }.take(15)
+        }.take(24)
         if (todo.isEmpty()) return
         autoRunning = true
         todo.forEach { autoTried.add(it.path) }
         val appCtx = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
-            var changed = false
-            for (t in todo) {
-                if (!isAdded) break
-                if (Enricher.autoEnrich(appCtx, t)) changed = true
-                delay(250)
+            val changed = java.util.concurrent.atomic.AtomicBoolean(false)
+            val queue = java.util.concurrent.ConcurrentLinkedQueue(todo)
+            coroutineScope {
+                repeat(3) {
+                    launch(Dispatchers.IO) {
+                        while (isAdded) {
+                            val t = queue.poll() ?: break
+                            if (Enricher.autoEnrich(appCtx, t)) changed.set(true)
+                        }
+                    }
+                }
             }
             autoRunning = false
             withContext(Dispatchers.IO) { MetaStore.flush() }
-            if (changed && isAdded) {
+            if (changed.get() && isAdded) {
                 Library.refreshMeta()
                 applyFilter()
             }

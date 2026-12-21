@@ -13,15 +13,46 @@ import java.io.File
 object Enricher {
     private const val TAG = "Enricher"
 
-    /** 自动挑一个最像的，分数不够就放弃 */
+    /** 自动挑一个最像的，分数不够就换更干净的歌名再试一轮 */
     suspend fun autoEnrich(ctx: Context, track: Track, minScore: Int = 45): Boolean {
         // 用户自己填过/选过的别被网络结果盖掉
         if (track.meta?.source == "手动") return false
-        val list = MetaFetcher.search(
-            track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
-        )
-        val best = list.firstOrNull { it.score >= minScore } ?: return false
-        return apply(ctx, track, best)
+        val dur = track.duration / 1000
+        val title = track.displayTitle
+        val artist = track.displayArtist
+
+        fun pick(list: List<MetaFetcher.Candidate>, need: Int): MetaFetcher.Candidate? =
+            list.maxByOrNull { it.score }?.takeIf { it.score >= need }
+
+        var best = pick(MetaFetcher.search(title, artist, track.displayAlbum, dur), minScore)
+
+        // 文件名里常带 [320k]、(Live)、feat.xxx 之类噪声，去掉再查一次
+        if (best == null) {
+            val clean = cleanTitle(title)
+            if (clean.isNotBlank() && clean != title) {
+                best = pick(MetaFetcher.search(clean, artist, "", dur), minScore - 10)
+            }
+        }
+        // 标题本身就是「歌手 - 歌名」，或者歌手字段是未知，拆开再查一次
+        if (best == null) {
+            val parts = title.split(" - ", " – ", "-").map { it.trim() }.filter { it.isNotBlank() }
+            if (parts.size >= 2) {
+                best = pick(
+                    MetaFetcher.search(parts.last(), parts.first(), "", dur),
+                    minScore - 10
+                )
+            }
+        }
+        val b = best ?: return false
+        return apply(ctx, track, b)
+    }
+
+    /** 去掉括号内的补充说明和后缀噪声，只留下最可能命中的歌名 */
+    private fun cleanTitle(raw: String): String {
+        var s = raw
+        s = s.replace(Regex("""[（(\[【][^）)\]】]*[）)\]】]"""), " ")
+        s = s.replace(Regex("""(?i)\b(feat\.?|ft\.|featuring|remix|live|cover|instrumental|remaster(ed)?)\b.*$"""), " ")
+        return s.replace(Regex("""\s+"""), " ").trim()
     }
 
     suspend fun apply(ctx: Context, track: Track, c: MetaFetcher.Candidate): Boolean =

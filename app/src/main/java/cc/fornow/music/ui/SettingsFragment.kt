@@ -16,7 +16,7 @@ import cc.fornow.music.data.Enricher
 import cc.fornow.music.data.Library
 import cc.fornow.music.data.MetaStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -275,15 +275,24 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
         val appCtx = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
-            var done = 0
-            var ok = 0
-            for (t in todo) {
-                if (stopEnrich || !isAdded) break
-                if (dlg.isShowing) dlg.setMessage("$done / ${todo.size}\n${t.displayTitle}")
-                val success = Enricher.autoEnrich(appCtx, t)
-                if (success) ok++
-                done++
-                delay(200)
+            val total = todo.size
+            val doneC = java.util.concurrent.atomic.AtomicInteger(0)
+            val okC = java.util.concurrent.atomic.AtomicInteger(0)
+            val queue = java.util.concurrent.ConcurrentLinkedQueue(todo)
+            // 3 路并发：瓶颈在网络查询，串行跑几百首太慢
+            coroutineScope {
+                repeat(3) {
+                    launch(Dispatchers.IO) {
+                        while (!stopEnrich && isAdded) {
+                            val t = queue.poll() ?: break
+                            if (Enricher.autoEnrich(appCtx, t)) okC.incrementAndGet()
+                            val d = doneC.incrementAndGet()
+                            withContext(Dispatchers.Main) {
+                                if (dlg.isShowing) dlg.setMessage("$d / $total\n${t.displayTitle}")
+                            }
+                        }
+                    }
+                }
             }
             runCatching { dlg.dismiss() }
             enrichDlg = null
@@ -291,7 +300,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             Library.refreshMeta()
             if (isAdded) {
                 updateLibInfo()
-                Dialogs.toast(requireContext(), "补全完成：成功 $ok 首")
+                Dialogs.toast(requireContext(), "补全完成：成功 ${okC.get()} / $total 首")
                 (activity as? MainActivity)?.refreshLibraryViews()
             }
         }
