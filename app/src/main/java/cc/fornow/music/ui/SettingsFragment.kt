@@ -31,6 +31,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private lateinit var enrichInfo: TextView
     private lateinit var hiddenInfo: TextView
     private lateinit var about: TextView
+    private lateinit var collectInfo: TextView
     private lateinit var overlayInfo: TextView
     private lateinit var soundInfo: TextView
 
@@ -94,6 +95,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.btnClearMeta).setOnClickListener { confirmClearMeta() }
         view.findViewById<View>(R.id.btnRestoreHidden).setOnClickListener { restoreHidden() }
 
+        collectInfo = view.findViewById(R.id.collectInfo)
+        view.findViewById<View>(R.id.btnManagePlaylist).setOnClickListener { managePlaylists() }
+        view.findViewById<View>(R.id.btnPruneCollect).setOnClickListener { pruneCollect() }
         view.findViewById<View>(R.id.btnSpeed).setOnClickListener { Dialogs.playbackSpeed(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnEq).setOnClickListener { EqPanel.show(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnCrossfade).setOnClickListener { cycleCrossfade() }
@@ -209,6 +213,43 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         if (::libInfo.isInitialized) updateLibInfo()
     }
 
+    /** 歌单列表：点一个进去可以删除（删除只是去掉歌单本身，不动文件） */
+    private fun managePlaylists() {
+        val names = cc.fornow.music.data.Collect.playlistNames()
+        if (names.isEmpty()) {
+            Dialogs.toast(requireContext(), "还没有播放列表，在歌曲菜单里「加入播放列表 → 新建」即可")
+            return
+        }
+        val labels = names.map { "$it（${cc.fornow.music.data.Collect.playlistSize(it)} 首）" }.toTypedArray()
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("管理播放列表")
+            .setItems(labels) { _, which ->
+                val name = names[which]
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("删除「$name」")
+                    .setMessage("只删除这个播放列表，歌曲文件不受影响。")
+                    .setPositiveButton("删除") { _, _ ->
+                        cc.fornow.music.data.Collect.deletePlaylist(name)
+                        updateLibInfo()
+                        (activity as? MainActivity)?.refreshLibraryViews()
+                        Dialogs.toast(requireContext(), "已删除「$name」")
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun pruneCollect() {
+        val removed = cc.fornow.music.data.Collect.prune()
+        updateLibInfo()
+        Dialogs.toast(
+            requireContext(),
+            if (removed == 0) "收藏和歌单里的歌曲都还在，没有失效记录" else "已清理 $removed 条失效记录（文件已删除或移走）"
+        )
+    }
+
     private fun cycleCrossfade() {
         val s = App.settings
         val order = intArrayOf(0, 3, 5, 8)
@@ -254,6 +295,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         enrichInfo.text = "提示：补全按 iTunes → Deezer → 网易云 → MusicBrainz 依次兜底，并抓取封面与歌词；" +
             "缺封面或缺歌词都会补，速度取决于网络。网易云接口稳定性不受本应用控制，失效会自动退回其它源。"
 
+        if (::collectInfo.isInitialized) {
+            val names = cc.fornow.music.data.Collect.playlistNames()
+            collectInfo.text = "收藏 ${cc.fornow.music.data.Collect.favoritesCount()} 首 · " +
+                "播放列表 ${names.size} 个" +
+                if (names.isEmpty()) "" else "（${names.joinToString("、")}）"
+        }
         if (::soundInfo.isInitialized) {
             val s2 = App.settings
             val speed = String.format(java.util.Locale.US, "%.2f", s2.playbackSpeed)

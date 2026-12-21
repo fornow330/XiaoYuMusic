@@ -183,7 +183,7 @@ object DesktopLyrics {
             tv.text = ""
             return
         }
-        val key = track.path + "|" + (track.meta?.lyrics?.hashCode() ?: 0)
+        val key = track.path + "|" + (track.meta?.lyrics?.hashCode() ?: 0) + "|" + (track.meta?.lyrOffsetMs ?: 0)
         if (key != linesKey) {
             linesKey = key
             lines = Lyrics.parse(track.meta?.lyrics)
@@ -191,7 +191,9 @@ object DesktopLyrics {
         val text = if (lines.isEmpty()) {
             "♪ ${track.displayTitle} - ${track.displayArtist}"
         } else {
-            val idx = Lyrics.indexAt(lines, PlayerHub.player(ctx).currentPosition)
+            // 偏移为正 = 歌词提前，于是用「位置 - 偏移」去比对时间轴
+            val pos = PlayerHub.player(ctx).currentPosition - (track.meta?.lyrOffsetMs ?: 0)
+            val idx = Lyrics.indexAt(lines, pos)
             val line = if (idx >= 0) lines[idx].text else lines.firstOrNull()?.text.orEmpty()
             line.ifBlank { "♪ ${track.displayTitle}" }
         }

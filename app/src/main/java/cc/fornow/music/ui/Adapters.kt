@@ -44,7 +44,9 @@ class TrackAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val t = items[position]
-        holder.title.text = t.displayTitle
+        // 收藏的加个心形前缀，列表里一眼能看出来
+        holder.title.text =
+            if (cc.fornow.music.data.Collect.isFavorite(t.path)) "♥ ${t.displayTitle}" else t.displayTitle
         holder.title.setTextColor(
             if (t.path == playingPath) 0xFFB6A2FF.toInt() else 0xFFF1F1F4.toInt()
         )
@@ -76,7 +78,8 @@ class TrackAdapter(
 }
 
 class FolderAdapter(
-    private val onToggle: (Int) -> Unit
+    private val onToggle: (Int) -> Unit,
+    private val onLongPress: (Int, View) -> Unit = { _, _ -> }
 ) : RecyclerView.Adapter<FolderAdapter.VH>() {
 
     private val items = ArrayList<FolderEntry>()
@@ -119,6 +122,11 @@ class FolderAdapter(
         holder.action.setOnClickListener {
             val i = holder.bindingAdapterPosition
             if (i != RecyclerView.NO_POSITION) onToggle(i)
+        }
+        holder.itemView.setOnLongClickListener { v ->
+            val i = holder.bindingAdapterPosition
+            if (i != RecyclerView.NO_POSITION) onLongPress(i, v)
+            true
         }
     }
 

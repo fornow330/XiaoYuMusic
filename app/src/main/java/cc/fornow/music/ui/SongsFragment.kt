@@ -7,12 +7,14 @@ import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import cc.fornow.music.App
 import cc.fornow.music.R
+import cc.fornow.music.data.Collect
 import cc.fornow.music.data.Enricher
 import cc.fornow.music.data.Library
 import cc.fornow.music.data.MetaStore
@@ -31,10 +33,14 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private lateinit var list: RecyclerView
     private lateinit var searchInput: EditText
     private lateinit var sortBtn: TextView
+    private lateinit var filterBtn: TextView
     private lateinit var emptyView: View
     private lateinit var emptyText: TextView
 
     private var shown: List<Track> = emptyList()
+    /** 0 = 全部，1 = 收藏，2 = 某个歌单 */
+    private var filterKind = 0
+    private var filterPlaylist: String? = null
     private var query = ""
     private var loading = false
     /** 有权限但还是读不到媒体库（少数机型安全策略），避免反复自动重扫 */
@@ -46,6 +52,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         list = view.findViewById(R.id.list)
         searchInput = view.findViewById(R.id.searchInput)
         sortBtn = view.findViewById(R.id.sortBtn)
+        filterBtn = view.findViewById(R.id.btnFilter)
         emptyView = view.findViewById(R.id.emptyView)
         emptyText = view.findViewById(R.id.emptyText)
 
@@ -70,6 +77,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 applyFilter()
             }
         })
+
+        filterBtn.setOnClickListener { showFilterMenu() }
+        updateFilterLabel()
 
         sortBtn.text = sortLabel(App.settings.sortMode)
         sortBtn.setOnClickListener { cycleSort() }
@@ -189,9 +199,75 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         adapter.playingPath = PlayerHub.mediaIdOf()
     }
 
+    /** 当前筛选下的基础列表（未叠加搜索词） */
+    private fun baseList(): List<Track> = when (filterKind) {
+        1 -> Collect.favoriteTracks()
+        2 -> filterPlaylist?.let { Collect.tracksOf(it) } ?: emptyList()
+        else -> Library.tracks
+    }
+
+    private fun updateFilterLabel() {
+        if (!::filterBtn.isInitialized) return
+        filterBtn.text = when (filterKind) {
+            1 -> "收藏"
+            2 -> filterPlaylist ?: "歌单"
+            else -> "全部"
+        }
+        filterBtn.setTextColor(
+            if (filterKind == 0) 0xFFF1F1F4.toInt() else 0xFFB6A2FF.toInt()
+        )
+    }
+
+    private fun showFilterMenu() {
+        val popup = android.widget.PopupMenu(requireContext(), filterBtn)
+        popup.menu.add(0, 100, 0, "全部歌曲  (${Library.tracks.size})")
+        popup.menu.add(0, 101, 1, "收藏  (${Collect.favoritesCount()})")
+        val names = Collect.playlistNames()
+        names.forEachIndexed { i, n ->
+            popup.menu.add(0, 200 + i, 2 + i, "$n  (${Collect.playlistSize(n)})")
+        }
+        popup.menu.add(0, 300, 2 + names.size, "＋ 新建播放列表")
+        popup.setOnMenuItemClickListener { item ->
+            when {
+                item.itemId == 100 -> setFilter(0, null)
+                item.itemId == 101 -> setFilter(1, null)
+                item.itemId == 300 -> Dialogs.createPlaylist(requireActivity() as AppCompatActivity) { name ->
+                    // 新建后直接切过去，省得再点一次菜单
+                    refreshBase()
+                    setFilter(2, name)
+                }
+                item.itemId >= 200 -> {
+                    val n = names.getOrNull(item.itemId - 200)
+                    if (n != null) setFilter(2, n)
+                }
+            }
+            true
+        }
+        runCatching { popup.show() }
+    }
+
+    private fun setFilter(kind: Int, playlist: String?) {
+        filterKind = kind
+        filterPlaylist = playlist
+        updateFilterLabel()
+        applyFilter()
+    }
+
+    /** 歌单/收藏内容可能刚被改过，重新取一次并刷新数字 */
+    private fun refreshBase() {
+        if (filterKind == 2 && filterPlaylist != null && Collect.playlistNames().none { it == filterPlaylist }) {
+            // 歌单被删掉了，退回全部，别停在一个空列表上
+            filterKind = 0
+            filterPlaylist = null
+            updateFilterLabel()
+        }
+    }
+
     private fun applyFilter() {
+        refreshBase()
         val q = query.trim()
-        shown = if (q.isEmpty()) Library.tracks else Library.tracks.filter {
+        val base = baseList()
+        shown = if (q.isEmpty()) base else base.filter {
             it.displayTitle.contains(q, true) ||
                 it.displayArtist.contains(q, true) ||
                 it.displayAlbum.contains(q, true) ||
@@ -202,6 +278,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             list.visibility = View.GONE
             emptyView.visibility = View.VISIBLE
             emptyText.text = when {
+                filterKind == 1 -> "还没有收藏的歌曲\n在歌曲右侧「⋮」里点「收藏」"
+                filterKind == 2 -> "歌单「${filterPlaylist.orEmpty()}」还是空的\n在歌曲菜单里「加入播放列表」"
                 q.isNotEmpty() -> "没有找到「$q」"
                 App.settings.onlySelectedFolders && App.settings.includedFolders.isEmpty() ->
                     "现在是白名单模式，还没有选任何文件夹\n去「文件夹」页点选要保留的目录"

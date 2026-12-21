@@ -13,7 +13,9 @@ data class MetaOverride(
     var genre: String? = null,
     var coverPath: String? = null,
     var lyrics: String? = null,
-    var source: String? = null
+    var source: String? = null,
+    /** 歌词时间轴校准：正数 = 歌词提前（显示得更早），单位毫秒 */
+    var lyrOffsetMs: Int = 0
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -25,6 +27,7 @@ data class MetaOverride(
         lyrics?.let { o.put("lyrics", it) }
         source?.let { o.put("source", it) }
         if (year > 0) o.put("year", year)
+        if (lyrOffsetMs != 0) o.put("lyrOffset", lyrOffsetMs)
         return o
     }
 
@@ -37,7 +40,8 @@ data class MetaOverride(
             coverPath = if (o.has("cover")) o.optString("cover").ifBlank { null } else null,
             lyrics = if (o.has("lyrics")) o.optString("lyrics").ifBlank { null } else null,
             source = if (o.has("source")) o.optString("source").ifBlank { null } else null,
-            year = o.optInt("year", 0)
+            year = o.optInt("year", 0),
+            lyrOffsetMs = o.optInt("lyrOffset", 0)
         )
     }
 }

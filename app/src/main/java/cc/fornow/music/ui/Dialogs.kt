@@ -18,6 +18,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import cc.fornow.music.App
+import cc.fornow.music.data.Collect
 import cc.fornow.music.data.Enricher
 import cc.fornow.music.data.Library
 import cc.fornow.music.data.MetaFetcher
@@ -145,6 +146,107 @@ object Dialogs {
             .show()
     }
 
+    // ---------------- 歌词校准 ----------------
+
+    /** 歌词整体快慢微调：正数 = 歌词提前，负数 = 歌词延后 */
+    fun lyricOffset(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val cur = track.meta?.lyrOffsetMs ?: 0
+        val steps = intArrayOf(-500, -200, -100, 0, 100, 200, 500)
+        val labels = steps.map { v ->
+            val tag = when {
+                v == 0 -> "归零（不偏移）"
+                v > 0 -> "+${v}ms（歌词提前）"
+                else -> "${v}ms（歌词延后）"
+            }
+            if (v == cur) "$tag  ✓" else tag
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("歌词校准（当前 ${if (cur >= 0) "+" else ""}${cur}ms）")
+            .setItems(labels) { _, which ->
+                applyOffset(activity, track, steps[which], onChanged)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun applyOffset(activity: AppCompatActivity, track: Track, v: Int, onChanged: () -> Unit) {
+        val o = track.meta?.copy() ?: MetaOverride()
+        o.lyrOffsetMs = v
+        MetaStore.put(track.path, o)
+        track.meta = o
+        Library.refreshMeta()
+        onChanged()
+        toast(activity, if (v == 0) "歌词已归零" else "歌词偏移 ${if (v > 0) "+" else ""}${v}ms")
+    }
+
+    // ---------------- 收藏 / 播放列表 ----------------
+
+    fun toggleFavorite(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val added = Collect.toggleFavorite(track.path)
+        toast(activity, if (added) "已收藏：${displayTitleOf(track)}" else "已取消收藏")
+        onChanged()
+    }
+
+    private fun displayTitleOf(t: Track): String = t.displayTitle
+
+    /** 选择已有歌单或新建一个，把这首歌放进去 */
+    fun addToPlaylist(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val names = Collect.playlistNames()
+        val items = ArrayList<String>()
+        items.add("＋ 新建播放列表")
+        names.forEach { name ->
+            val mark = if (Collect.contains(name, track.path)) "（已在其中）" else ""
+            items.add("$name$mark")
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("加入播放列表")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    createPlaylist(activity) { name -> addOne(activity, name, track, onChanged) }
+                } else {
+                    val name = names[which - 1]
+                    if (Collect.contains(name, track.path)) {
+                        toast(activity, "已在「$name」里了")
+                    } else {
+                        addOne(activity, name, track, onChanged)
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    fun createPlaylist(activity: AppCompatActivity, onCreated: (String) -> Unit = {}) {
+        val et = EditText(activity).apply {
+            hint = "播放列表名称"
+            setSingleLine(true)
+            setTextColor(0xFFF1F1F4.toInt())
+            setPadding(48, 24, 48, 8)
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("新建播放列表")
+            .setView(et)
+            .setPositiveButton("创建") { _, _ ->
+                val name = et.text.toString().trim()
+                when {
+                    name.isBlank() -> toast(activity, "名称不能为空")
+                    Collect.createPlaylist(name) -> {
+                        toast(activity, "已创建「$name」")
+                        onCreated(name)
+                    }
+                    else -> toast(activity, "已经有同名播放列表了")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun addOne(activity: AppCompatActivity, name: String, track: Track, onChanged: () -> Unit) {
+        Collect.addTo(name, track.path)
+        toast(activity, "已加入「$name」")
+        onChanged()
+    }
+
     // ---------------- 写回文件标签 ----------------
 
     /**
@@ -211,18 +313,26 @@ object Dialogs {
 
     fun trackMenu(activity: Activity, anchor: View, track: Track, onChanged: () -> Unit) {
         val popup = PopupMenu(activity, anchor)
-        popup.menu.add(0, 1, 0, "补全歌曲信息")
-        popup.menu.add(0, 2, 1, "歌曲信息 / 手动修改")
-        popup.menu.add(0, 3, 2, "查看歌词")
-        popup.menu.add(0, 4, 3, "隐藏这首歌")
-        popup.menu.add(0, 5, 4, "复制文件路径")
+        val fav = Collect.isFavorite(track.path)
+        popup.menu.add(0, 6, 0, if (fav) "取消收藏" else "收藏")
+        popup.menu.add(0, 7, 1, "加入播放列表")
+        popup.menu.add(0, 1, 2, "补全歌曲信息")
+        popup.menu.add(0, 2, 3, "歌曲信息 / 手动修改")
+        popup.menu.add(0, 3, 4, "查看歌词")
+        popup.menu.add(0, 8, 5, "歌词校准")
+        popup.menu.add(0, 4, 6, "隐藏这首歌")
+        popup.menu.add(0, 5, 7, "复制文件路径")
         popup.setOnMenuItemClickListener { item ->
+            val act = activity as? AppCompatActivity
             when (item.itemId) {
-                1 -> if (activity is AppCompatActivity) enrich(activity, track, onChanged)
-                2 -> if (activity is AppCompatActivity) showInfo(activity, track, onChanged)
-                3 -> if (activity is AppCompatActivity) showLyrics(activity, track, onChanged)
+                1 -> act?.let { enrich(it, track, onChanged) }
+                2 -> act?.let { showInfo(it, track, onChanged) }
+                3 -> act?.let { showLyrics(it, track, onChanged) }
                 4 -> hideTrack(activity, track, onChanged)
                 5 -> copyPath(activity, track.path)
+                6 -> act?.let { toggleFavorite(it, track, onChanged) }
+                7 -> act?.let { addToPlaylist(it, track, onChanged) }
+                8 -> act?.let { lyricOffset(it, track, onChanged) }
             }
             true
         }

@@ -27,7 +27,10 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         hint = view.findViewById(R.id.hint)
         modeBtn = view.findViewById(R.id.modeBtn)
 
-        adapter = FolderAdapter { index -> toggle(index) }
+        adapter = FolderAdapter(
+            onToggle = { index -> toggle(index) },
+            onLongPress = { index, anchor -> folderMenu(index, anchor) }
+        )
         list.layoutManager = LinearLayoutManager(requireContext())
         list.adapter = adapter
 
@@ -76,6 +79,65 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         }
         modeBtn.text = if (s.onlySelectedFolders) "白名单" else "黑名单"
         adapter.submit(Library.folders, s.onlySelectedFolders)
+    }
+
+    /** 长按文件夹：直接按这个目录建队列播放，或整目录收进播放列表 */
+    private fun folderMenu(index: Int, anchor: View) {
+        val f = Library.folders.getOrNull(index) ?: return
+        val tracks = Library.tracks.filter {
+            it.path.startsWith(f.path.trimEnd('/') + "/")
+        }
+        if (tracks.isEmpty()) {
+            Dialogs.toast(requireContext(), "「${f.name}」当前没有可播放的歌曲（可能全被过滤或隐藏）")
+            return
+        }
+        val popup = android.widget.PopupMenu(requireContext(), anchor)
+        popup.menu.add(0, 1, 0, "播放此文件夹（${tracks.size} 首）")
+        popup.menu.add(0, 2, 1, "随机播放此文件夹")
+        popup.menu.add(0, 3, 2, "整个文件夹加入播放列表")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1, 2 -> {
+                    cc.fornow.music.play.PlayerHub.play(requireContext(), tracks, 0)
+                    if (item.itemId == 2) {
+                        cc.fornow.music.play.PlayerHub.player(requireContext()).shuffleModeEnabled = true
+                    }
+                    (activity as? MainActivity)?.openPlayer()
+                }
+                3 -> addFolderToPlaylist(tracks)
+            }
+            true
+        }
+        runCatching { popup.show() }
+    }
+
+    private fun addFolderToPlaylist(tracks: List<cc.fornow.music.data.Track>) {
+        val names = cc.fornow.music.data.Collect.playlistNames()
+        val items = ArrayList<String>()
+        items.add("＋ 新建播放列表")
+        items.addAll(names)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle("把 ${tracks.size} 首歌加入")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    Dialogs.createPlaylist(requireActivity() as androidx.appcompat.app.AppCompatActivity) { name ->
+                        pushAll(name, tracks)
+                    }
+                } else {
+                    pushAll(names[which - 1], tracks)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun pushAll(name: String, tracks: List<cc.fornow.music.data.Track>) {
+        var added = 0
+        tracks.forEach { if (cc.fornow.music.data.Collect.addTo(name, it.path)) added++ }
+        Dialogs.toast(
+            requireContext(),
+            if (added == 0) "这些歌本来就都在「$name」里" else "已加入「$name」：新增 $added 首"
+        )
     }
 
     private fun toggle(index: Int) {

@@ -48,6 +48,18 @@
             android:textSize="15sp" />
 
         <TextView
+            android:id="@+id/btnFilter"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="全部"
+            android:textColor="@color/textMain"
+            android:textSize="13sp" />
+
+        <TextView
             android:id="@+id/sortBtn"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"

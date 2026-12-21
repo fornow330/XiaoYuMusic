@@ -282,6 +282,9 @@ class PlayerActivity : AppCompatActivity() {
         popup.menu.add(0, 6, 5, "播放速度")
         popup.menu.add(0, 7, 6, "均衡器")
         popup.menu.add(0, 8, 7, "写入文件标签（MP3）")
+        popup.menu.add(0, 9, 8, if (App.settings.let { cc.fornow.music.data.Collect.isFavorite(t.path) }) "取消收藏" else "收藏")
+        popup.menu.add(0, 10, 9, "加入播放列表")
+        popup.menu.add(0, 11, 10, "歌词校准")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> Dialogs.enrich(this, t) { afterMetaChanged() }
@@ -292,6 +295,9 @@ class PlayerActivity : AppCompatActivity() {
                 6 -> Dialogs.playbackSpeed(this)
                 7 -> EqPanel.show(this)
                 8 -> Dialogs.writeTags(this, t, { afterMetaChanged() }, ::requestTagWrite)
+                9 -> Dialogs.toggleFavorite(this, t) { afterMetaChanged() }
+                10 -> Dialogs.addToPlaylist(this, t) { afterMetaChanged() }
+                11 -> Dialogs.lyricOffset(this, t) { afterMetaChanged() }
             }
             true
         }
@@ -539,7 +545,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateLyricHighlight(posMs: Long, force: Boolean = false) {
         if (lyricLines.isEmpty() || lyricsPage.visibility != View.VISIBLE) return
-        val idx = Lyrics.indexAt(lyricLines, posMs)
+        val offset = currentTrack()?.meta?.lyrOffsetMs ?: 0
+        val idx = Lyrics.indexAt(lyricLines, posMs - offset)
         if (idx == lyricIndex && !force) return
         if (lyricIndex in lyricViews.indices) styleLine(lyricViews[lyricIndex], false)
         lyricIndex = idx

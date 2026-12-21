@@ -1,6 +1,7 @@
 package cc.fornow.music
 
 import android.app.Application
+import cc.fornow.music.data.Collect
 import cc.fornow.music.data.MetaStore
 import cc.fornow.music.data.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -22,5 +23,6 @@ class App : Application() {
         self = this
         settings = Settings(this)
         MetaStore.init(this)
+        Collect.init(this)
     }
 }
