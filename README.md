@@ -231,6 +231,15 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 - **歌词校准**：每首歌可记 0 / ±100 / ±200 / ±500ms 偏移（正数=歌词提前），存在补全记录里，滚动歌词页与桌面歌词都按偏移比对时间轴。
 - 曲库索引做了缓存（只有曲库对象换了才重建），搜索每敲一个字不再整表重建 Map。
 
+## v0.2.8（2026-12-21）
+
+- **通知栏歌词**：`play/LyricNotification.kt` 实现 `MediaNotification.Provider`，自己构建媒体通知，把「正在唱的那一句」放进通知正文，副标题保留歌手。
+  - 动作按钮用官方 `ActionFactory.createMediaAction`（上一首 / 播放暂停 / 下一首），不自拼 PendingIntent。
+  - 刷新走 `MediaSessionService.onUpdateNotification`，通知 ID 与默认通知相同（1001），不会出现两条媒体通知。
+  - `LyricTicker` 每 800ms 对比当前句，变了才重建；歌词解析结果按「路径+歌词hash+偏移」缓存，不重复解析整份 LRC。
+  - 默认**关闭**，设置页「播放与音效 → 通知栏歌词」打开；运行中切换会立刻调用 `setMediaNotificationProvider` 换样式，不需要重启服务。
+  - 通知样式用 `MediaStyleNotificationHelper.MediaStyle(session)`（media3 自带），保证系统仍识别为媒体通知。
+
 ## 已知限制
 
 - 补全信息写在应用内（数据库式 JSON），不写入音频文件的 ID3 标签，卸载应用后补全记录会丢；这样做是为了不动原文件、也不需要存储写入权限。

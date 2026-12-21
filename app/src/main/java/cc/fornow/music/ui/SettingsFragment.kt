@@ -104,6 +104,16 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         overlayInfo = view.findViewById(R.id.overlayInfo)
         soundInfo = view.findViewById(R.id.soundInfo)
         view.findViewById<View>(R.id.btnOverlayFont).setOnClickListener { cycleOverlayFont() }
+        view.findViewById<MaterialSwitch>(R.id.notifyLyric).apply {
+            isChecked = s.notifyLyric
+            setOnCheckedChangeListener { _, checked ->
+                s.notifyLyric = checked
+                // 服务在跑（有歌在放/暂停着）就立刻换通知样式
+                val svc = cc.fornow.music.play.PlaybackService.INSTANCE
+                if (svc != null) svc.applyNotifMode()
+                else Dialogs.toast(requireContext(), "已保存，下次播放时生效")
+            }
+        }
         view.findViewById<MaterialSwitch>(R.id.overlayAccent).apply {
             isChecked = s.overlayAccent
             setOnCheckedChangeListener { _, checked ->

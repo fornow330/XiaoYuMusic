@@ -88,6 +88,11 @@ class Settings(context: Context) {
         get() = sp.getBoolean(KEY_OVERLAY_ACCENT, false)
         set(v) = sp.edit().putBoolean(KEY_OVERLAY_ACCENT, v).apply()
 
+    /** 通知栏歌词（把当前歌词行放进媒体通知） */
+    var notifyLyric: Boolean
+        get() = sp.getBoolean(KEY_NOTIFY_LYRIC, false)
+        set(v) = sp.edit().putBoolean(KEY_NOTIFY_LYRIC, v).apply()
+
     var lastScanAt: Long
         get() = sp.getLong(KEY_LAST_SCAN, 0L)
         set(v) = sp.edit().putLong(KEY_LAST_SCAN, v).apply()
@@ -112,6 +117,7 @@ class Settings(context: Context) {
         private const val KEY_BASS = "bass_boost"
         private const val KEY_OVERLAY_FONT = "overlay_font"
         private const val KEY_OVERLAY_ACCENT = "overlay_accent"
+        private const val KEY_NOTIFY_LYRIC = "notify_lyric"
 
         const val DEFAULT_KEYWORDS =
             "ringtones,notifications,alarms,notification_sound,alarm_sound,whatsapp,telegram," +
