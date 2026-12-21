@@ -296,6 +296,7 @@ object Dialogs {
             o.lyrics = text
             MetaStore.put(track.path, o)
             track.meta = o
+            Library.refreshMeta()
             onChanged()
             showLyrics(activity, track, onChanged)
         }

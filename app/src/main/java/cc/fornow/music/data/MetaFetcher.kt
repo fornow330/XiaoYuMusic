@@ -155,8 +155,12 @@ object MetaFetcher {
         val lrc = JSONObject(lrcBody).optJSONObject("lrc")?.optString("lyric").orEmpty()
         if (lrc.isBlank()) return null
         // 版权/无歌词时接口会返回纯提示文本，直接丢掉，别当成歌词塞进库里
-        if (!lrc.contains("[")) return Lyrics(plain = lrc.trim().ifBlank { null }, synced = null).let {
-            if (it.plain.isNullOrBlank()) null else it
+        if (!lrc.contains("[")) {
+            val plain = lrc.trim()
+            // 「纯音乐，请欣赏」「暂无歌词」这类占位提示存进去会变成一条假歌词
+            val placeholder = plain.length < 40 && listOf("纯音乐", "暂无", "没有歌词", "无歌词", "instrumental")
+                .any { plain.contains(it, ignoreCase = true) }
+            return if (plain.isBlank() || placeholder) null else Lyrics(plain = plain, synced = null)
         }
         return Lyrics(plain = stripLrc(lrc), synced = lrc)
     }

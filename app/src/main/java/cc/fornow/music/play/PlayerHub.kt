@@ -85,7 +85,13 @@ object PlayerHub {
         if (p.mediaItemCount == 0) return
         // 缓冲中 isPlaying 还是 false，用 isPlaying 判断会导致"点了暂停没反应"
         when {
-            p.playbackState == Player.STATE_ENDED || p.playbackState == Player.STATE_IDLE -> {
+            p.playbackState == Player.STATE_ENDED -> {
+                // 播到末尾后 play() 是空操作，必须先把位置挪回当前曲目开头
+                p.seekTo(p.currentMediaItemIndex.coerceAtLeast(0), 0L)
+                p.play()
+                startService(context)
+            }
+            p.playbackState == Player.STATE_IDLE -> {
                 p.prepare()
                 p.play()
                 startService(context)
@@ -106,7 +112,7 @@ object PlayerHub {
         val p = player(context)
         if (p.mediaItemCount == 0) return
         if (p.hasNextMediaItem()) p.seekToNextMediaItem()
-        else if (p.mediaItemCount > 1) p.seekTo(0, 0L)   // 最后一首按下一首 = 回到第一首
+        // 顺序播放到末尾就停住，不硬跳回第一首；列表循环时 hasNextMediaItem() 已经是 true
     }
 
     fun prev(context: Context) {

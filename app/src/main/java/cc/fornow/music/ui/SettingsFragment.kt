@@ -53,7 +53,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         autoEnrich.isChecked = s.autoEnrich
         autoEnrich.setOnCheckedChangeListener { _, checked ->
             s.autoEnrich = checked
-            if (checked) Dialogs.toast(requireContext(), "已开启：回到歌曲列表会后台补全前 15 首缺封面的歌")
+            if (checked) Dialogs.toast(requireContext(), "已开启：打开歌曲列表时后台补全前 24 首缺封面或缺歌词的歌")
         }
 
         about.text = buildString {
@@ -62,7 +62,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             append("交流群：728403008").append('\n')
             append('\n')
             append("极简本地音乐播放器。只播放本机已有的音频，不上传任何文件。")
-            append("联网仅用于：按歌名/歌手搜索准确信息（iTunes、MusicBrainz）和歌词（lrclib.net），")
+            append("联网仅用于：按歌名/歌手搜索准确信息（iTunes、Deezer、网易云、MusicBrainz）")
+            append("和歌词（网易云、lrclib），")
             append("结果保存在应用内，不改动原文件。")
             append('\n')
             append("开源协议：GPL-3.0　｜　源码：").append(cc.fornow.music.data.Update.REPO)
@@ -209,7 +210,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         val hidden = App.settings.hiddenPaths.size
         hiddenInfo.text = if (hidden == 0) "没有被单独隐藏的歌曲"
         else "已单独隐藏 $hidden 首（按文件路径记住，不受文件夹规则影响）"
-        enrichInfo.text = "提示：补全时会依次搜索 iTunes / MusicBrainz 并下载封面与歌词，速度取决于网络。"
+        enrichInfo.text = "提示：补全按 iTunes → Deezer → 网易云 → MusicBrainz 依次兜底，并抓取封面与歌词；" +
+            "缺封面或缺歌词都会补，速度取决于网络。网易云接口稳定性不受本应用控制，失效会自动退回其它源。"
     }
 
     private fun restoreHidden() {
@@ -303,7 +305,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             Library.refreshMeta()
             if (isAdded) {
                 updateLibInfo()
-                Dialogs.toast(requireContext(), "补全完成：成功 ${okC.get()} / $total 首")
+                val done = doneC.get()
+                val msg = if (stopEnrich && done < total)
+                    "已停止：处理 $done / $total 首，成功 ${okC.get()} 首"
+                else "补全完成：成功 ${okC.get()} / $total 首"
+                Dialogs.toast(requireContext(), msg)
                 (activity as? MainActivity)?.refreshLibraryViews()
             }
         }

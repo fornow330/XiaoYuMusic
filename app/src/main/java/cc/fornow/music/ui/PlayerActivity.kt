@@ -154,6 +154,12 @@ class PlayerActivity : AppCompatActivity() {
             insets
         }
 
+        ViewCompat.setOnApplyWindowInsetsListener(lyricsPage) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(0, bars.top, 0, bars.bottom)
+            insets
+        }
+
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         btnPlay.setOnClickListener { PlayerHub.toggle(this); syncUi() }
         btnPrev.setOnClickListener { PlayerHub.prev(this) }
@@ -212,6 +218,8 @@ class PlayerActivity : AppCompatActivity() {
             override fun onDown(e: MotionEvent): Boolean = true
 
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                // 正在拖进度条时横向手势归 SeekBar，别把页面翻走
+                if (dragging) return false
                 val a = e1 ?: return false
                 val dx = e2.x - a.x
                 val dy = e2.y - a.y

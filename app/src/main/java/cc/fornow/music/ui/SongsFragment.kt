@@ -206,7 +206,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 App.settings.onlySelectedFolders && App.settings.includedFolders.isEmpty() ->
                     "现在是白名单模式，还没有选任何文件夹\n去「文件夹」页点选要保留的目录"
                 Library.allTracks.isEmpty() ->
-                    "还没有扫描到音频\n点「重新扫描」，或确认已授予「音乐和音频」权限"
+                    "还没有扫描到音频\n去「文件夹」页点「重新扫描媒体库」，或先授予「音乐和音频」权限"
                 App.settings.hiddenPaths.isNotEmpty() ->
                     "所有歌曲都被单独隐藏了\n去「设置 → 隐藏的歌曲 → 全部恢复」"
                 else ->

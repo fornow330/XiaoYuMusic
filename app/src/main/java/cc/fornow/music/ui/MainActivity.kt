@@ -191,6 +191,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         scanningLibrary = true
+        Dialogs.toast(this, "正在扫描媒体库…")
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) { Library.scan(applicationContext, App.settings) }
@@ -201,6 +202,12 @@ class MainActivity : AppCompatActivity() {
             (supportFragmentManager.findFragmentByTag("f1") as? FoldersFragment)?.refreshNow()
             (supportFragmentManager.findFragmentByTag("f2") as? SettingsFragment)?.refreshInfo()
             updateMini()
+            if (Library.permissionDenied) {
+                // 没有权限时查询会返回空，报“扫描完成 0 首”会让人以为手机里真没歌
+                Dialogs.toast(this@MainActivity, "没读到媒体库，请先授予「音乐和音频」权限")
+                askPermissions()
+                return@launch
+            }
             onDone?.invoke(Library.tracks.size, Library.allTracks.size)
         }
     }

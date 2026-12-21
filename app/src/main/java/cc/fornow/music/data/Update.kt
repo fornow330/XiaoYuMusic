@@ -55,16 +55,22 @@ object Update {
         coroutineScope {
             val ch = Channel<Info?>(Channel.UNLIMITED)
             SOURCES.forEach { url -> launch { ch.send(fetch(url)) } }
-            val first = withTimeoutOrNull(TIMEOUT_MS) {
-                var hit: Info? = null
-                while (hit == null) {
+            val result = withTimeoutOrNull(TIMEOUT_MS) {
+                var best: Info? = null
+                var received = 0
+                while (received < SOURCES.size) {
                     val v = ch.receive()
-                    if (v != null) hit = v
+                    received++
+                    if (v == null) continue
+                    if (best == null || v.versionCode > best.versionCode) best = v
+                    // 拿到比本机新的版本就立刻收工；如果只是 jsDelivr 之类的旧缓存，
+                    // 继续等剩下的线路，避免把"有新版本"误报成"已是最新"
+                    if (best.versionCode > cc.fornow.music.BuildConfig.VERSION_CODE) break
                 }
-                hit
+                best
             }
             coroutineContext.cancelChildren()
-            first
+            result
         }
     }
 

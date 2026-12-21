@@ -142,7 +142,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="打开列表时后台补全没有封面的歌曲"
+                    android:text="打开列表时后台补全缺封面或缺歌词的歌曲"
                     android:textColor="@color/textSub"
                     android:textSize="11sp" />
             </LinearLayout>
