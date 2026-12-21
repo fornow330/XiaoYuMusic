@@ -1,5 +1,6 @@
 package cc.fornow.music.ui
 
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Bundle
@@ -21,11 +22,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import cc.fornow.music.App
 import cc.fornow.music.R
 import cc.fornow.music.data.Enricher
 import cc.fornow.music.data.Library
 import cc.fornow.music.data.Lyrics
 import cc.fornow.music.data.Track
+import cc.fornow.music.play.DesktopLyrics
 import cc.fornow.music.play.PlayerHub
 import cc.fornow.music.util.fmtTime
 import cc.fornow.music.util.Skin
@@ -224,9 +227,10 @@ class PlayerActivity : AppCompatActivity() {
                 val dx = e2.x - a.x
                 val dy = e2.y - a.y
                 // 以横向为主、且有足够距离才算翻页，避免误触
-                if (kotlin.math.abs(dx) < dp(90)) return false
-                if (kotlin.math.abs(dx) < kotlin.math.abs(dy) * 1.5f) return false
-                if (dx > 0) openLyricsPage() else closeLyricsPage()
+                if (kotlin.math.abs(dx) < dp(70)) return false
+                if (kotlin.math.abs(dx) < kotlin.math.abs(dy) * 1.4f) return false
+                // 左滑右滑都进歌词页；已经在歌词页时任意方向划回来
+                if (lyricsPage.visibility == View.VISIBLE) closeLyricsPage() else openLyricsPage()
                 return true
             }
         })
@@ -254,15 +258,52 @@ class PlayerActivity : AppCompatActivity() {
         popup.menu.add(0, 1, 0, "补全信息")
         popup.menu.add(0, 2, 1, "歌曲信息")
         popup.menu.add(0, 3, 2, "查看歌词")
+        popup.menu.add(0, 4, 3, if (App.settings.desktopLyrics) "关闭桌面歌词" else "桌面歌词")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> Dialogs.enrich(this, t) { afterMetaChanged() }
                 2 -> Dialogs.showInfo(this, t) { afterMetaChanged() }
                 3 -> Dialogs.showLyrics(this, t) { afterMetaChanged() }
+                4 -> toggleDesktopLyrics()
             }
             true
         }
         runCatching { popup.show() }
+    }
+
+    /** 桌面歌词开关：没有悬浮窗权限就带用户去授权，授权后回到页面再自动开 */
+    private fun toggleDesktopLyrics() {
+        if (App.settings.desktopLyrics) {
+            App.settings.desktopLyrics = false
+            DesktopLyrics.hide()
+            Dialogs.toast(this, "桌面歌词已关闭")
+            return
+        }
+        if (!DesktopLyrics.canDraw(this)) {
+            Dialogs.toast(this, "需要「显示在其他应用上层」权限，请在弹出的页面里打开")
+            runCatching {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            return
+        }
+        App.settings.desktopLyrics = true
+        DesktopLyrics.show(this)
+        Dialogs.toast(this, "桌面歌词已开启：可拖动位置，长按收起")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 刚从权限页回来：设置里是开的但没显示，就补一次
+        if (inited && App.settings.desktopLyrics && !DesktopLyrics.isShowing &&
+            DesktopLyrics.canDraw(this)
+        ) {
+            DesktopLyrics.show(this)
+        }
     }
 
     private fun syncUi() {

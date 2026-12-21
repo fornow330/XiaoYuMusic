@@ -48,6 +48,11 @@ class Settings(context: Context) {
         get() = (sp.getStringSet(KEY_HIDDEN_PATHS, emptySet()) ?: emptySet()).toMutableSet()
         set(v) = sp.edit().putStringSet(KEY_HIDDEN_PATHS, v).apply()
 
+    /** 桌面歌词（悬浮在其他应用之上） */
+    var desktopLyrics: Boolean
+        get() = sp.getBoolean(KEY_DESKTOP_LYRICS, false)
+        set(v) = sp.edit().putBoolean(KEY_DESKTOP_LYRICS, v).apply()
+
     var lastScanAt: Long
         get() = sp.getLong(KEY_LAST_SCAN, 0L)
         set(v) = sp.edit().putLong(KEY_LAST_SCAN, v).apply()
@@ -64,6 +69,7 @@ class Settings(context: Context) {
         private const val KEY_INCLUDED_FOLDERS = "included_folders"
         private const val KEY_HIDDEN_PATHS = "hidden_paths"
         private const val KEY_LAST_SCAN = "last_scan"
+        private const val KEY_DESKTOP_LYRICS = "desktop_lyrics"
 
         const val DEFAULT_KEYWORDS =
             "ringtones,notifications,alarms,notification_sound,alarm_sound,whatsapp,telegram," +

@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import cc.fornow.music.App
 import cc.fornow.music.R
 import cc.fornow.music.ui.PlayerActivity
 
@@ -29,6 +30,8 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, PlayerHub.player(this))
             .setSessionActivity(pending)
             .build()
+        // 上次开着桌面歌词，服务起来就恢复（权限被收回时 show() 自己会放弃）
+        if (App.settings.desktopLyrics) DesktopLyrics.show(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -39,6 +42,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        DesktopLyrics.hide()
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()

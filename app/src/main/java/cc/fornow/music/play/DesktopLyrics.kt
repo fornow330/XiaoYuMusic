@@ -1,0 +1,203 @@
+package cc.fornow.music.play
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.TextView
+import cc.fornow.music.data.Lyrics
+
+/**
+ * 桌面歌词：一个悬浮在其他应用之上的单行歌词条。
+ *
+ * 挂在 PlaybackService 的进程里，靠 500ms 的 ticker 跟播放位置走；
+ * 没有时间轴歌词时退化成「♪ 歌名 - 歌手」，不会留一块空白。
+ */
+object DesktopLyrics {
+
+    private const val PREFS = "xy_music_overlay"
+    private const val KEY_X = "x"
+    private const val KEY_Y = "y"
+
+    private var wm: WindowManager? = null
+    private var view: TextView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var appCtx: Context? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** 当前曲目的解析结果，换歌时重算一次，不要每 500ms 重新解析整份 LRC */
+    private var linesKey: String? = null
+    private var lines: List<Lyrics.Line> = emptyList()
+    private var lastText: String? = null
+
+    val isShowing: Boolean get() = view != null
+
+    fun canDraw(ctx: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= 23) Settings.canDrawOverlays(ctx) else true
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun show(ctx: Context) {
+        if (isShowing) return
+        if (!canDraw(ctx)) return
+        val c = ctx.applicationContext
+        appCtx = c
+        val manager = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        val tv = TextView(c).apply {
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            maxLines = 2
+            setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(c, 16).toFloat()
+                setColor(0xB3000000.toInt())
+            }
+            // 纯黑背景上看着也清楚
+            setShadowLayer(6f, 0f, 2f, 0xFF000000.toInt())
+            text = "桌面歌词已开启"
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= 26)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else
+                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            x = sp.getInt(KEY_X, dp(c, 24))
+            y = sp.getInt(KEY_Y, dp(c, 160))
+        }
+
+        var downX = 0f
+        var downY = 0f
+        var lastTapAt = 0L
+        var startX = 0
+        var startY = 0
+        var moved = false
+        tv.setOnTouchListener { v: View, e: MotionEvent ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
+                    downY = e.rawY
+                    startX = lp.x
+                    startY = lp.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (e.rawX - downX).toInt()
+                    val dy = (e.rawY - downY).toInt()
+                    if (kotlin.math.abs(dx) > dp(c, 6) || kotlin.math.abs(dy) > dp(c, 6)) moved = true
+                    if (moved) {
+                        lp.x = startX + dx
+                        lp.y = startY + dy
+                        runCatching { manager.updateViewLayout(v, lp) }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                            .putInt(KEY_X, lp.x).putInt(KEY_Y, lp.y).apply()
+                    } else {
+                        // 因为 onTouch 里吃掉了事件，长按监听不会触发，这里自己做双击收起
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapAt < 350) {
+                            lastTapAt = 0L
+                            hide()
+                            cc.fornow.music.ui.Dialogs.toast(c, "桌面歌词已收起（播放页「更多」里可重新打开）")
+                        } else {
+                            lastTapAt = now
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        try {
+            manager.addView(tv, lp)
+        } catch (e: Exception) {
+            return
+        }
+        wm = manager
+        view = tv
+        params = lp
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+    }
+
+    fun hide() {
+        handler.removeCallbacks(ticker)
+        val v = view
+        val m = wm
+        view = null
+        wm = null
+        params = null
+        linesKey = null
+        lines = emptyList()
+        lastText = null
+        if (v != null && m != null) runCatching { m.removeView(v) }
+    }
+
+    /** 调一下位置，比如切歌后想让它重新居中 */
+    fun refreshNow() {
+        if (isShowing) {
+            handler.removeCallbacks(ticker)
+            handler.post(ticker)
+        }
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val c = appCtx ?: return
+            update(c)
+            // 没在播也继续挂着（暂停时停在那一句），别自己消失
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    private fun update(ctx: Context) {
+        val tv = view ?: return
+        val track = PlayerHub.current(ctx)
+        if (track == null) {
+            tv.text = ""
+            return
+        }
+        val key = track.path + "|" + (track.meta?.lyrics?.hashCode() ?: 0)
+        if (key != linesKey) {
+            linesKey = key
+            lines = Lyrics.parse(track.meta?.lyrics)
+        }
+        val text = if (lines.isEmpty()) {
+            "♪ ${track.displayTitle} - ${track.displayArtist}"
+        } else {
+            val idx = Lyrics.indexAt(lines, PlayerHub.player(ctx).currentPosition)
+            val line = if (idx >= 0) lines[idx].text else lines.firstOrNull()?.text.orEmpty()
+            line.ifBlank { "♪ ${track.displayTitle}" }
+        }
+        if (text != lastText) {
+            lastText = text
+            tv.text = text
+        }
+    }
+
+    private fun dp(ctx: Context, v: Int): Int =
+        (v * ctx.resources.displayMetrics.density).toInt()
+}
