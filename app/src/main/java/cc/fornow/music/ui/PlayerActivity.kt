@@ -79,6 +79,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var dragging = false
+    /** 用户刚手动滚动过歌词，这段时间内不要再自动跳行，否则手指一动就被拽回去 */
+    private var userScrollUntil = 0L
     private var coverKey: String? = null
     /** 队列为空会直接 finish()，此时视图还没建，onStart 里不能再碰控件 */
     private var inited = false
@@ -190,6 +192,13 @@ class PlayerActivity : AppCompatActivity() {
                 )
             }
             insets
+        }
+
+        lyricsScroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            // 程序自己滚的也会回调，用 "最近一次是自动滚动" 的标记区分
+            if (System.currentTimeMillis() > autoScrollUntil) {
+                userScrollUntil = System.currentTimeMillis() + 3000
+            }
         }
 
         ViewCompat.setOnApplyWindowInsetsListener(lyricsPage) { v, insets ->
@@ -515,6 +524,8 @@ class PlayerActivity : AppCompatActivity() {
             lyricViews.add(tv)
         }
         updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
+        // 视图还没测量时 top/height 都是 0，这里等一次布局再定位，避免首屏停在最上面
+        lyricsBox.post { updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true) }
     }
 
     /** 没有歌词时给一个可直接点的「联网获取歌词」，省得绕回播放页 */
@@ -595,8 +606,14 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** 自动滚动的时间窗，用来区分"程序滚的"和"用户手滚的" */
+    private var autoScrollUntil = 0L
+
     private fun scrollToLine(tv: TextView) {
+        if (System.currentTimeMillis() < userScrollUntil) return
+        if (lyricsScroll.height <= 0 || tv.height <= 0) return
         val target = tv.top + tv.height / 2 - lyricsScroll.height / 2
+        autoScrollUntil = System.currentTimeMillis() + 600
         lyricsScroll.smoothScrollTo(0, target.coerceAtLeast(0))
     }
 

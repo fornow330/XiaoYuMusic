@@ -102,7 +102,11 @@ object Enricher {
                 if (o.lyrics.isNullOrBlank()) {
                     val lyr = MetaFetcher.lyrics(c.title, c.artist, c.album, track.duration / 1000)
                     val text = lyr?.synced?.ifBlank { null } ?: lyr?.plain
-                    if (!text.isNullOrBlank()) o.lyrics = text
+                    if (!text.isNullOrBlank()) {
+                        o.lyrics = text
+                        // 新歌词的时间轴和旧的不同，旧的校准偏移必须清掉，否则整首对不上
+                        o.lyrOffsetMs = 0
+                    }
                 }
                 MetaStore.put(track.path, o)
                 track.meta = o

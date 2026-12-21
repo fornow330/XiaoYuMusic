@@ -71,8 +71,10 @@ object Collect {
 
     // ---------------- 收藏 ----------------
 
+    @Synchronized
     fun isFavorite(path: String): Boolean = favorites.contains(path)
 
+    @Synchronized
     fun favoritesCount(): Int = favorites.size
 
     /** @return 收藏后是 true，取消收藏是 false */
@@ -89,10 +91,12 @@ object Collect {
         return added
     }
 
+    @Synchronized
     fun favoritePaths(): List<String> = favorites.toList()
 
     // ---------------- 播放列表 ----------------
 
+    @Synchronized
     fun playlistNames(): List<String> = playlists.keys.toList()
 
     @Synchronized
@@ -131,8 +135,10 @@ object Collect {
         return removed
     }
 
+    @Synchronized
     fun contains(name: String, path: String): Boolean = playlists[name]?.contains(path) == true
 
+    @Synchronized
     fun playlistSize(name: String): Int = playlists[name]?.size ?: 0
 
     /** 曲库索引：只有曲库对象换了才重建，避免搜索每敲一个字都整表 associateBy 一遍 */
@@ -149,23 +155,28 @@ object Collect {
     }
 
     /** 把路径还原成曲库里的 Track，顺序按记录顺序；找不到的（文件已删）自动跳过 */
+    @Synchronized
     fun tracksOf(name: String): List<Track> {
-        val paths = playlists[name] ?: return emptyList()
+        val paths = playlists[name]?.toList() ?: return emptyList()
         if (paths.isEmpty()) return emptyList()
         val byPath = trackIndex()
         return paths.mapNotNull { byPath[it] }
     }
 
+    @Synchronized
     fun favoriteTracks(): List<Track> {
         if (favorites.isEmpty()) return emptyList()
         val byPath = trackIndex()
-        return favorites.mapNotNull { byPath[it] }
+        return favorites.toList().mapNotNull { byPath[it] }
     }
 
     /** 文件被删/移动后清掉悬空记录，设置页可以手动点一次 */
     @Synchronized
     fun prune(): Int {
         val alive = Library.allTracks.map { it.path }.toSet()
+        // 还没扫描到任何音频（没权限/第一次进来）时，"活着"的集合是空的，
+        // 这时候清理等于把用户所有收藏和歌单全部抹掉，绝不能做
+        if (alive.isEmpty()) return 0
         var removed = favorites.count { !alive.contains(it) }
         favorites.retainAll(alive)
         playlists.forEach { (_, list) ->

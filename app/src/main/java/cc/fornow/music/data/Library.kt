@@ -75,6 +75,7 @@ object Library {
         folders = buildFolders(list, filter)
     }
 
+    @Synchronized
     fun refreshMeta() {
         val metas = MetaStore.all()
         allTracks.forEach { it.meta = metas[it.path] }
@@ -251,7 +252,10 @@ object Library {
             Log.w(TAG, "no permission", e)
             return null
         } catch (e: Exception) {
+            // 系统媒体库异常时 query 会抛（个别 ROM 的 SecurityException 之外还有 Cursor 问题）。
+            // 以前这里当成"读到 0 首"继续走，界面显示成"过滤后没有歌"，误导用户去改过滤规则。
             Log.w(TAG, "query fail", e)
+            return null
         } finally {
             cursor?.close()
         }

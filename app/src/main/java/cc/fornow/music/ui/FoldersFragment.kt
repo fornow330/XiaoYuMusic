@@ -98,10 +98,10 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1, 2 -> {
-                    cc.fornow.music.play.PlayerHub.play(requireContext(), tracks, 0)
-                    if (item.itemId == 2) {
-                        cc.fornow.music.play.PlayerHub.player(requireContext()).shuffleModeEnabled = true
-                    }
+                    // 随机播放要在建队列时就带上随机模式，播起来之后再打开不会重置当前顺序
+                    cc.fornow.music.play.PlayerHub.play(
+                        requireContext(), tracks, 0, shuffle = item.itemId == 2
+                    )
                     (activity as? MainActivity)?.openPlayer()
                 }
                 3 -> addFolderToPlaylist(tracks)

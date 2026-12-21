@@ -204,7 +204,12 @@ class MainActivity : AppCompatActivity() {
             updateMini()
             if (Library.permissionDenied) {
                 // 没有权限时查询会返回空，报“扫描完成 0 首”会让人以为手机里真没歌
-                Dialogs.toast(this@MainActivity, "没读到媒体库，请先授予「音乐和音频」权限")
+                Dialogs.toast(
+                    this@MainActivity,
+                    if (hasAudioPermission(this@MainActivity))
+                        "读不到系统媒体库，稍后重试；仍不行请重启手机后再扫描"
+                    else "没读到媒体库，请先授予「音乐和音频」权限"
+                )
                 askPermissions()
                 return@launch
             }
@@ -280,7 +285,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         miniBound = false
-        PlayerHub.player(this).removeListener(playerListener)
+        // 从没播过歌的时候播放器并不存在，别为了摘监听把它创建出来
+        PlayerHub.exoOrNull?.removeListener(playerListener)
         super.onStop()
     }
 }

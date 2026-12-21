@@ -62,7 +62,7 @@ object Dialogs {
                 (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
             ) return@launch
             if (info == null) {
-                toast(activity, "3 秒内没取到版本信息，暂时没有新版本（可稍后重试）")
+                toast(activity, "3 秒内没取到版本信息（网络不通或镜像都超时），稍后再试")
                 return@launch
             }
             if (info.versionCode <= cc.fornow.music.BuildConfig.VERSION_CODE) {
@@ -421,9 +421,17 @@ object Dialogs {
             setPadding(48, 16, 48, 0)
         }
         // 预填不能用 displayXxx 的兜底值，否则一保存就把"未知艺术家/未知专辑"写进记录里
-        val title = makeInput(activity, "歌名", track.displayTitle)
-        val artist = makeInput(activity, "艺术家", if (isUnknown(track.displayArtist)) "" else track.displayArtist)
-        val album = makeInput(activity, "专辑", if (isUnknown(track.displayAlbum)) "" else track.displayAlbum)
+        // 预填只用手上真有的信息：meta 优先，其次文件标签本身；
+        // 不能用 displayTitle（会退到文件名），否则什么都不改只点保存，就把文件名当成歌名记进补全表
+        val title = makeInput(activity, "歌名", track.meta?.title ?: track.title)
+        val artist = makeInput(
+            activity, "艺术家",
+            track.meta?.artist ?: track.artist.takeIf { !isUnknown(it) }.orEmpty()
+        )
+        val album = makeInput(
+            activity, "专辑",
+            track.meta?.album ?: track.album.takeIf { !isUnknown(it) }.orEmpty()
+        )
         val year = makeInput(activity, "年份", if (track.displayYear > 0) track.displayYear.toString() else "")
         year.inputType = InputType.TYPE_CLASS_NUMBER
         val genre = makeInput(activity, "曲风", track.displayGenre)

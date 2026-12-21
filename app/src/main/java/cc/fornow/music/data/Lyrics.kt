@@ -12,17 +12,19 @@ object Lyrics {
 
     fun parse(raw: String?): List<Line> {
         if (raw.isNullOrBlank()) return emptyList()
+        // [offset:] 有的文件放在开头，有的放在最后一行；必须先全文找一次再解析，
+        // 否则放在末尾的偏移对整首歌词都不生效
         var offsetMs = 0L
+        run {
+            val m = Regex("\\[offset\\s*:\\s*([+-]?\\d+)]", RegexOption.IGNORE_CASE).find(raw)
+            if (m != null) m.groupValues[1].toLongOrNull()?.let { offsetMs = it }
+        }
         val out = ArrayList<Line>()
         for (lineRaw in raw.lines()) {
             val line = lineRaw.trim()
             if (line.isEmpty()) continue
-            // [offset:+500] / [offset:-500]
-            if (line.startsWith("[offset:", true)) {
-                val v = line.substringAfter(':').substringBefore(']').trim().toLongOrNull()
-                if (v != null) offsetMs = v
-                continue
-            }
+            // [offset:] 行本身不产出歌词
+            if (line.startsWith("[offset:", true)) continue
             val times = TAG_RE.findAll(line).mapNotNull { m ->
                 val min = m.groupValues[1].toLongOrNull() ?: return@mapNotNull null
                 val sec = m.groupValues[2].toLongOrNull() ?: return@mapNotNull null

@@ -97,12 +97,15 @@ object PlayerHub {
     /** 只读状态：调用方只想知道"在放吗"时，不要顺手把播放器创建出来 */
     fun isPlayingNow(): Boolean = exo?.isPlaying == true
 
-    fun play(context: Context, tracks: List<Track>, startIndex: Int) {
+    fun play(context: Context, tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
         queue = tracks
         val p = player(context)
         val items = tracks.map { toMediaItem(context, it) }
         val idx = startIndex.coerceIn(0, items.size - 1)
+        // 随机模式是播放器级状态，会一直留着：普通点歌必须复位，
+        // 否则在文件夹页「随机播放」过一次以后，之后每次点歌都是乱序，界面上还看不出来
+        if (p.shuffleModeEnabled != shuffle) p.shuffleModeEnabled = shuffle
         p.setMediaItems(items, idx, 0L)
         p.prepare()
         p.playWhenReady = true

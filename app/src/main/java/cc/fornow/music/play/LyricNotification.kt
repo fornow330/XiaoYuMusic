@@ -171,7 +171,11 @@ object LyricTicker {
             linesKey = key
             lines = Lyrics.parse(track.meta?.lyrics)
         }
-        if (lines.isEmpty()) return "♪ 暂无歌词"
+        if (lines.isEmpty()) {
+            // 有纯文本歌词只是没有时间轴，说"暂无歌词"会让人以为补全没生效
+            return if (track.meta?.lyrics.isNullOrBlank()) "♪ 暂无歌词"
+            else "♪ ${track.displayTitle}"
+        }
         val pos = PlayerHub.player(ctx).currentPosition - (track.meta?.lyrOffsetMs ?: 0)
         val idx = Lyrics.indexAt(lines, pos)
         return when {

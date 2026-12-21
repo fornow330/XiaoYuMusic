@@ -131,7 +131,9 @@ object TagWriter {
     /** 剥掉开头已有的 ID3v2（含 2.4 的 footer），否则会叠成两层标签 */
     private fun stripOldTag(b: ByteArray): ByteArray {
         if (b.size < 10) return b
-        if (b[0] != 'I'.code.toByte() || b[1] != 'D'.code.toByte() || b[2] != '3'.code.toByte()) return b
+        if (b[0] != 'I'.code.toByte() || b[1] != 'D'.code.toByte() || b[2] != '3'.code.toByte()) {
+            return stripId3v1(b)
+        }
         val flags = b[5].toInt() and 0xFF
         val size = ((b[6].toInt() and 0x7F) shl 21) or
             ((b[7].toInt() and 0x7F) shl 14) or
@@ -140,6 +142,19 @@ object TagWriter {
         var end = 10 + size
         if (flags and 0x10 != 0) end += 10          // footer present
         if (end <= 0 || end >= b.size) return b
-        return b.copyOfRange(end, b.size)
+        return stripId3v1(b.copyOfRange(end, b.size))
+    }
+
+    /**
+     * 剥掉文件尾的 ID3v1（128 字节、以 "TAG" 开头）。
+     * 留着的话，车载机/老播放器可能优先读 v1 的旧歌名，看起来像"写入没生效"。
+     */
+    private fun stripId3v1(b: ByteArray): ByteArray {
+        if (b.size <= 128 + 10) return b
+        val off = b.size - 128
+        if (b[off] != 'T'.code.toByte() || b[off + 1] != 'A'.code.toByte() ||
+            b[off + 2] != 'G'.code.toByte()
+        ) return b
+        return b.copyOfRange(0, off)
     }
 }

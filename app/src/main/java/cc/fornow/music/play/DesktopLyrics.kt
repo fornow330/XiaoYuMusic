@@ -166,6 +166,8 @@ object DesktopLyrics {
     fun refreshNow() {
         if (!isShowing) return
         view?.textSize = cc.fornow.music.App.settings.overlayFontSize.toFloat()
+        // 取色开关刚被打开时，同一首歌的 colorKey 没变，必须清掉才会重新算主色
+        colorKey = null
         lastText = null
         handler.removeCallbacks(ticker)
         handler.post(ticker)
