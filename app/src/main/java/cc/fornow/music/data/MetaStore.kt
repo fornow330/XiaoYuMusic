@@ -10,39 +10,75 @@ import java.io.File
 
 /**
  * 补全信息的持久化（JSON 文件，按文件绝对路径索引）。
+ *
+ * 分片存放：以前是单个 meta_overrides.json，几千首补全下来这份 JSON 有 1~2MB，
+ * 每补一首都要把全量重序列化 + 全量写盘，批量补全时 IO 直接占满后台线程。
+ * 现在按路径 hash 分成 8 片，只重写"变化过的那一片"，单次写盘量降到 1/8 左右。
+ * 老的整份文件会在首次启动时自动迁移成新格式。
  */
 object MetaStore {
     private const val TAG = "MetaStore"
-    private lateinit var file: File
+    private const val SHARDS = 8
+
+    private lateinit var dir: File
+    private lateinit var legacy: File
+    private lateinit var shards: Array<File>
     private val map = LinkedHashMap<String, MetaOverride>()
+    private val dirty = HashSet<Int>()
     private val lock = Any()
 
     fun init(ctx: Context) {
-        file = File(ctx.filesDir, "meta_overrides.json")
+        dir = ctx.filesDir
+        legacy = File(dir, "meta_overrides.json")
+        shards = Array(SHARDS) { File(dir, "meta_overrides_$it.json") }
         synchronized(lock) { load() }
     }
 
+    private fun shardOf(path: String): Int = (path.hashCode() and 0x7fffffff) % SHARDS
+
     private fun load() {
         map.clear()
-        try {
-            if (file.exists() && file.length() > 2) {
-                val root = JSONObject(file.readText())
+        shards.forEachIndexed { i, f ->
+            if (!f.exists() || f.length() <= 2) return@forEachIndexed
+            try {
+                val root = JSONObject(f.readText())
                 val it = root.keys()
                 while (it.hasNext()) {
                     val key = it.next()
-                    // 单条坏掉只丢这一条，不能让整份补全记录一起报废
+                    // 单条坏掉只丢这一条，不能让整片补全记录一起报废
                     try {
                         map[key] = MetaOverride.fromJson(root.getJSONObject(key))
                     } catch (e: Exception) {
                         Log.w(TAG, "skip bad entry $key", e)
                     }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "load shard $i fail", e)
+                runCatching {
+                    f.copyTo(File(dir, f.name + ".broken"), overwrite = true)
+                }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "load fail", e)
-            // 文件坏了先留一份，别让后续保存直接覆盖掉还能人工抢救的内容
-            runCatching {
-                file.copyTo(File(file.parentFile, file.name + ".broken"), overwrite = true)
+        }
+        // 老版本的单文件：并进来后立刻按新格式落盘，成功就把原文件改名收起来
+        if (legacy.exists() && legacy.length() > 2) {
+            try {
+                val root = JSONObject(legacy.readText())
+                val it = root.keys()
+                while (it.hasNext()) {
+                    val key = it.next()
+                    if (map.containsKey(key)) continue
+                    try {
+                        map[key] = MetaOverride.fromJson(root.getJSONObject(key))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "skip bad legacy entry $key", e)
+                    }
+                }
+                dirty.clear()
+                for (i in 0 until SHARDS) dirty.add(i)
+                save()
+                legacy.renameTo(File(dir, legacy.name + ".migrated"))
+            } catch (e: Exception) {
+                Log.w(TAG, "migrate legacy fail", e)
             }
         }
     }
@@ -56,11 +92,14 @@ object MetaStore {
     private var saveScheduled = false
 
     /**
-     * 批量补全时每首都会写一次，整份 JSON 重写会很伤闪存，
+     * 批量补全时每首都会写一次，整份重写太伤闪存，
      * 所以这里合并成 400ms 写一次；真正要落盘时也可以直接调 flush()。
      */
     fun put(path: String, value: MetaOverride) {
-        synchronized(lock) { map[path] = value }
+        synchronized(lock) {
+            map[path] = value
+            dirty.add(shardOf(path))
+        }
         scheduleSave()
     }
 
@@ -84,34 +123,53 @@ object MetaStore {
 
     fun remove(path: String) {
         synchronized(lock) {
-            if (map.remove(path) != null) save()
+            if (map.remove(path) != null) {
+                dirty.add(shardOf(path))
+                save()
+            }
         }
     }
 
     fun clear() {
         synchronized(lock) {
             map.clear()
+            dirty.clear()
+            for (i in 0 until SHARDS) dirty.add(i)
             save()
         }
     }
 
+    /** 只重写 dirty 的分片；某片被清空时直接把文件删掉，下次 load 当空处理 */
     private fun save() {
-        try {
+        val todo = dirty.toList()
+        if (todo.isEmpty()) return
+        for (i in todo) {
+            val f = shards.getOrNull(i) ?: continue
             val root = JSONObject()
-            map.forEach { (k, v) -> root.put(k, v.toJson()) }
-            // 先写临时文件再改名：直接覆盖写如果正好被系统杀进程，JSON 会被截断，
-            // 下次启动 load() 解析失败，所有补全记录就白丢了。
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(root.toString())
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                if (!tmp.renameTo(file)) {
-                    file.writeText(root.toString())
-                    tmp.delete()
+            try {
+                map.forEach { (k, v) ->
+                    if (shardOf(k) == i) root.put(k, v.toJson())
                 }
+                if (root.length() == 0) {
+                    f.delete()
+                    continue
+                }
+                // 先写临时文件再改名：写到一半被杀不会把原文件写坏
+                val tmp = File(dir, f.name + ".tmp")
+                tmp.writeText(root.toString())
+                if (!tmp.renameTo(f)) {
+                    f.delete()
+                    if (!tmp.renameTo(f)) {
+                        f.writeText(root.toString())
+                        tmp.delete()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "save shard $i fail", e)
+                // 这片留着下次再试，别把 dirty 清掉导致记录丢在内存里
+                continue
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "save fail", e)
+            dirty.remove(i)
         }
     }
 }

@@ -7,13 +7,26 @@ import cc.fornow.music.ui.Dialogs
 
 /**
  * 睡眠定时：到点暂停播放。
+ *
+ * 最后 [FADE_MS] 毫秒做线性渐弱（Poweramp / Musicolet 都是这个手感）：
+ * 直接"啪"一下静音会把人从半睡里惊醒，渐弱下去就自然得多。
  * 用主线程 Handler 计时，进程被杀就不再生效（本地播放器可以接受，不需要闹钟级精确）。
  */
 object SleepTimer {
 
+    private const val FADE_MS = 20_000L
+    private const val TICK_MS = 300L
+
     private val handler = Handler(Looper.getMainLooper())
     private var deadline = 0L
+    /** 本次实际使用的渐弱时长（短定时会缩短，保证不会一开就渐弱） */
+    private var fadeMs = FADE_MS
     private var appCtx: Context? = null
+
+    /** 正在渐弱：此时音量由本类接管，交叉淡入淡出不要再来抢 */
+    @Volatile
+    var isFading = false
+        private set
 
     val isActive: Boolean get() = deadline > System.currentTimeMillis()
 
@@ -25,13 +38,31 @@ object SleepTimer {
             return ((left + 59_999L) / 60_000L).toInt()
         }
 
-    private val fire = object : Runnable {
+    private val fadeTick: Runnable = object : Runnable {
         override fun run() {
-            deadline = 0L
-            val c = appCtx ?: return
-            PlayerHub.pause()
-            Dialogs.toast(c, "睡眠定时结束，已暂停播放")
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0) {
+                fireNow()
+                return
+            }
+            isFading = true
+            PlayerHub.exoOrNull?.volume = (left.toFloat() / fadeMs).coerceIn(0f, 1f)
+            handler.postDelayed(this, TICK_MS)
         }
+    }
+
+    private val fire: Runnable = Runnable { fireNow() }
+
+    /** 两个 Runnable 互相引用会触发 Kotlin 递归类型推导，落点收成一个函数 */
+    private fun fireNow() {
+        deadline = 0L
+        isFading = false
+        handler.removeCallbacks(fadeTick)
+        handler.removeCallbacks(fire)
+        val c = appCtx ?: return
+        PlayerHub.pause()
+        PlayerHub.exoOrNull?.volume = 1f
+        Dialogs.toast(c, "睡眠定时结束，已暂停播放")
     }
 
     fun start(ctx: Context, minutes: Int) {
@@ -41,12 +72,21 @@ object SleepTimer {
         }
         appCtx = ctx.applicationContext
         handler.removeCallbacks(fire)
-        deadline = System.currentTimeMillis() + minutes * 60_000L
-        handler.postDelayed(fire, minutes * 60_000L)
+        handler.removeCallbacks(fadeTick)
+        isFading = false
+        val total = minutes * 60_000L
+        deadline = System.currentTimeMillis() + total
+        // 短定时（比如 1 分钟）也要留一点渐弱时间，但不能一开就渐弱
+        fadeMs = minOf(FADE_MS, total / 4).coerceAtLeast(1L)
+        handler.postDelayed(fadeTick, total - fadeMs)
+        handler.postDelayed(fire, total)
     }
 
     fun cancel() {
         deadline = 0L
+        isFading = false
+        handler.removeCallbacks(fadeTick)
         handler.removeCallbacks(fire)
+        PlayerHub.exoOrNull?.volume = 1f
     }
 }

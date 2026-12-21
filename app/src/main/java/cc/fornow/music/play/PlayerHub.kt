@@ -156,6 +156,39 @@ object PlayerHub {
         else p.seekTo(0L)
     }
 
+    /** 队列里换位置（拖动排序用）：播放器和内存里的队列要一起改 */
+    fun moveInQueue(from: Int, to: Int): Boolean {
+        val p = exo ?: return false
+        if (from !in queue.indices || to !in queue.indices || from == to) return false
+        if (runCatching { p.moveMediaItem(from, to) }.isFailure) return false
+        val m = queue.toMutableList()
+        m.add(to, m.removeAt(from))
+        queue = m
+        return true
+    }
+
+    /** 从队列里去掉一首；只剩一首时不允许（会把播放器清空） */
+    fun removeFromQueue(index: Int): Boolean {
+        val p = exo ?: return false
+        if (index !in queue.indices) return false
+        if (queue.size <= 1) return false
+        if (runCatching { p.removeMediaItem(index) }.isFailure) return false
+        val m = queue.toMutableList()
+        m.removeAt(index)
+        queue = m
+        return true
+    }
+
+    /** 队列里点一首直接跳过去播 */
+    fun jumpToQueue(context: Context, index: Int) {
+        if (index !in queue.indices) return
+        val p = player(context)
+        if (index >= p.mediaItemCount) return
+        p.seekTo(index, 0L)
+        p.play()
+        startService(context)
+    }
+
     /** 只读当前曲目 id：列表刷新时调用，没播过就别为了它 new 一个播放器出来 */
     fun mediaIdOf(): String? = exo?.currentMediaItem?.mediaId
 

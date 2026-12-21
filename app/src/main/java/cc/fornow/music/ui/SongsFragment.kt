@@ -46,6 +46,12 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     /** 有权限但还是读不到媒体库（少数机型安全策略），避免反复自动重扫 */
     private var scanFailed = false
 
+    // ---- 多选 ----
+    private lateinit var selBar: View
+    private lateinit var selCount: TextView
+    private var selecting = false
+    private val selected = LinkedHashSet<String>()
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
@@ -64,7 +70,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                     Library.refreshMeta()
                     applyData()
                 }
-            }
+            },
+            onSelect = { i -> toggleSelect(i) }
         )
         list.layoutManager = LinearLayoutManager(requireContext())
         list.adapter = adapter
@@ -86,6 +93,23 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         // 顶部这个按钮现在只刷新歌曲信息（重读补全结果/重排列表），不再重扫媒体库
         view.findViewById<View>(R.id.btnRefreshInfo).setOnClickListener { refreshSongInfo() }
 
+        // 多选操作条
+        selBar = view.findViewById(R.id.selBar)
+        selCount = view.findViewById(R.id.selCount)
+        view.findViewById<View>(R.id.selCancel).setOnClickListener { exitSelection() }
+        view.findViewById<View>(R.id.selAll).setOnClickListener {
+            selected.clear()
+            selected.addAll(shown.map { it.path })
+            if (selected.isEmpty()) exitSelection() else syncSelection()
+        }
+        view.findViewById<View>(R.id.selFav).setOnClickListener { batchFavorite() }
+        view.findViewById<View>(R.id.selPlaylist).setOnClickListener {
+            Dialogs.addManyToPlaylist(requireActivity() as AppCompatActivity, selectedTracks()) {
+                applyFilter()
+            }
+        }
+        view.findViewById<View>(R.id.selHide).setOnClickListener { batchHide() }
+
         emptyView.setOnClickListener {
             if (!hasAudioPermission(requireContext())) (activity as? MainActivity)?.requestMusicPermission()
         }
@@ -104,6 +128,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     override fun onDestroyView() {
         // 补全线程以 isAdded 为条件，页面销毁后标记必须复位，否则下次进来永远不自动补全
         autoRunning = false
+        selecting = false
+        selected.clear()
         super.onDestroyView()
     }
 
@@ -285,6 +311,12 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 it.displayAlbum.contains(q, true) ||
                 it.fileName.contains(q, true)
         }
+        if (selecting) {
+            val alive = shown.mapTo(HashSet()) { it.path }
+            selected.retainAll(alive)
+            if (selected.isEmpty()) selecting = false
+            syncSelection()
+        }
         adapter.submit(shown)
         if (shown.isEmpty()) {
             list.visibility = View.GONE
@@ -348,6 +380,66 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 Library.refreshMeta()
                 applyFilter()
             }
+        }
+    }
+
+    // ---------------- 多选 ----------------
+
+    private fun toggleSelect(index: Int) {
+        val t = shown.getOrNull(index) ?: return
+        if (!selecting) {
+            selecting = true
+            selected.clear()
+        }
+        if (!selected.add(t.path)) selected.remove(t.path)
+        if (selected.isEmpty()) exitSelection() else syncSelection()
+    }
+
+    private fun syncSelection() {
+        if (!::selBar.isInitialized) return
+        adapter.setSelection(selecting, selected)
+        selBar.visibility = if (selecting) View.VISIBLE else View.GONE
+        if (selecting) selCount.text = "已选 ${selected.size} 首"
+    }
+
+    private fun exitSelection() {
+        selecting = false
+        selected.clear()
+        syncSelection()
+    }
+
+    private fun selectedTracks(): List<Track> = shown.filter { selected.contains(it.path) }
+
+    private fun batchFavorite() {
+        val list = selectedTracks()
+        if (list.isEmpty()) return
+        val allFav = list.all { Collect.isFavorite(it.path) }
+        list.forEach { t ->
+            // 全是已收藏 → 整批取消；否则整批收藏
+            if (Collect.isFavorite(t.path) == allFav) Collect.toggleFavorite(t.path)
+        }
+        Dialogs.toast(
+            requireContext(),
+            if (allFav) "已取消收藏 ${list.size} 首" else "已收藏 ${list.size} 首"
+        )
+        applyFilter()
+    }
+
+    private fun batchHide() {
+        val list = selectedTracks()
+        if (list.isEmpty()) return
+        val hidden = App.settings.hiddenPaths
+        list.forEach { hidden.add(it.path) }
+        App.settings.hiddenPaths = hidden
+        exitSelection()
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) { Library.rebuild(App.settings) }
+            if (!isAdded) return@launch
+            applyFilter()
+            Dialogs.toast(
+                requireContext(),
+                "已隐藏 ${list.size} 首（设置页「隐藏的歌曲」可全部恢复）"
+            )
         }
     }
 

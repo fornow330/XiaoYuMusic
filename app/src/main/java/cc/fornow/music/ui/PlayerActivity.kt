@@ -315,6 +315,7 @@ class PlayerActivity : AppCompatActivity() {
         popup.menu.add(0, 9, 8, if (App.settings.let { cc.fornow.music.data.Collect.isFavorite(t.path) }) "取消收藏" else "收藏")
         popup.menu.add(0, 10, 9, "加入播放列表")
         popup.menu.add(0, 11, 10, "歌词校准")
+        popup.menu.add(0, 12, 11, "播放队列（${PlayerHub.queue.size} 首）")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> Dialogs.enrich(this, t) { afterMetaChanged() }
@@ -328,6 +329,7 @@ class PlayerActivity : AppCompatActivity() {
                 9 -> Dialogs.toggleFavorite(this, t) { afterMetaChanged() }
                 10 -> Dialogs.addToPlaylist(this, t) { afterMetaChanged() }
                 11 -> Dialogs.lyricOffset(this, t) { afterMetaChanged() }
+                12 -> QueueSheet.show(this)
             }
             true
         }
@@ -529,7 +531,7 @@ class PlayerActivity : AppCompatActivity() {
             addFetchLyricsButton(t)
             return
         }
-        val lines = Lyrics.parse(raw)
+        val lines = Lyrics.parseCached(raw)
         if (lines.isEmpty()) {
             // 只有纯文本（没有时间轴）就没法滚动，整段静态展示
             lyricLines = emptyList()

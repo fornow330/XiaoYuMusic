@@ -194,7 +194,7 @@ object DesktopLyrics {
         val key = track.path + "|" + (track.meta?.lyrics?.hashCode() ?: 0) + "|" + (track.meta?.lyrOffsetMs ?: 0)
         if (key != linesKey) {
             linesKey = key
-            lines = Lyrics.parse(track.meta?.lyrics)
+            lines = Lyrics.parseCached(track.meta?.lyrics)
         }
         val text = if (lines.isEmpty()) {
             "♪ ${track.displayTitle} - ${track.displayArtist}"

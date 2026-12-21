@@ -10,6 +10,25 @@ object Lyrics {
 
     private val TAG_RE = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
 
+    /**
+     * 解析结果缓存。
+     * 桌面歌词、通知栏歌词、播放页三处各自解析同一份 LRC，一首 5KB 的歌词
+     * 每 500ms 解一遍纯属浪费；这里按歌词文本 hash 缓存最近若干首。
+     */
+    private val cache = object : LinkedHashMap<Int, List<Line>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, List<Line>>?): Boolean =
+            size > 12
+    }
+
+    fun parseCached(raw: String?): List<Line> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val key = raw.hashCode()
+        synchronized(cache) { cache[key]?.let { return it } }
+        val lines = parse(raw)
+        synchronized(cache) { cache[key] = lines }
+        return lines
+    }
+
     fun parse(raw: String?): List<Line> {
         if (raw.isNullOrBlank()) return emptyList()
         // [offset:] 有的文件放在开头，有的放在最后一行；必须先全文找一次再解析，

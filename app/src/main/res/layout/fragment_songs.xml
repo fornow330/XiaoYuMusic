@@ -73,6 +73,89 @@
     </LinearLayout>
 
 
+    <!-- 多选操作条：长按任意歌曲出现，默认隐藏 -->
+    <LinearLayout
+        android:id="@+id/selBar"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="#1A1A20"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/selCount"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:text="已选 0 首"
+            android:textColor="@color/accent"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/selFav"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="收藏"
+            android:textColor="@color/textMain"
+            android:textSize="12.5sp" />
+
+        <TextView
+            android:id="@+id/selPlaylist"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="加歌单"
+            android:textColor="@color/textMain"
+            android:textSize="12.5sp" />
+
+        <TextView
+            android:id="@+id/selHide"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="隐藏"
+            android:textColor="@color/textMain"
+            android:textSize="12.5sp" />
+
+        <TextView
+            android:id="@+id/selAll"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="全选"
+            android:textColor="@color/textSub"
+            android:textSize="12.5sp" />
+
+        <TextView
+            android:id="@+id/selCancel"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="退出"
+            android:textColor="@color/textSub"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

@@ -6,19 +6,33 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import cc.fornow.music.R
+import cc.fornow.music.data.Collect
 import cc.fornow.music.data.FolderEntry
 import cc.fornow.music.data.Track
 import cc.fornow.music.util.fmtTime
 import cc.fornow.music.util.loadCover
 
+/**
+ * 歌曲列表。
+ *
+ * 用 DiffUtil 增量刷新：以前每次 submit 都 notifyDataSetChanged，几千首时
+ * 搜索框每敲一个字整屏重绑，肉眼能看见闪一下。
+ */
 class TrackAdapter(
     private val onClick: (Int) -> Unit,
-    private val onMore: (Int, View) -> Unit
+    private val onMore: (Int, View) -> Unit,
+    private val onSelect: (Int) -> Unit = {}
 ) : RecyclerView.Adapter<TrackAdapter.VH>() {
 
     private val items = ArrayList<Track>()
+    private var selectionMode = false
+    private val selected = HashSet<String>()
+
+    /** 上次绑定时看到的收藏状态，用来判断 ♥ 前缀有没有变 */
+    private val boundFav = HashMap<String, Boolean>()
 
     var playingPath: String? = null
         set(value) {
@@ -28,9 +42,35 @@ class TrackAdapter(
         }
 
     fun submit(list: List<Track>) {
+        val old = ArrayList(items)
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = old.size
+            override fun getNewListSize(): Int = list.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                old[oldPos].path == list[newPos].path
+
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean {
+                val a = old[oldPos]
+                val b = list[newPos]
+                return a.displayTitle == b.displayTitle &&
+                    a.displayArtist == b.displayArtist &&
+                    a.duration == b.duration &&
+                    a.meta?.coverPath == b.meta?.coverPath &&
+                    (boundFav[a.path] ?: Collect.isFavorite(a.path)) == Collect.isFavorite(b.path)
+            }
+        }, true)
         items.clear()
         items.addAll(list)
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
+    }
+
+    /** 进/出多选，或整批替换选中项 */
+    fun setSelection(mode: Boolean, sel: Set<String>) {
+        val same = selectionMode == mode && selected == sel
+        selectionMode = mode
+        selected.clear()
+        selected.addAll(sel)
+        if (!same) notifyDataSetChanged()
     }
 
     fun get(index: Int): Track? = items.getOrNull(index)
@@ -44,26 +84,38 @@ class TrackAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val t = items[position]
+        val fav = Collect.isFavorite(t.path)
+        boundFav[t.path] = fav
         // 收藏的加个心形前缀，列表里一眼能看出来
-        holder.title.text =
-            if (cc.fornow.music.data.Collect.isFavorite(t.path)) "♥ ${t.displayTitle}" else t.displayTitle
+        holder.title.text = if (fav) "♥ ${t.displayTitle}" else t.displayTitle
         holder.title.setTextColor(
             if (t.path == playingPath) 0xFFB6A2FF.toInt() else 0xFFF1F1F4.toInt()
         )
         holder.sub.text = t.displayArtist
-        holder.duration.text = fmtTime(t.duration)
         holder.cover.loadCover(t)
+
+        val checked = selectionMode && selected.contains(t.path)
+        holder.duration.text = if (checked) "✓" else fmtTime(t.duration)
+        holder.duration.setTextColor(
+            if (checked) 0xFFB6A2FF.toInt() else 0xFF83838E.toInt()
+        )
+        holder.more.visibility = if (selectionMode) View.GONE else View.VISIBLE
+        holder.itemView.alpha = if (checked) 0.6f else 1f
+
         holder.itemView.setOnClickListener {
             val i = holder.bindingAdapterPosition
-            if (i != RecyclerView.NO_POSITION) onClick(i)
+            if (i == RecyclerView.NO_POSITION) return@setOnClickListener
+            if (selectionMode) onSelect(i) else onClick(i)
         }
         holder.more.setOnClickListener { v ->
             val i = holder.bindingAdapterPosition
             if (i != RecyclerView.NO_POSITION) onMore(i, v)
         }
-        holder.itemView.setOnLongClickListener { v ->
+        holder.itemView.setOnLongClickListener {
             val i = holder.bindingAdapterPosition
-            if (i != RecyclerView.NO_POSITION) onMore(i, v)
+            if (i == RecyclerView.NO_POSITION) return@setOnLongClickListener false
+            // 长按进多选；已经在多选里就是勾选/取消
+            onSelect(i)
             true
         }
     }
@@ -86,10 +138,21 @@ class FolderAdapter(
     private var whiteList = false
 
     fun submit(list: List<FolderEntry>, whiteList: Boolean) {
+        val modeChanged = this.whiteList != whiteList
+        val old = ArrayList(items)
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = old.size
+            override fun getNewListSize(): Int = list.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                old[oldPos].path == list[newPos].path
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                old[oldPos] == list[newPos]
+        }, true)
         this.whiteList = whiteList
         items.clear()
         items.addAll(list)
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
+        if (modeChanged) notifyDataSetChanged()
     }
 
     fun get(index: Int): FolderEntry? = items.getOrNull(index)

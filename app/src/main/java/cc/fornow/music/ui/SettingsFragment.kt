@@ -12,10 +12,13 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import cc.fornow.music.App
 import cc.fornow.music.BuildConfig
 import cc.fornow.music.R
+import cc.fornow.music.data.Collect
 import cc.fornow.music.data.Enricher
+import cc.fornow.music.data.M3u
 import cc.fornow.music.data.Library
 import cc.fornow.music.data.MetaStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,6 +101,14 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         collectInfo = view.findViewById(R.id.collectInfo)
         view.findViewById<View>(R.id.btnManagePlaylist).setOnClickListener { managePlaylists() }
         view.findViewById<View>(R.id.btnPruneCollect).setOnClickListener { pruneCollect() }
+        view.findViewById<View>(R.id.btnExportM3u).setOnClickListener {
+            if (Collect.playlistNames().isEmpty() && Collect.favoritesCount() == 0) {
+                Dialogs.toast(requireContext(), "还没有收藏或歌单可以导出")
+                return@setOnClickListener
+            }
+            runCatching { M3u.share(requireActivity() as AppCompatActivity) }
+                .onFailure { Dialogs.toast(requireContext(), "导出失败：${it.message}") }
+        }
         view.findViewById<View>(R.id.btnSpeed).setOnClickListener { Dialogs.playbackSpeed(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnEq).setOnClickListener { EqPanel.show(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnCrossfade).setOnClickListener { cycleCrossfade() }
@@ -411,9 +422,20 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             coroutineScope {
                 repeat(3) {
                     launch(Dispatchers.IO) {
+                        // 连续查不到就退避：源站限流时死命重试只会更慢，还会被封 IP
+                        var failStreak = 0
                         while (!stopEnrich && isAdded) {
                             val t = queue.poll() ?: break
-                            if (Enricher.autoEnrich(appCtx, t)) okC.incrementAndGet()
+                            if (Enricher.autoEnrich(appCtx, t)) {
+                                okC.incrementAndGet()
+                                failStreak = 0
+                            } else {
+                                failStreak = (failStreak + 1).coerceAtMost(6)
+                            }
+                            if (failStreak >= 2) {
+                                val wait = (400L shl (failStreak - 1)).coerceAtMost(6_000L)
+                                delay(wait)
+                            }
                             val d = doneC.incrementAndGet()
                             withContext(Dispatchers.Main) {
                                 if (dlg.isShowing) dlg.setMessage("$d / $total\n${t.displayTitle}")

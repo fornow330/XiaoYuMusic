@@ -169,7 +169,7 @@ object LyricTicker {
         val key = track.path + "|" + (track.meta?.lyrics?.hashCode() ?: 0) + "|" + (track.meta?.lyrOffsetMs ?: 0)
         if (key != linesKey) {
             linesKey = key
-            lines = Lyrics.parse(track.meta?.lyrics)
+            lines = Lyrics.parseCached(track.meta?.lyrics)
         }
         if (lines.isEmpty()) {
             // 有纯文本歌词只是没有时间轴，说"暂无歌词"会让人以为补全没生效

@@ -220,6 +220,39 @@ object Dialogs {
             .show()
     }
 
+    /** 多选批量加入歌单 */
+    fun addManyToPlaylist(activity: AppCompatActivity, tracks: List<Track>, onChanged: () -> Unit) {
+        if (tracks.isEmpty()) return
+        val names = Collect.playlistNames()
+        val items = ArrayList<String>()
+        items.add("＋ 新建播放列表")
+        names.forEach { items.add("$it（${Collect.playlistSize(it)} 首）") }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("把 ${tracks.size} 首加入播放列表")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    createPlaylist(activity) { name ->
+                        var added = 0
+                        tracks.forEach { if (Collect.addTo(name, it.path)) added++ }
+                        toast(activity, "已加入「$name」：$added 首")
+                        onChanged()
+                    }
+                } else {
+                    val name = names[which - 1]
+                    var added = 0
+                    tracks.forEach { if (Collect.addTo(name, it.path)) added++ }
+                    toast(
+                        activity,
+                        if (added == 0) "这 ${tracks.size} 首都已经在「$name」里了"
+                        else "已加入「$name」：$added 首（${tracks.size - added} 首原本就在）"
+                    )
+                    onChanged()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     fun createPlaylist(activity: AppCompatActivity, onCreated: (String) -> Unit = {}) {
         val et = EditText(activity).apply {
             hint = "播放列表名称"

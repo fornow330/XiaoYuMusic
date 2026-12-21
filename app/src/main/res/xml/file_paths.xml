@@ -3,4 +3,7 @@
     <files-path
         name="covers"
         path="covers/" />
+    <cache-path
+        name="export"
+        path="export/" />
 </paths>
