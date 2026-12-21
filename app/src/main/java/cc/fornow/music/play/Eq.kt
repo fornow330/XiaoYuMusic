@@ -1,0 +1,140 @@
+package cc.fornow.music.play
+
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.util.Log
+import cc.fornow.music.App
+
+/**
+ * 系统 AudioEffect 包装：均衡器 + 低音增强。
+ *
+ * 段数由系统/设备决定（多数机器 5 段：60/230/910/3600/14000Hz），所以界面按实际段数生成，
+ * 不写死「10 段」——写死的话在只有 5 段的机器上后面几段是无效控件。
+ * 效果挂在 ExoPlayer 的 audioSessionId 上，切歌不重建，换 session 时重新挂。
+ */
+object Eq {
+
+    private const val TAG = "Eq"
+
+    private var eq: Equalizer? = null
+    private var bass: BassBoost? = null
+    private var session = 0
+
+    private var bandCount = 0
+    private var loMb = -1500
+    private var hiMb = 1500
+    private val freqs = ArrayList<Int>()
+
+    val ready: Boolean get() = eq != null
+    val bandTotal: Int get() = bandCount
+    fun freqHz(index: Int): Int = freqs.getOrElse(index) { 0 }
+
+    /** 挂到某个音频会话；session 变了（系统重建播放器）要重挂 */
+    fun attach(sid: Int) {
+        if (sid <= 0) return
+        if (sid == session && eq != null) return
+        release()
+        session = sid
+        try {
+            val e = Equalizer(0, sid)
+            bandCount = e.numberOfBands.toInt()
+            val range = e.bandLevelRange
+            loMb = range[0].toInt()
+            hiMb = range[1].toInt()
+            freqs.clear()
+            for (i in 0 until bandCount) {
+                // 系统返回的是毫赫兹，换成 Hz 给界面显示
+                freqs.add((e.getCenterFreq(i.toShort()) / 1000).coerceAtLeast(0))
+            }
+            eq = e
+        } catch (t: Throwable) {
+            Log.w(TAG, "Equalizer 不可用", t)
+            eq = null
+        }
+        try {
+            bass = BassBoost(0, sid)
+        } catch (t: Throwable) {
+            Log.w(TAG, "BassBoost 不可用", t)
+            bass = null
+        }
+        applyAll()
+    }
+
+    /** 把设置里的电平和开关推到效果器上 */
+    fun applyAll() {
+        val s = App.settings
+        val e = eq
+        if (e != null && bandCount > 0) {
+            runCatching { e.enabled = s.eqEnabled }
+            val levels = s.eqBands
+            val span = hiMb - loMb
+            for (i in 0 until bandCount) {
+                val ui = levels.getOrNull(i) ?: 50
+                val mb = (loMb + span * (ui.coerceIn(0, 100) / 100f)).toInt().toShort()
+                runCatching { e.setBandLevel(i.toShort(), mb) }
+            }
+        }
+        bass?.let {
+            runCatching {
+                it.enabled = s.bassBoost > 0
+                it.setStrength(s.bassBoost.coerceIn(0, 1000).toShort())
+            }
+        }
+    }
+
+    /** 单段改值：写回设置并立即生效 */
+    fun setBand(index: Int, ui: Int) {
+        val levels = App.settings.eqBands.toMutableList()
+        while (levels.size < bandCount) levels.add(50)
+        if (index !in levels.indices) return
+        levels[index] = ui.coerceIn(0, 100)
+        App.settings.eqBands = levels
+        val e = eq ?: return
+        val mb = (loMb + (hiMb - loMb) * (ui.coerceIn(0, 100) / 100f)).toInt().toShort()
+        runCatching { e.setBandLevel(index.toShort(), mb) }
+    }
+
+    fun setEnabled(on: Boolean) {
+        App.settings.eqEnabled = on
+        runCatching { eq?.enabled = on }
+    }
+
+    fun setBass(strength: Int) {
+        App.settings.bassBoost = strength.coerceIn(0, 1000)
+        runCatching {
+            bass?.enabled = App.settings.bassBoost > 0
+            bass?.setStrength(App.settings.bassBoost.toShort())
+        }
+    }
+
+    /** 预设按「段序号占比」生成曲线，这样 5 段、10 段机器上形状一致 */
+    fun applyPreset(preset: Int) {
+        if (bandCount <= 0) return
+        val vals = IntArray(bandCount) { i ->
+            val x = if (bandCount == 1) 0.5f else i.toFloat() / (bandCount - 1)
+            when (preset) {
+                0 -> 50                                   // 平直
+                1 -> (50 + 22 * kotlin.math.sin(x * Math.PI)).toInt()          // 流行：中间抬
+                2 -> {                                    // 摇滚：两头翘
+                    val v = 50 + 26 * (kotlin.math.abs(x - 0.5f) * 2) - 8
+                    v.toInt()
+                }
+                3 -> (50 + 40 * (1 - x)).toInt()           // 低音：越靠低频越高
+                4 -> (50 - 14 * x + 10).toInt()            // 人声：中高频
+                else -> 50
+            }.coerceIn(0, 100)
+        }
+        App.settings.eqBands = vals.toList()
+        applyAll()
+    }
+
+    fun release() {
+        runCatching { eq?.release() }
+        runCatching { bass?.release() }
+        eq = null
+        bass = null
+        session = 0
+        bandCount = 0
+        freqs.clear()
+    }
+}

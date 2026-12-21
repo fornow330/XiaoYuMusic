@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
 import androidx.media3.exoplayer.ExoPlayer
+import cc.fornow.music.App
 import cc.fornow.music.data.Track
 import cc.fornow.music.util.Covers
 import cc.fornow.music.util.isUnknown
@@ -21,6 +22,9 @@ import java.io.File
 object PlayerHub {
 
     private var exo: ExoPlayer? = null
+
+    /** 只读句柄：淡入淡出/音量这类每 100ms 都要碰的调用，不要为它把播放器创建出来 */
+    val exoOrNull: ExoPlayer? get() = exo
 
     /** 封面 content:// 的缓存：列表几千首时不要每首都走一遍 FileProvider + 文件 stat */
     private val artCache = HashMap<String, Uri?>()
@@ -43,9 +47,34 @@ object PlayerHub {
                 .setHandleAudioBecomingNoisy(true)
                 .build()
             p.setWakeMode(C.WAKE_MODE_LOCAL)
+            // 播放速度是实例状态，重建播放器后要重新设
+            runCatching { p.setPlaybackSpeed(App.settings.playbackSpeed) }
+            p.addListener(object : Player.Listener {
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    // 均衡器/低音增强挂在音频会话上，会话变了必须重挂
+                    if (App.settings.eqEnabled || App.settings.bassBoost > 0) {
+                        Eq.attach(audioSessionId)
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) Fade.refresh() else Fade.stop()
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    Fade.refresh()
+                }
+            })
             exo = p
         }
         return p
+    }
+
+    /** 睡眠定时到点用：只暂停，不切歌不改队列 */
+    fun pause() {
+        val p = exo ?: return
+        if (p.isPlaying) p.pause()
+        Fade.stop()
     }
 
     fun currentIndex(context: Context): Int {

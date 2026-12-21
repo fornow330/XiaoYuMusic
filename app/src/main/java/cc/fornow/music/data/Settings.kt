@@ -53,6 +53,41 @@ class Settings(context: Context) {
         get() = sp.getBoolean(KEY_DESKTOP_LYRICS, false)
         set(v) = sp.edit().putBoolean(KEY_DESKTOP_LYRICS, v).apply()
 
+    /** 播放速度（0.5 - 2.0），1.0 = 原速 */
+    var playbackSpeed: Float
+        get() = sp.getFloat(KEY_SPEED, 1f)
+        set(v) = sp.edit().putFloat(KEY_SPEED, v).apply()
+
+    /** 交叉淡入淡出秒数，0 = 关闭（无缝播放始终开启） */
+    var crossfadeSec: Int
+        get() = sp.getInt(KEY_CROSSFADE, 0)
+        set(v) = sp.edit().putInt(KEY_CROSSFADE, v).apply()
+
+    var eqEnabled: Boolean
+        get() = sp.getBoolean(KEY_EQ_ON, false)
+        set(v) = sp.edit().putBoolean(KEY_EQ_ON, v).apply()
+
+    /** 各频段电平，界面 0-100（50 = 0dB），逗号分隔 */
+    var eqBands: List<Int>
+        get() = (sp.getString(KEY_EQ_BANDS, "") ?: "").split(',')
+            .mapNotNull { it.trim().toIntOrNull() }
+        set(v) = sp.edit().putString(KEY_EQ_BANDS, v.joinToString(",")).apply()
+
+    /** 低音增强强度 0-1000（系统 BassBoost 的量程） */
+    var bassBoost: Int
+        get() = sp.getInt(KEY_BASS, 0)
+        set(v) = sp.edit().putInt(KEY_BASS, v).apply()
+
+    /** 桌面歌词字号（sp） */
+    var overlayFontSize: Int
+        get() = sp.getInt(KEY_OVERLAY_FONT, 16)
+        set(v) = sp.edit().putInt(KEY_OVERLAY_FONT, v).apply()
+
+    /** 桌面歌词文字跟随封面主色 */
+    var overlayAccent: Boolean
+        get() = sp.getBoolean(KEY_OVERLAY_ACCENT, false)
+        set(v) = sp.edit().putBoolean(KEY_OVERLAY_ACCENT, v).apply()
+
     var lastScanAt: Long
         get() = sp.getLong(KEY_LAST_SCAN, 0L)
         set(v) = sp.edit().putLong(KEY_LAST_SCAN, v).apply()
@@ -70,6 +105,13 @@ class Settings(context: Context) {
         private const val KEY_HIDDEN_PATHS = "hidden_paths"
         private const val KEY_LAST_SCAN = "last_scan"
         private const val KEY_DESKTOP_LYRICS = "desktop_lyrics"
+        private const val KEY_SPEED = "playback_speed"
+        private const val KEY_CROSSFADE = "crossfade_sec"
+        private const val KEY_EQ_ON = "eq_enabled"
+        private const val KEY_EQ_BANDS = "eq_bands"
+        private const val KEY_BASS = "bass_boost"
+        private const val KEY_OVERLAY_FONT = "overlay_font"
+        private const val KEY_OVERLAY_ACCENT = "overlay_accent"
 
         const val DEFAULT_KEYWORDS =
             "ringtones,notifications,alarms,notification_sound,alarm_sound,whatsapp,telegram," +

@@ -24,6 +24,8 @@ import cc.fornow.music.data.MetaFetcher
 import cc.fornow.music.data.MetaOverride
 import cc.fornow.music.data.MetaStore
 import cc.fornow.music.data.Track
+import cc.fornow.music.play.PlayerHub
+import cc.fornow.music.play.SleepTimer
 import cc.fornow.music.util.fmtSize
 import cc.fornow.music.util.fmtTime
 import cc.fornow.music.util.isUnknown
@@ -86,6 +88,125 @@ object Dialogs {
 
     fun toast(ctx: Context, msg: String) {
         Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    // ---------------- 播放速度 / 睡眠定时 ----------------
+
+    /** 播放速度：ExoPlayer 自带，改完立即生效，重启后沿用 */
+    fun playbackSpeed(activity: AppCompatActivity) {
+        val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        val cur = App.settings.playbackSpeed
+        val labels = speeds.map { v ->
+            val tag = when (v) {
+                0.5f -> "0.5×（慢放）"
+                0.75f -> "0.75×"
+                1f -> "1.0×（原速）"
+                1.25f -> "1.25×"
+                1.5f -> "1.5×"
+                else -> "2.0×（快放）"
+            }
+            if (kotlin.math.abs(v - cur) < 0.01f) "$tag  ✓" else tag
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("播放速度")
+            .setItems(labels) { _, which ->
+                val v = speeds[which]
+                App.settings.playbackSpeed = v
+                runCatching { PlayerHub.player(activity).setPlaybackSpeed(v) }
+                toast(activity, if (v == 1f) "已恢复原速" else "播放速度 ${labels[which]}")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 睡眠定时：到点暂停，不做闹钟级精确 */
+    fun sleepTimer(activity: AppCompatActivity) {
+        val mins = intArrayOf(0, 15, 30, 45, 60, 90)
+        val left = SleepTimer.remainingMinutes
+        val labels = mins.map { m ->
+            when {
+                m == 0 -> if (left > 0) "关闭定时（还剩约 $left 分钟）" else "关闭定时"
+                else -> "$m 分钟后暂停"
+            }
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("睡眠定时")
+            .setItems(labels) { _, which ->
+                val m = mins[which]
+                if (m == 0) {
+                    SleepTimer.cancel()
+                    toast(activity, "已关闭睡眠定时")
+                } else {
+                    SleepTimer.start(activity, m)
+                    toast(activity, "$m 分钟后自动暂停播放")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ---------------- 写回文件标签 ----------------
+
+    /**
+     * @param requestWrite 需要系统授权时由调用方发起（Android 11+ 必须走 MediaStore 写请求）
+     */
+    fun writeTags(
+        activity: AppCompatActivity,
+        track: Track,
+        onChanged: () -> Unit,
+        requestWrite: (Track) -> Unit,
+    ) {
+        if (!cc.fornow.music.data.TagWriter.isSupported(track)) {
+            toast(activity, cc.fornow.music.data.TagWriter.MSG_NOT_MP3)
+            return
+        }
+        val has = track.meta
+        if (has == null || (has.title.isNullOrBlank() && has.artist.isNullOrBlank() &&
+                has.album.isNullOrBlank() && has.year <= 0 && has.genre.isNullOrBlank())
+        ) {
+            toast(activity, "还没有可写入的信息，先补全或手动修改")
+            return
+        }
+        val summary = buildString {
+            append("会把以下信息写入文件本身（ID3v2.3，含封面）：\n\n")
+            append("歌名：").append(track.displayTitle).append('\n')
+            if (!isUnknown(track.displayArtist)) append("艺术家：").append(track.displayArtist).append('\n')
+            if (!isUnknown(track.displayAlbum)) append("专辑：").append(track.displayAlbum).append('\n')
+            if (track.displayYear > 0) append("年份：").append(track.displayYear).append('\n')
+            if (has.coverPath != null) append("封面：会嵌入文件\n")
+            append("\n这会在原 MP3 上重写标签，文件内容（音频）不变。")
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("写入文件标签")
+            .setMessage(summary)
+            .setPositiveButton("写入") { _, _ ->
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    requestWrite(track)
+                } else {
+                    runWrite(activity, track, onChanged)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 已有写入权限（或低版本直接写）时真正落盘 */
+    fun runWrite(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val dlg = progress(activity, "正在写入文件标签…")
+        activity.lifecycleScope.launch {
+            val msg = cc.fornow.music.data.TagWriter.write(activity, track)
+            runCatching { dlg.dismiss() }
+            if (activity.isFinishing ||
+                (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
+            ) return@launch
+            toast(activity, msg)
+            if (msg.startsWith("已写入")) {
+                // 文件标签变了，重扫一次让列表用新信息
+                withContext(Dispatchers.IO) { Library.scan(activity.applicationContext, App.settings) }
+                Library.refreshMeta()
+                onChanged()
+            }
+        }
     }
 
     fun trackMenu(activity: Activity, anchor: View, track: Track, onChanged: () -> Unit) {

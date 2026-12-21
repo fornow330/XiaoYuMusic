@@ -31,6 +31,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private lateinit var enrichInfo: TextView
     private lateinit var hiddenInfo: TextView
     private lateinit var about: TextView
+    private lateinit var overlayInfo: TextView
+    private lateinit var soundInfo: TextView
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -91,6 +93,20 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.btnEnrichAll).setOnClickListener { enrichAll() }
         view.findViewById<View>(R.id.btnClearMeta).setOnClickListener { confirmClearMeta() }
         view.findViewById<View>(R.id.btnRestoreHidden).setOnClickListener { restoreHidden() }
+
+        view.findViewById<View>(R.id.btnSpeed).setOnClickListener { Dialogs.playbackSpeed(requireActivity() as AppCompatActivity) }
+        view.findViewById<View>(R.id.btnEq).setOnClickListener { EqPanel.show(requireActivity() as AppCompatActivity) }
+        view.findViewById<View>(R.id.btnCrossfade).setOnClickListener { cycleCrossfade() }
+        overlayInfo = view.findViewById(R.id.overlayInfo)
+        soundInfo = view.findViewById(R.id.soundInfo)
+        view.findViewById<View>(R.id.btnOverlayFont).setOnClickListener { cycleOverlayFont() }
+        view.findViewById<MaterialSwitch>(R.id.overlayAccent).apply {
+            isChecked = s.overlayAccent
+            setOnCheckedChangeListener { _, checked ->
+                s.overlayAccent = checked
+                cc.fornow.music.play.DesktopLyrics.refreshNow()
+            }
+        }
 
         updateLibInfo()
         snapshot = formKey()
@@ -193,6 +209,31 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         if (::libInfo.isInitialized) updateLibInfo()
     }
 
+    private fun cycleCrossfade() {
+        val s = App.settings
+        val order = intArrayOf(0, 3, 5, 8)
+        val at = order.indexOf(s.crossfadeSec).let { if (it < 0) 0 else it }
+        val next = order[(at + 1) % order.size]
+        s.crossfadeSec = next
+        cc.fornow.music.play.Fade.refresh()
+        updateLibInfo()
+        Dialogs.toast(
+            requireContext(),
+            if (next == 0) "已关闭交叉淡入淡出（无缝播放仍然有效）" else "已开启：每首结尾/开头 ${next} 秒淡出淡入"
+        )
+    }
+
+    private fun cycleOverlayFont() {
+        val s = App.settings
+        val order = intArrayOf(14, 16, 18, 20, 24)
+        val at = order.indexOf(s.overlayFontSize).let { if (it < 0) 1 else it }
+        val next = order[(at + 1) % order.size]
+        s.overlayFontSize = next
+        cc.fornow.music.play.DesktopLyrics.refreshNow()
+        updateLibInfo()
+        Dialogs.toast(requireContext(), "桌面歌词字号 ${next}sp")
+    }
+
     private fun updateLibInfo() {
         libInfo.text = buildString {
             append("已收录 ").append(Library.tracks.size).append(" 首")
@@ -212,6 +253,31 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         else "已单独隐藏 $hidden 首（按文件路径记住，不受文件夹规则影响）"
         enrichInfo.text = "提示：补全按 iTunes → Deezer → 网易云 → MusicBrainz 依次兜底，并抓取封面与歌词；" +
             "缺封面或缺歌词都会补，速度取决于网络。网易云接口稳定性不受本应用控制，失效会自动退回其它源。"
+
+        if (::soundInfo.isInitialized) {
+            val s2 = App.settings
+            val speed = String.format(java.util.Locale.US, "%.2f", s2.playbackSpeed)
+                .trimEnd('0').trimEnd('.')
+            soundInfo.text = buildString {
+                append("当前：")
+                append(if (s2.playbackSpeed == 1f) "原速" else "速度 ${speed}×")
+                append(" · 无缝播放已开启")
+                if (s2.crossfadeSec > 0) append(" · 交叉淡入淡出 ${s2.crossfadeSec}s")
+                append('\n')
+                if (s2.eqEnabled) {
+                    append("均衡器已启用")
+                    if (s2.bassBoost > 0) append("（低音增强 ${s2.bassBoost / 10}%）")
+                } else {
+                    append("均衡器未启用（系统均衡器，段数随机型）")
+                }
+            }
+            runCatching {
+                requireView().findViewById<TextView>(R.id.btnCrossfade).text =
+                    if (s2.crossfadeSec == 0) "淡入淡出：关" else "淡入淡出：${s2.crossfadeSec}s"
+            }
+            overlayInfo.text = if (s2.desktopLyrics) "已开启 · 字号 ${s2.overlayFontSize}sp · 双击浮窗收起"
+            else "未开启（播放页「更多 → 桌面歌词」开关；锁屏上会被系统隐藏，属 Android 限制）"
+        }
     }
 
     private fun restoreHidden() {

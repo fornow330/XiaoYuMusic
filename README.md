@@ -211,6 +211,16 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
   - 入口：播放页「更多 → 桌面歌词 / 关闭桌面歌词」；首次开启会引导授予「显示在其他应用上层」权限，授权回到播放页自动开启。
   - 实现方式：`TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_FOCUSABLE`，不抢焦点、只在自身区域接收触摸。
 
+## v0.2.6（2026-12-21）
+
+- **均衡器 + 低音增强**：`play/Eq.kt` 用系统 `AudioEffect`（`Equalizer`/`BassBoost`）挂到 ExoPlayer 的 `audioSessionId` 上。段数不写死——按设备实际段数生成（多数机型 5 段），另加一条低音增强（0-1000）和 5 个曲线预设（平直/流行/摇滚/低音/人声）。入口：设置页「播放与音效 → 均衡器」、播放页「更多 → 均衡器」。
+- **播放速度**：0.5 / 0.75 / 1.0 / 1.25 / 1.5 / 2.0×，`PlayerHub` 建播放器时自动恢复上次速度。
+- **睡眠定时**：15/30/45/60/90 分钟，到点暂停并提示；入口在播放页「更多」，菜单里显示剩余分钟。
+- **交叉淡入淡出**：每首结尾 N 秒线性降到 0、下一首开头 N 秒升回 1（`play/Fade.kt`，100ms 步进）。N = 0/3/5/8，设置页一键切换。**无缝播放（gapless）由 ExoPlayer 自带，始终开启**；ExoPlayer 不支持真正的音频重叠 crossfade，所以这里是增益过渡，不是两首歌叠着放。
+- **写入文件标签**：`data/TagWriter.kt` 自写 ID3v2.3（TIT2/TPE1/TALB/TYER/TCON/APIC，UTF-16 文本、内嵌 JPEG 封面），先剥旧标签再拼新标签整文件覆盖。只支持 MP3（其它格式标签结构不同，宁可不做也不写坏）。Android 11+ 走 `MediaStore.createWriteRequest` 拿系统授权，授权后才写。
+- **桌面歌词增强**：字号 14/16/18/20/24sp 可调、可选文字取封面主色；收起方式为双击浮窗。
+- 清单加 `MODIFY_AUDIO_SETTINGS`（`AudioEffect` 需要）。
+
 ## 已知限制
 
 - 补全信息写在应用内（数据库式 JSON），不写入音频文件的 ID3 标签，卸载应用后补全记录会丢；这样做是为了不动原文件、也不需要存储写入权限。

@@ -1,0 +1,167 @@
+package cc.fornow.music.ui
+
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import cc.fornow.music.play.Eq
+import cc.fornow.music.play.PlayerHub
+
+/**
+ * 均衡器面板：段数按设备实际的来（多数机器 5 段），再加一条低音增强。
+ * 没有系统均衡器的机器直接告知不可用，不摆一堆无效滑块。
+ */
+object EqPanel {
+
+    fun show(activity: AppCompatActivity) {
+        if (!Eq.ready) {
+            // 播放器还没起过音频会话时先挂一次
+            val p = PlayerHub.player(activity)
+            if (p.audioSessionId > 0) Eq.attach(p.audioSessionId)
+        }
+        if (!Eq.ready) {
+            Dialogs.toast(
+                activity,
+                if (PlayerHub.player(activity).audioSessionId <= 0)
+                    "先随便放一首歌，音频会话建立后才能开均衡器"
+                else
+                    "这台设备的系统没有提供可用的均衡器（部分机型会禁用 AudioEffect）"
+            )
+            return
+        }
+
+        val ctx = activity
+        val dp = { v: Int -> (v * ctx.resources.displayMetrics.density).toInt() }
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(6))
+        }
+
+        val enable = MaterialSwitch(ctx).apply {
+            text = "启用均衡器"
+            textSize = 14f
+            isChecked = cc.fornow.music.App.settings.eqEnabled
+            setPadding(0, dp(4), 0, dp(6))
+            setOnCheckedChangeListener { _, checked -> Eq.setEnabled(checked) }
+        }
+        box.addView(enable)
+
+        val presetRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+        }
+        val presets = listOf("平直", "流行", "摇滚", "低音", "人声")
+        val bandBars = ArrayList<SeekBar>()
+        presets.forEachIndexed { index, label ->
+            val btn = TextView(ctx).apply {
+                text = label
+                textSize = 12.5f
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setTextColor(0xFFE8E8EE.toInt())
+                setOnClickListener {
+                    Eq.applyPreset(index)
+                    Eq.setEnabled(true)
+                    enable.isChecked = true
+                    syncBars(bandBars)
+                }
+            }
+            presetRow.addView(btn)
+        }
+        box.addView(presetRow)
+
+        val levels = cc.fornow.music.App.settings.eqBands
+        for (i in 0 until Eq.bandTotal) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            val hz = Eq.freqHz(i)
+            val label = TextView(ctx).apply {
+                text = if (hz >= 1000) String.format(java.util.Locale.US, "%.0f kHz", hz / 1000f)
+                else "$hz Hz"
+                textSize = 11.5f
+                setTextColor(0xFF83838E.toInt())
+            }
+            val bar = SeekBar(ctx).apply {
+                max = 100
+                progress = levels.getOrNull(i) ?: 50
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        Eq.setBand(i, value)
+                        if (!enable.isChecked) {
+                            enable.isChecked = true
+                            Eq.setEnabled(true)
+                        }
+                    }
+
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                })
+            }
+            bandBars.add(bar)
+            row.addView(label)
+            row.addView(
+                bar, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            box.addView(row)
+        }
+
+        val bassLabel = TextView(ctx).apply {
+            text = "低音增强"
+            textSize = 11.5f
+            setTextColor(0xFF83838E.toInt())
+            setPadding(0, dp(10), 0, 0)
+        }
+        val bassBar = SeekBar(ctx).apply {
+            max = 1000
+            progress = cc.fornow.music.App.settings.bassBoost
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) Eq.setBass(value)
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        box.addView(bassLabel)
+        box.addView(bassBar)
+
+        val tip = TextView(ctx).apply {
+            text = "滑块中间是 0dB，往右加强、往左削弱；低音增强为系统效果，部分机型调整幅度不明显。"
+            textSize = 11f
+            setTextColor(0xFF83838E.toInt())
+            setPadding(0, dp(6), 0, 0)
+        }
+        box.addView(tip)
+
+        val scroll = ScrollView(ctx).apply {
+            addView(box)
+            isFillViewport = false
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("均衡器（${Eq.bandTotal} 段）")
+            .setView(scroll)
+            .setPositiveButton("完成", null)
+            .setNegativeButton("恢复默认") { _, _ ->
+                Eq.applyPreset(0)
+                Eq.setBass(0)
+                bassBar.progress = 0
+                syncBars(bandBars)
+            }
+            .show()
+    }
+
+    private fun syncBars(bars: List<SeekBar>) {
+        val levels = cc.fornow.music.App.settings.eqBands
+        bars.forEachIndexed { i, bar -> bar.progress = levels.getOrNull(i) ?: 50 }
+    }
+}

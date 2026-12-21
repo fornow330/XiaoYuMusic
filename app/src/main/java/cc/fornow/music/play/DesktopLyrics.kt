@@ -15,6 +15,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import cc.fornow.music.data.Lyrics
+import cc.fornow.music.data.Track
+import kotlinx.coroutines.launch
 
 /**
  * 桌面歌词：一个悬浮在其他应用之上的单行歌词条。
@@ -54,7 +56,7 @@ object DesktopLyrics {
 
         val tv = TextView(c).apply {
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = cc.fornow.music.App.settings.overlayFontSize.toFloat()
             gravity = Gravity.CENTER
             maxLines = 2
             setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8))
@@ -156,12 +158,13 @@ object DesktopLyrics {
         if (v != null && m != null) runCatching { m.removeView(v) }
     }
 
-    /** 调一下位置，比如切歌后想让它重新居中 */
+    /** 设置变了（字号/取色）或切歌后，让浮窗立刻按新设置重画一次 */
     fun refreshNow() {
-        if (isShowing) {
-            handler.removeCallbacks(ticker)
-            handler.post(ticker)
-        }
+        if (!isShowing) return
+        view?.textSize = cc.fornow.music.App.settings.overlayFontSize.toFloat()
+        lastText = null
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
     }
 
     private val ticker = object : Runnable {
@@ -195,6 +198,28 @@ object DesktopLyrics {
         if (text != lastText) {
             lastText = text
             tv.text = text
+            applyColor(tv, track)
+        }
+    }
+
+    /** 取色只在换歌时算一次，别每 500ms 解一遍封面 */
+    private var colorKey: String? = null
+
+    private fun applyColor(tv: TextView, track: Track) {
+        if (!cc.fornow.music.App.settings.overlayAccent) {
+            tv.setTextColor(Color.WHITE)
+            colorKey = null
+            return
+        }
+        val key = track.path + "|" + track.meta?.coverPath.orEmpty() + "|" + track.albumId
+        if (key == colorKey) return
+        colorKey = key
+        val app = appCtx ?: return
+        cc.fornow.music.App.scope.launch {
+            val color = cc.fornow.music.util.Skin.accentFor(app, track)
+            handler.post {
+                if (colorKey == key) view?.setTextColor(color)
+            }
         }
     }
 

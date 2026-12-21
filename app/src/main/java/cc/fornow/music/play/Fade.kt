@@ -1,0 +1,64 @@
+package cc.fornow.music.play
+
+import android.os.Handler
+import android.os.Looper
+import cc.fornow.music.App
+
+/**
+ * 交叉淡入淡出（软过渡）。
+ *
+ * ExoPlayer 本身不支持音频重叠式 crossfade，这里做的是"人工增益":
+ * 一首歌最后 N 秒线性降到 0、下一首开头 N 秒线性升回 1。
+ * N = 0 时什么都不做，并把音量复位成 1，避免关闭功能后残留半音量。
+ * 无缝播放（gapless）由 ExoPlayer 自己保证，与本类无关。
+ */
+object Fade {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var running = false
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val p = PlayerHub.exoOrNull ?: return
+            val fadeMs = App.settings.crossfadeSec * 1000L
+            if (fadeMs <= 0L) {
+                p.volume = 1f
+                running = false
+                return
+            }
+            val dur = p.duration
+            val pos = p.currentPosition
+            var gain = 1f
+            if (dur > 0 && pos > dur - fadeMs) {
+                gain = ((dur - pos).toFloat() / fadeMs).coerceIn(0f, 1f)
+            }
+            if (pos >= 0 && pos < fadeMs) {
+                // 起手不要从绝对 0 开始，否则会有一小段"没声音"的错觉
+                gain = minOf(gain, (pos.toFloat() / fadeMs).coerceIn(0.04f, 1f))
+            }
+            p.volume = gain
+            if (running) handler.postDelayed(this, 120)
+        }
+    }
+
+    fun start() {
+        if (App.settings.crossfadeSec <= 0) {
+            stop()
+            return
+        }
+        running = true
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+    }
+
+    fun stop() {
+        running = false
+        handler.removeCallbacks(tick)
+        PlayerHub.exoOrNull?.volume = 1f
+    }
+
+    /** 播放/暂停/切歌后重新起表；暂停时停在当前增益，不硬拉回 1 */
+    fun refresh() {
+        if (App.settings.crossfadeSec <= 0) stop() else start()
+    }
+}

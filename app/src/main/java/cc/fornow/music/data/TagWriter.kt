@@ -1,0 +1,135 @@
+package cc.fornow.music.data
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * 把补全结果写回音频文件自身（ID3v2.3）。
+ *
+ * 只做 MP3：FLAC 用 Vorbis Comment、M4A 用 MP4 box、OGG 用 Vorbis，写入格式各不相同，
+ * 为了不把文件写坏，宁可明确不支持，也不做"半对"的写入。
+ * 原文件先整体读入内存 → 剥掉旧 ID3v2 → 拼新标签 → 一次性覆盖写回。
+ */
+object TagWriter {
+
+    /** 结果提示语，直接给 toast 用 */
+    const val MSG_NOT_MP3 = "写回文件标签目前只支持 MP3（其它格式标签结构不同，怕写坏就不碰）"
+
+    fun isSupported(track: Track): Boolean = track.ext == "mp3"
+
+    suspend fun write(ctx: Context, track: Track): String = withContext(Dispatchers.IO) {
+        if (!isSupported(track)) return@withContext MSG_NOT_MP3
+        val uri = Uri.parse(track.uri)
+        val resolver = ctx.contentResolver
+        try {
+            val original = resolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return@withContext "读不到文件，可能已被移动或删除"
+            if (original.isEmpty()) return@withContext "文件是空的，已跳过"
+            val cover = track.meta?.coverPath?.let { File(it) }?.takeIf { it.isFile }?.readBytes()
+            val tag = buildTag(track, cover)
+            val payload = stripOldTag(original)
+            val out = ByteArrayOutputStream(tag.size + payload.size)
+            out.write(tag)
+            out.write(payload)
+            val bytes = out.toByteArray()
+            // "wt" = 截断后写；不截断会留下旧文件尾巴，播放会错乱
+            resolver.openOutputStream(uri, "wt")?.use { os ->
+                os.write(bytes)
+                os.flush()
+            } ?: return@withContext "没有写入权限，请重试并在系统弹窗里点「允许」"
+            "已写入文件标签：${track.displayTitle}"
+        } catch (e: SecurityException) {
+            "没有写入权限：Android 11 以上需要在弹窗里允许修改这个文件"
+        } catch (e: Exception) {
+            "写入失败：${e.message ?: e.javaClass.simpleName}（原文件未被修改）"
+        }
+    }
+
+    // ---------------- ID3v2.3 拼装 ----------------
+
+    private fun buildTag(track: Track, cover: ByteArray?): ByteArray {
+        val frames = ByteArrayOutputStream()
+        fun text(id: String, value: String?) {
+            if (value.isNullOrBlank()) return
+            frames.write(frame(id, encodeText(value)))
+        }
+        text("TIT2", track.meta?.title ?: track.displayTitle)
+        text("TPE1", track.meta?.artist?.takeIf { !cc.fornow.music.util.isUnknown(it) } ?: track.displayArtist.takeIf { !cc.fornow.music.util.isUnknown(it) })
+        text("TALB", track.meta?.album?.takeIf { !cc.fornow.music.util.isUnknown(it) } ?: track.album.takeIf { !cc.fornow.music.util.isUnknown(it) })
+        val year = track.displayYear
+        if (year > 0) text("TYER", year.toString())
+        text("TCON", track.meta?.genre)
+        if (cover != null && cover.isNotEmpty()) {
+            val apic = ByteArrayOutputStream()
+            apic.write(0x00)                       // 文本编码：ISO-8859-1
+            apic.write("image/jpeg".toByteArray(Charsets.ISO_8859_1))
+            apic.write(0x00)                       // mime 结束
+            apic.write(0x03)                       // 图片类型：封面（正面）
+            apic.write(0x00)                       // 描述为空
+            apic.write(cover)
+            frames.write(frame("APIC", apic.toByteArray()))
+        }
+        val body = frames.toByteArray()
+        val header = ByteArrayOutputStream()
+        header.write("ID3".toByteArray(Charsets.ISO_8859_1))
+        header.write(0x03)                         // 版本 2.3
+        header.write(0x00)                         // 修订号
+        header.write(0x00)                         // 无 flag
+        header.write(syncSafe(body.size))
+        return header.toByteArray() + body
+    }
+
+    /** UTF-16 带 BOM：中文、日文、韩文都不会乱码 */
+    private fun encodeText(s: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(0x01)
+        out.write(0xFF)
+        out.write(0xFE)
+        out.write(s.toByteArray(Charsets.UTF_16LE))
+        return out.toByteArray()
+    }
+
+    private fun frame(id: String, data: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(id.toByteArray(Charsets.ISO_8859_1))
+        out.write(intToBytes(data.size))
+        out.write(0x00)                            // flag 高字节
+        out.write(0x00)                            // flag 低字节
+        out.write(data)
+        return out.toByteArray()
+    }
+
+    private fun intToBytes(v: Int): ByteArray = byteArrayOf(
+        ((v ushr 24) and 0xFF).toByte(),
+        ((v ushr 16) and 0xFF).toByte(),
+        ((v ushr 8) and 0xFF).toByte(),
+        (v and 0xFF).toByte()
+    )
+
+    /** ID3 头里的长度是 syncsafe：每字节只用低 7 位 */
+    private fun syncSafe(v: Int): ByteArray = byteArrayOf(
+        ((v ushr 21) and 0x7F).toByte(),
+        ((v ushr 14) and 0x7F).toByte(),
+        ((v ushr 7) and 0x7F).toByte(),
+        (v and 0x7F).toByte()
+    )
+
+    /** 剥掉开头已有的 ID3v2（含 2.4 的 footer），否则会叠成两层标签 */
+    private fun stripOldTag(b: ByteArray): ByteArray {
+        if (b.size < 10) return b
+        if (b[0] != 'I'.code.toByte() || b[1] != 'D'.code.toByte() || b[2] != '3'.code.toByte()) return b
+        val flags = b[5].toInt() and 0xFF
+        val size = ((b[6].toInt() and 0x7F) shl 21) or
+            ((b[7].toInt() and 0x7F) shl 14) or
+            ((b[8].toInt() and 0x7F) shl 7) or
+            (b[9].toInt() and 0x7F)
+        var end = 10 + size
+        if (flags and 0x10 != 0) end += 10          // footer present
+        if (end <= 0 || end >= b.size) return b
+        return b.copyOfRange(end, b.size)
+    }
+}

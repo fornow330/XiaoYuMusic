@@ -3,6 +3,8 @@ package cc.fornow.music.ui
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +32,7 @@ import cc.fornow.music.data.Lyrics
 import cc.fornow.music.data.Track
 import cc.fornow.music.play.DesktopLyrics
 import cc.fornow.music.play.PlayerHub
+import cc.fornow.music.play.SleepTimer
 import cc.fornow.music.util.fmtTime
 import cc.fornow.music.util.Skin
 import cc.fornow.music.util.isUnknown
@@ -76,6 +79,22 @@ class PlayerActivity : AppCompatActivity() {
     private var coverKey: String? = null
     /** 队列为空会直接 finish()，此时视图还没建，onStart 里不能再碰控件 */
     private var inited = false
+
+    /** 等系统写入授权回来的那一首 */
+    private var pendingTagTrack: Track? = null
+
+    private val tagWriteLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val t = pendingTagTrack
+        pendingTagTrack = null
+        if (t == null) return@registerForActivityResult
+        if (result.resultCode == RESULT_OK) {
+            Dialogs.runWrite(this, t) { afterMetaChanged() }
+        } else {
+            Dialogs.toast(this, "没有授权写入，文件未改动")
+        }
+    }
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -259,16 +278,43 @@ class PlayerActivity : AppCompatActivity() {
         popup.menu.add(0, 2, 1, "歌曲信息")
         popup.menu.add(0, 3, 2, "查看歌词")
         popup.menu.add(0, 4, 3, if (App.settings.desktopLyrics) "关闭桌面歌词" else "桌面歌词")
+        popup.menu.add(0, 5, 4, if (SleepTimer.isActive) "睡眠定时（剩 ${SleepTimer.remainingMinutes} 分钟）" else "睡眠定时")
+        popup.menu.add(0, 6, 5, "播放速度")
+        popup.menu.add(0, 7, 6, "均衡器")
+        popup.menu.add(0, 8, 7, "写入文件标签（MP3）")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> Dialogs.enrich(this, t) { afterMetaChanged() }
                 2 -> Dialogs.showInfo(this, t) { afterMetaChanged() }
                 3 -> Dialogs.showLyrics(this, t) { afterMetaChanged() }
                 4 -> toggleDesktopLyrics()
+                5 -> Dialogs.sleepTimer(this)
+                6 -> Dialogs.playbackSpeed(this)
+                7 -> EqPanel.show(this)
+                8 -> Dialogs.writeTags(this, t, { afterMetaChanged() }, ::requestTagWrite)
             }
             true
         }
         runCatching { popup.show() }
+    }
+
+    /** Android 11+ 写别人的音乐文件必须先拿 MediaStore 的写入授权 */
+    private fun requestTagWrite(t: Track) {
+        if (Build.VERSION.SDK_INT < 30) {
+            Dialogs.runWrite(this, t) { afterMetaChanged() }
+            return
+        }
+        runCatching {
+            val pi = android.provider.MediaStore.createWriteRequest(
+                contentResolver, listOf(Uri.parse(t.uri))
+            )
+            pendingTagTrack = t
+            tagWriteLauncher.launch(
+                androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build()
+            )
+        }.onFailure {
+            Dialogs.toast(this, "无法申请写入权限：${it.message}")
+        }
     }
 
     /** 桌面歌词开关：没有悬浮窗权限就带用户去授权，授权后回到页面再自动开 */
@@ -293,7 +339,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         App.settings.desktopLyrics = true
         DesktopLyrics.show(this)
-        Dialogs.toast(this, "桌面歌词已开启：可拖动位置，长按收起")
+        Dialogs.toast(this, "桌面歌词已开启：可拖动位置，双击收起")
     }
 
     override fun onResume() {
