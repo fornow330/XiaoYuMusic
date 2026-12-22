@@ -50,6 +50,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private lateinit var selBar: View
     private lateinit var selCount: TextView
     private var selecting = false
+    private var selectingCallback: androidx.activity.OnBackPressedCallback? = null
     private val selected = LinkedHashSet<String>()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -118,6 +119,18 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         }
 
         if (Library.scannedOnce) applyData() else scan()
+
+        // 多选状态下按返回键应该先退出多选，而不是把整个应用关掉
+        requireActivity().onBackPressedDispatcher.addCallback(
+            viewLifecycleOwner,
+            object : androidx.activity.OnBackPressedCallback(false) {
+                override fun handleOnBackPressed() {
+                    exitSelection()
+                }
+            }.also { cb ->
+                selectingCallback = cb
+            }
+        )
     }
 
     override fun onResume() {
@@ -133,6 +146,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         autoRunning = false
         selecting = false
         selected.clear()
+        selectingCallback = null
         super.onDestroyView()
     }
 
@@ -408,6 +422,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         adapter.setSelection(selecting, selected)
         selBar.visibility = if (selecting) View.VISIBLE else View.GONE
         if (selecting) selCount.text = "已选 ${selected.size} 首"
+        // 只有多选时才拦截返回键
+        selectingCallback?.isEnabled = selecting
     }
 
     private fun exitSelection() {

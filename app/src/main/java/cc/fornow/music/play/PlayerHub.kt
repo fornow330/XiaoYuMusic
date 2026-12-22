@@ -179,6 +179,18 @@ object PlayerHub {
     fun next(context: Context) {
         val p = player(context)
         if (p.mediaItemCount == 0) return
+        // 单曲循环时系统的 seekToNextMediaItem() 算出来还是同一首，按下"下一首"看着像没反应
+        // （原地重播）。这里按列表顺序自己走到下一首，循环模式只影响"自动播完"的行为。
+        if (p.repeatMode == Player.REPEAT_MODE_ONE) {
+            val n = p.mediaItemCount
+            if (n <= 1) {
+                p.seekTo(0L)
+            } else {
+                val cur = p.currentMediaItemIndex
+                p.seekTo(if (cur + 1 < n) cur + 1 else 0, 0L)
+            }
+            return
+        }
         if (p.hasNextMediaItem()) p.seekToNextMediaItem()
         // 顺序播放到末尾就停住，不硬跳回第一首；列表循环时 hasNextMediaItem() 已经是 true
     }
@@ -187,8 +199,22 @@ object PlayerHub {
         val p = player(context)
         if (p.mediaItemCount == 0) return
         // 播了一会儿先回本曲开头，再按才切上一首，和常见播放器一致
-        if (p.currentPosition > 3000L) p.seekTo(0L)
-        else if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
+        if (p.currentPosition > 3000L) {
+            p.seekTo(0L)
+            return
+        }
+        // 和 next() 同理：单曲循环下系统的上一首也指回自己，这里按列表顺序退一首
+        if (p.repeatMode == Player.REPEAT_MODE_ONE) {
+            val n = p.mediaItemCount
+            if (n <= 1) {
+                p.seekTo(0L)
+            } else {
+                val cur = p.currentMediaItemIndex
+                p.seekTo(if (cur - 1 >= 0) cur - 1 else n - 1, 0L)
+            }
+            return
+        }
+        if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
         else p.seekTo(0L)
     }
 

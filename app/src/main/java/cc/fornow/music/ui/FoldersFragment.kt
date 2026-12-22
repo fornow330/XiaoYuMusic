@@ -66,8 +66,11 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         if (!isAdded) return
         val s = App.settings
         when {
-            Library.permissionDenied || Library.allTracks.isEmpty() ->
-                hint.text = "还没有扫描到音频。先到「歌曲」页授予「音乐和音频」权限并扫描。"
+            // 有权限但一个音频都没扫到，就别再让人去「授予权限」了，那不是说错了吗
+            Library.permissionDenied ->
+                hint.text = "读不到系统媒体库。先到「歌曲」页授予「音乐和音频」权限再扫描。"
+            Library.allTracks.isEmpty() ->
+                hint.text = "扫描已完成，但手机媒体库里没有可识别的音频文件。到「歌曲」页点扫描按钮再试一次。"
             Library.folders.isEmpty() ->
                 hint.text = "当前过滤规则下没有可用的音频，文件夹列表为空。"
             s.onlySelectedFolders -> {

@@ -243,6 +243,12 @@ object MetaFetcher {
         try {
             val bytes = httpGetBytes(url) ?: return@withContext false
             if (bytes.size < 512) return@withContext false
+            // CDN 出错时会返回一段 HTML/JSON（200 也可能是错误页），
+            // 以前直接存成 .jpg，Coil 解不开就永远显示默认封面，还把这条记录标成"已补全"
+            if (!looksLikeImage(bytes)) {
+                Log.w(TAG, "not an image: $url")
+                return@withContext false
+            }
             dest.parentFile?.mkdirs()
             FileOutputStream(dest).use { it.write(bytes) }
             true
@@ -250,6 +256,20 @@ object MetaFetcher {
             Log.w(TAG, "download fail $url", e)
             false
         }
+    }
+
+    /** 按文件头认图：JPEG / PNG / WEBP / GIF / BMP */
+    private fun looksLikeImage(b: ByteArray): Boolean {
+        if (b.size < 12) return false
+        val jpeg = b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() && b[2] == 0xFF.toByte()
+        val png = b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() &&
+            b[2] == 'N'.code.toByte() && b[3] == 'G'.code.toByte()
+        val riff = b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() &&
+            b[2] == 'F'.code.toByte() && b[3] == 'F'.code.toByte() &&
+            b[8] == 'W'.code.toByte() && b[9] == 'E'.code.toByte()
+        val gif = b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'F'.code.toByte()
+        val bmp = b[0] == 'B'.code.toByte() && b[1] == 'M'.code.toByte()
+        return jpeg || png || riff || gif || bmp
     }
 
     // ---------- iTunes ----------

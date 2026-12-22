@@ -45,7 +45,9 @@ object TagWriter {
         } catch (e: SecurityException) {
             "没有写入权限：Android 11 以上需要在弹窗里允许修改这个文件"
         } catch (e: Exception) {
-            "写入失败：${e.message ?: e.javaClass.simpleName}（原文件未被修改）"
+            // 覆盖写是截断后写，中途失败时"原文件未被修改"这句话是不成立的，
+            // 只能说清楚可能没写完，让用户重新扫描确认
+            "写入失败：${e.message ?: e.javaClass.simpleName}（写入可能未完成，建议重新扫描曲库确认这首）"
         }
     }
 

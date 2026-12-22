@@ -210,7 +210,7 @@ object Library {
                 selection,
                 null,
                 null
-            ) ?: return result
+            ) ?: return null   // 查不到游标 = 读不到媒体库，别当成"库里没有歌"
             val iId = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val iTitle = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
             val iArtist = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
