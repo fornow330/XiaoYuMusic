@@ -50,8 +50,14 @@ class TrackAdapter(
     var playingPath: String? = null
         set(value) {
             if (field == value) return
+            val old = field
             field = value
-            notifyDataSetChanged()
+            // 只重绑"原来是/现在是"这两行；以前整表 notifyDataSetChanged，
+            // 几千首时每次播放状态变化都要重绑一屏甚至整表
+            val a = if (old == null) -1 else items.indexOfFirst { it.path == old }
+            val b = if (value == null) -1 else items.indexOfFirst { it.path == value }
+            if (a >= 0) notifyItemChanged(a)
+            if (b >= 0 && b != a) notifyItemChanged(b)
         }
 
     fun submit(list: List<Track>) {
@@ -75,11 +81,20 @@ class TrackAdapter(
 
     /** 进/出多选，或整批替换选中项 */
     fun setSelection(mode: Boolean, sel: Set<String>) {
-        val same = selectionMode == mode && selected == sel
+        val modeChanged = selectionMode != mode
+        val oldSel = HashSet(selected)
         selectionMode = mode
         selected.clear()
         selected.addAll(sel)
-        if (!same) notifyDataSetChanged()
+        if (modeChanged) {
+            // 进出多选要收起/放出「⋮」按钮，整屏重绑是必须的
+            notifyDataSetChanged()
+            return
+        }
+        // 只是勾选变了：只重绑状态真的变过的那几行，别整表刷
+        items.forEachIndexed { i, t ->
+            if (oldSel.contains(t.path) != selected.contains(t.path)) notifyItemChanged(i)
+        }
     }
 
     fun get(index: Int): Track? = items.getOrNull(index)

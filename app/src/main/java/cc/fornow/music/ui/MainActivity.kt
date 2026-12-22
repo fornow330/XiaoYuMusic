@@ -274,7 +274,9 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         miniBound = true
-        PlayerHub.player(this).addListener(playerListener)
+        // 走 PlayerHub 的统一注册：播放器还没建时先记下来，建好再挂，
+        // 不要为了"听事件"在 App 一启动就 new 一个 ExoPlayer
+        PlayerHub.addUiListener(playerListener)
         updateMini()
     }
 
@@ -286,7 +288,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         miniBound = false
         // 从没播过歌的时候播放器并不存在，别为了摘监听把它创建出来
-        PlayerHub.exoOrNull?.removeListener(playerListener)
+        PlayerHub.removeUiListener(playerListener)
         super.onStop()
     }
 }

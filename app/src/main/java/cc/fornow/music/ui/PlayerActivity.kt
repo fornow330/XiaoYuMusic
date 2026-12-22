@@ -488,7 +488,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (!inited) return
-        PlayerHub.player(this).addListener(listener)
+        PlayerHub.addUiListener(listener)
         syncUi()
         restartTicker()
     }
@@ -496,7 +496,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         handler.removeCallbacks(ticker)
         dragging = false   // 拖到一半被电话/切后台打断，别让进度一直冻住
-        if (inited) PlayerHub.player(this).removeListener(listener)
+        if (inited) PlayerHub.removeUiListener(listener)
         super.onStop()
     }
 
@@ -549,7 +549,13 @@ class PlayerActivity : AppCompatActivity() {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setLineSpacing(dp(3).toFloat(), 1.15f)
                 setPadding(dp(2), dp(9), dp(2), dp(9))
-                setOnClickListener { PlayerHub.player(this@PlayerActivity).seekTo(l.timeMs) }
+                setOnClickListener {
+                    // 显示用的时间轴是「原始时间 + 校准偏移」，点行跳转要跳回真实播放位置，
+                    // 否则校准过 ±500ms 的歌，点哪一行都差半秒
+                    val off = t.meta?.lyrOffsetMs ?: 0
+                    PlayerHub.player(this@PlayerActivity)
+                        .seekTo((l.timeMs + off).coerceAtLeast(0L))
+                }
             }
             lyricsBox.addView(
                 tv,

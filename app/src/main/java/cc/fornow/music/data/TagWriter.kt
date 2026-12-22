@@ -122,11 +122,6 @@ object TagWriter {
         (v and 0xFF).toByte()
     )
 
-    /** v2.4 用的是 syncsafe 长度：每字节只用低 7 位 */
-    private fun syncSafe(v: Int): Int =
-        ((v and 0x7F)) or (((v ushr 7) and 0x7F) shl 8) or
-            (((v ushr 14) and 0x7F) shl 16) or (((v ushr 21) and 0x7F) shl 24)
-
     /** 剥掉开头已有的 ID3v2（含 2.4 的 footer），否则会叠成两层标签 */
     private fun stripOldTag(b: ByteArray): ByteArray {
         if (b.size < 10) return b

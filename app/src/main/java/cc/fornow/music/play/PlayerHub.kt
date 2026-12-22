@@ -26,6 +26,21 @@ object PlayerHub {
     /** 只读句柄：淡入淡出/音量这类每 100ms 都要碰的调用，不要为它把播放器创建出来 */
     val exoOrNull: ExoPlayer? get() = exo
 
+    /** 界面监听的登记表：播放器晚于 Activity 创建，建好后再统一挂上去 */
+    private val uiListeners = java.util.concurrent.CopyOnWriteArrayList<Player.Listener>()
+    private val attached = java.util.Collections.synchronizedSet(HashSet<Player.Listener>())
+
+    fun addUiListener(l: Player.Listener) {
+        if (!uiListeners.contains(l)) uiListeners.add(l)
+        val p = exo ?: return
+        if (attached.add(l)) p.addListener(l)
+    }
+
+    fun removeUiListener(l: Player.Listener) {
+        uiListeners.remove(l)
+        if (attached.remove(l)) exo?.removeListener(l)
+    }
+
     /** 封面 content:// 的缓存：列表几千首时不要每首都走一遍 FileProvider + 文件 stat */
     private val artCache = HashMap<String, Uri?>()
 
@@ -65,6 +80,12 @@ object PlayerHub {
                     Fade.refresh()
                 }
             })
+            // 播放器建出来之后，把界面那边早就注册的监听一次挂上
+            attached.clear()
+            uiListeners.forEach { l ->
+                p.addListener(l)
+                attached.add(l)
+            }
             exo = p
         }
         return p
@@ -77,8 +98,10 @@ object PlayerHub {
         Fade.stop()
     }
 
-    fun currentIndex(context: Context): Int {
-        val p = player(context)
+    fun currentIndex(@Suppress("UNUSED_PARAMETER") context: Context): Int {
+        // 只用已存在的播放器：读一下"现在第几首"不该把播放器创建出来，
+        // 否则每次刷新迷你播放条、每 500ms 刷歌词都会顺手 new 一条解码链
+        val p = exo ?: return -1
         val i = p.currentMediaItemIndex
         val id = p.currentMediaItem?.mediaId
         // 正常情况下下标和队列对得上；对不上（随机播放/时间线异常）时按 mediaId 兜底找

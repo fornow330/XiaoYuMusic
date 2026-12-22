@@ -60,6 +60,21 @@ object Eq {
         applyAll()
     }
 
+    /**
+     * 界面 0–100 → 系统毫贝。
+     * 以前是 lo + span*(v/100)，量程对称时 50 刚好是 0dB，但个别机型量程不对称
+     * （比如 −1500…0），50 档会变成 −750 毫贝，界面写的"中间是 0dB"就是错的。
+     */
+    private fun mbOf(ui: Int): Short {
+        val v = ui.coerceIn(0, 100)
+        val mb = when {
+            v == 50 -> 0
+            v < 50 -> (loMb * (50 - v) / 50.0).toInt()
+            else -> (hiMb * (v - 50) / 50.0).toInt()
+        }
+        return mb.coerceIn(loMb, hiMb).toShort()
+    }
+
     /** 把设置里的电平和开关推到效果器上 */
     fun applyAll() {
         val s = App.settings
@@ -67,11 +82,9 @@ object Eq {
         if (e != null && bandCount > 0) {
             runCatching { e.enabled = s.eqEnabled }
             val levels = s.eqBands
-            val span = hiMb - loMb
             for (i in 0 until bandCount) {
                 val ui = levels.getOrNull(i) ?: 50
-                val mb = (loMb + span * (ui.coerceIn(0, 100) / 100f)).toInt().toShort()
-                runCatching { e.setBandLevel(i.toShort(), mb) }
+                runCatching { e.setBandLevel(i.toShort(), mbOf(ui)) }
             }
         }
         bass?.let {
@@ -92,8 +105,7 @@ object Eq {
         levels[index] = v
         App.settings.eqBands = levels
         val e = eq ?: return
-        val mb = (loMb + (hiMb - loMb) * (ui.coerceIn(0, 100) / 100f)).toInt().toShort()
-        runCatching { e.setBandLevel(index.toShort(), mb) }
+        runCatching { e.setBandLevel(index.toShort(), mbOf(ui)) }
     }
 
     fun setEnabled(on: Boolean) {
