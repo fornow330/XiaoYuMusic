@@ -145,7 +145,10 @@ object TagWriter {
             ((b[7].toInt() and 0x7F) shl 14) or
             ((b[8].toInt() and 0x7F) shl 7) or
             (b[9].toInt() and 0x7F)
-        val size = if (major >= 4) sync else plain
+        // v2.2 和 v2.3 都写过"长度 4 字节"，但 v2.2 是 28 位 syncsafe（每字节最高位为 0），
+        // 只有 v2.3 是普通 32 位。按 v2.3 解 v2.2 会把长度算成大几十倍，旧标签尾巴留在
+        // 音频数据前面，播放或识别就乱了
+        val size = if (major == 2 || major >= 4) sync else plain
         var end = 10 + size
         if (flags and 0x10 != 0) end += 10          // footer present
         if (end <= 0 || end >= b.size) return b

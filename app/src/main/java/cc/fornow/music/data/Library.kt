@@ -84,6 +84,9 @@ object Library {
         val metas = MetaStore.all()
         allTracks.forEach { it.meta = metas[it.path] }
         tracks.forEach { it.meta = metas[it.path] }
+        // 文件夹页的「x/y 首可用」是按当前过滤算的，隐藏/恢复/改规则后也走这里，
+        // 不重算的话文件夹页会一直停在旧数字
+        runCatching { folders = buildFolders(allTracks, Filter(App.settings)) }
         // 补全/写标签会改标题、歌手、时长，按当前排序方式重排一遍，
         // 否则「按歌名排序」下列表顺序还停在补全之前，看起来像排序失效
         tracks = sortTracks(tracks, App.settings.sortMode)

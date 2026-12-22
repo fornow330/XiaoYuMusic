@@ -25,6 +25,7 @@ import cc.fornow.music.data.Library
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cc.fornow.music.data.Collect
 import cc.fornow.music.play.PlayerHub
 import cc.fornow.music.util.audioPermission
 import cc.fornow.music.util.hasAudioPermission
@@ -289,6 +290,8 @@ class MainActivity : AppCompatActivity() {
         miniBound = false
         // 从没播过歌的时候播放器并不存在，别为了摘监听把它创建出来
         PlayerHub.removeUiListener(playerListener)
+        // 收藏/歌单是合并写（400ms 一次），退到后台时补一次落盘，免得这窗口里被杀就丢改动
+        Collect.flushNow()
         super.onStop()
     }
 }

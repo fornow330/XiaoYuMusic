@@ -108,9 +108,28 @@ object Eq {
         runCatching { e.setBandLevel(index.toShort(), mbOf(ui)) }
     }
 
-    fun setEnabled(on: Boolean) {
-        App.settings.eqEnabled = on
-        runCatching { eq?.enabled = on }
+    /**
+     * @return 是否真的作用到了效果器。
+     * 以前 eq 还是 null（播放器还没建立音频会话）时也照样写设置，
+     * 界面显示"已开启"但一点效果都没有，用户只会觉得这个开关是坏的。
+     */
+    fun setEnabled(on: Boolean): Boolean {
+        if (!on) {
+            App.settings.eqEnabled = false
+            runCatching { eq?.enabled = false }
+            return true
+        }
+        if (eq == null) {
+            // 还没挂会话就先挂一次（播放器已存在但还没播过时 audioSessionId 是 -1，attach 会自己返回）
+            PlayerHub.exoOrNull?.audioSessionId?.takeIf { it > 0 }?.let { attach(it) }
+        }
+        val e = eq
+        if (e == null) {
+            App.settings.eqEnabled = false
+            return false
+        }
+        App.settings.eqEnabled = true
+        return runCatching { e.enabled = true }.isSuccess
     }
 
     fun setBass(strength: Int) {

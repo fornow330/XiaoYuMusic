@@ -77,6 +77,11 @@ class TrackAdapter(
         items.clear()
         items.addAll(list)
         diff.dispatchUpdatesTo(this)
+        // boundInfo 只增不减：换歌单/搜索多次后旧路径的字符串会一直挂着，几千首时白占内存
+        if (boundInfo.size > list.size * 2 + 64) {
+            val alive = list.mapTo(HashSet()) { it.path }
+            boundInfo.keys.retainAll(alive)
+        }
     }
 
     /** 进/出多选，或整批替换选中项 */

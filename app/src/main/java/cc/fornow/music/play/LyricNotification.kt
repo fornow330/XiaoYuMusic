@@ -159,7 +159,8 @@ object LyricTicker {
                     host?.refreshNotification()
                 }
             }
-            handler.postDelayed(this, 800)
+            // 暂停时歌词不会变，没必要每 800ms 醒一次；放到 3 秒一次，恢复播放立刻回到 800ms
+            handler.postDelayed(this, if (PlayerHub.isPlayingNow()) 800 else 3000)
         }
     }
 

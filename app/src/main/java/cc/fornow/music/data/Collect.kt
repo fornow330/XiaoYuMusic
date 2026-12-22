@@ -70,11 +70,27 @@ object Collect {
         }
     }
 
-    /** 立刻落盘（离开页面/导出前想确保写完时用） */
+    /** 立刻落盘（导出/需要同步结果时用） */
     fun flush() {
         synchronized(this) {
             saveScheduled = false
             save()
+        }
+    }
+
+    /**
+     * 立刻在 IO 线程落盘：合并写有 400ms 窗口，这期间进程被杀（划掉最近任务/系统回收）
+     * 最后一次收藏或歌单改动就丢了。界面退到后台时调它一次，窗口就基本不存在了。
+     */
+    fun flushNow() {
+        val pending = synchronized(this) {
+            val p = saveScheduled
+            saveScheduled = false
+            p
+        }
+        if (!pending) return
+        cc.fornow.music.App.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            synchronized(this@Collect) { save() }
         }
     }
 

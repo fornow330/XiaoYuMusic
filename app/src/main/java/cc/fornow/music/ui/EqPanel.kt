@@ -47,7 +47,18 @@ object EqPanel {
             textSize = 14f
             isChecked = cc.fornow.music.App.settings.eqEnabled
             setPadding(0, dp(4), 0, dp(6))
-            setOnCheckedChangeListener { _, checked -> Eq.setEnabled(checked) }
+            setOnCheckedChangeListener { btn, checked ->
+                if (checked && !Eq.setEnabled(true)) {
+                    // 挂不上效果器就把开关退回去，别显示"已开启"却没声音变化
+                    Dialogs.toast(
+                        ctx,
+                        "没能启用均衡器：先播放一首歌，等音频会话建立后再试"
+                    )
+                    btn.isChecked = false
+                } else if (!checked) {
+                    Eq.setEnabled(false)
+                }
+            }
         }
         box.addView(enable)
 
@@ -65,8 +76,10 @@ object EqPanel {
                 setTextColor(0xFFE8E8EE.toInt())
                 setOnClickListener {
                     Eq.applyPreset(index)
-                    Eq.setEnabled(true)
                     enable.isChecked = true
+                    if (!Eq.setEnabled(true)) {
+                        Dialogs.toast(ctx, "预设已保存，但均衡器还没生效：先播放一首歌再试")
+                    }
                     syncBars(bandBars)
                 }
             }
