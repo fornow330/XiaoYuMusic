@@ -163,6 +163,8 @@ object DesktopLyrics {
         linesKey = null
         lines = emptyList()
         lastText = null
+        lastScreenW = 0
+        lastScreenH = 0
         if (v != null && m != null) runCatching { m.removeView(v) }
     }
 
@@ -186,8 +188,19 @@ object DesktopLyrics {
         }
     }
 
+    private var lastScreenW = 0
+    private var lastScreenH = 0
+
     private fun update(ctx: Context) {
         val tv = view ?: return
+        // 横竖屏切换、分屏、改分辨率后，上次保存的坐标可能已经在屏幕外——
+        // 浮窗一旦被拖出可视区就再也点不到了，所以屏幕尺寸一变就夹回来
+        val dm0 = ctx.resources.displayMetrics
+        if (dm0.widthPixels != lastScreenW || dm0.heightPixels != lastScreenH) {
+            lastScreenW = dm0.widthPixels
+            lastScreenH = dm0.heightPixels
+            clampInto(tv, dm0)
+        }
         val track = PlayerHub.current(ctx)
         if (track == null) {
             // 队列空/服务刚起时别把浮窗清成一条空黑条，给个占位
@@ -239,6 +252,16 @@ object DesktopLyrics {
                 if (colorKey == key) view?.setTextColor(color)
             }
         }
+    }
+
+    /** 把浮窗夹回当前屏幕内 */
+    private fun clampInto(tv: TextView, dm: android.util.DisplayMetrics) {
+        val lp = params ?: return
+        val x0 = lp.x
+        val y0 = lp.y
+        lp.x = lp.x.coerceIn(0, (dm.widthPixels - tv.width).coerceAtLeast(0))
+        lp.y = lp.y.coerceIn(0, (dm.heightPixels - tv.height).coerceAtLeast(0))
+        if (lp.x != x0 || lp.y != y0) runCatching { wm?.updateViewLayout(tv, lp) }
     }
 
     private fun dp(ctx: Context, v: Int): Int =

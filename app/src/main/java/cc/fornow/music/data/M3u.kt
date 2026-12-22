@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -42,16 +44,30 @@ object M3u {
 
     /** 导出并弹系统分享（存到"下载"里也行，这里走分享省掉存储权限） */
     fun share(activity: AppCompatActivity) {
-        val file = build(activity)
-        val uri = FileProvider.getUriForFile(
-            activity, "${activity.packageName}.fileprovider", file
-        )
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "audio/x-mpegurl"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "小羽音乐播放列表")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // 几千首时拼字符串 + 写文件都在主线程会卡住界面，挪到 IO 线程，回来再弹分享
+        activity.lifecycleScope.launch {
+            val file = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { build(activity) }
+            } catch (e: Exception) {
+                cc.fornow.music.ui.Dialogs.toast(activity, "导出失败：${e.message ?: "无法写入缓存目录"}")
+                return@launch
+            }
+            try {
+                val uri = FileProvider.getUriForFile(
+                    activity, "${activity.packageName}.fileprovider", file
+                )
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "audio/x-mpegurl"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "小羽音乐播放列表")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activity.startActivity(Intent.createChooser(send, "导出播放列表（m3u8）"))
+            } catch (e: Exception) {
+                cc.fornow.music.ui.Dialogs.toast(
+                    activity, "没有可用来接收的应用，文件已生成在缓存里：${file.name}"
+                )
+            }
         }
-        activity.startActivity(Intent.createChooser(send, "导出播放列表（m3u8）"))
     }
 }

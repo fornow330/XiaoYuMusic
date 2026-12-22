@@ -182,6 +182,29 @@ object Library {
         return list
     }
 
+    /**
+     * DATA 列取不到时的兜底路径。
+     * 以前一律拼 /storage/emulated/0/：外置 SD 卡（volume 形如 1234-ABCD）上拼出来的路径
+     * 根本不存在，而收藏、歌单、隐藏全按路径记，路径错了这些记录就全部对不上文件。
+     */
+    private fun pathForVolume(id: Long, relPath: String, name: String): String {
+        val volume = runCatching {
+            if (Build.VERSION.SDK_INT < 29) null
+            else {
+                val uri = Uri.withAppendedPath(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()
+                )
+                MediaStore.getVolumeName(uri)
+            }
+        }.getOrNull()
+        val root = when {
+            volume == null || volume == "external" || volume == "external_primary" ->
+                "/storage/emulated/0/"
+            else -> "/storage/$volume/"
+        }
+        return root + relPath + name
+    }
+
     private fun queryAll(ctx: Context): List<Track>? {
         val result = ArrayList<Track>()
         val col = ArrayList<String>()
@@ -232,7 +255,7 @@ object Library {
                 var path = if (iData >= 0) cursor.getString(iData) ?: "" else ""
                 if (path.isBlank() && iRel >= 0) {
                     val rel = cursor.getString(iRel) ?: ""
-                    path = "/storage/emulated/0/" + rel + name
+                    path = pathForVolume(id, rel, name)
                 }
                 if (path.isBlank()) continue
                 result.add(

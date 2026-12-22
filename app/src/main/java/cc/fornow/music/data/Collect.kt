@@ -3,6 +3,7 @@ package cc.fornow.music.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -50,6 +51,33 @@ object Collect {
         }
     }
 
+    private var saveScheduled = false
+
+    /**
+     * 合并写：以前 addTo / toggleFavorite 每次都整份重写一遍 JSON。
+     * 从文件夹「整个加入播放列表」时是几百上千次「全量序列化 + 写盘」，而且全在主线程，
+     * 界面会直接卡住（数据量大时就是 ANR）。现在 400ms 合并一次，写到 IO 线程。
+     */
+    private fun scheduleSave() {
+        if (saveScheduled) return
+        saveScheduled = true
+        cc.fornow.music.App.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.delay(400)
+            synchronized(this@Collect) {
+                saveScheduled = false
+                save()
+            }
+        }
+    }
+
+    /** 立刻落盘（离开页面/导出前想确保写完时用） */
+    fun flush() {
+        synchronized(this) {
+            saveScheduled = false
+            save()
+        }
+    }
+
     @Synchronized
     private fun save() {
         val f = file ?: return
@@ -87,7 +115,7 @@ object Collect {
             favorites.add(path)
             true
         }
-        save()
+        scheduleSave()
         return added
     }
 
@@ -105,14 +133,14 @@ object Collect {
         if (n.isBlank()) return false
         if (playlists.containsKey(n)) return false
         playlists[n] = ArrayList()
-        save()
+        scheduleSave()
         return true
     }
 
     @Synchronized
     fun deletePlaylist(name: String) {
         playlists.remove(name)
-        save()
+        scheduleSave()
     }
 
     /** @return false = 已经在这个歌单里 */
@@ -123,7 +151,7 @@ object Collect {
         val list = playlists.getOrPut(n) { ArrayList() }
         if (list.contains(path)) return false
         list.add(path)
-        save()
+        scheduleSave()
         return true
     }
 
@@ -131,7 +159,7 @@ object Collect {
     fun removeFrom(name: String, path: String): Boolean {
         val list = playlists[name] ?: return false
         val removed = list.remove(path)
-        if (removed) save()
+        if (removed) scheduleSave()
         return removed
     }
 
@@ -184,7 +212,7 @@ object Collect {
             list.retainAll(alive)
             removed += before - list.size
         }
-        if (removed > 0) save()
+        if (removed > 0) scheduleSave()
         return removed
     }
 }

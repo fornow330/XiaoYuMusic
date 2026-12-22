@@ -60,6 +60,11 @@ object TagWriter {
         b.size > 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() -> "image/jpeg"
         b.size > 12 && b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() &&
             b[8] == 'W'.code.toByte() && b[9] == 'E'.code.toByte() -> "image/webp"
+        // 补全时的封面校验是放行 GIF/BMP 的，这两类以前在这里落进 else 被写成 image/jpeg，
+        // 标签里的 MIME 和实际字节不符，很多播放器会当成坏封面不显示
+        b.size > 6 && b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() &&
+            b[2] == 'F'.code.toByte() -> "image/gif"
+        b.size > 2 && b[0] == 'B'.code.toByte() && b[1] == 'M'.code.toByte() -> "image/bmp"
         else -> "image/jpeg"
     }
 

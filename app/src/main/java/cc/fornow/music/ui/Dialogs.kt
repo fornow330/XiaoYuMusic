@@ -335,15 +335,19 @@ object Dialogs {
             toast(activity, "还没有可写入的信息，先补全或手动修改")
             return
         }
+        // 记录里有封面路径不等于文件还在：补全缓存被清过/手删过都会留下空路径，
+        // 以前这里照样写「含封面」，写完之后发现文件里没有封面
+        val coverFile = has.coverPath?.let { java.io.File(it) }
+        val coverOk = coverFile != null && coverFile.isFile && coverFile.length() > 0
         val summary = buildString {
             append("会把以下信息写入文件本身（ID3v2.3")
-            if (has.coverPath != null) append("，含封面")
+            if (coverOk) append("，含封面")
             append("）：\n\n")
             append("歌名：").append(track.displayTitle).append('\n')
             if (!isUnknown(track.displayArtist)) append("艺术家：").append(track.displayArtist).append('\n')
             if (!isUnknown(track.displayAlbum)) append("专辑：").append(track.displayAlbum).append('\n')
             if (track.displayYear > 0) append("年份：").append(track.displayYear).append('\n')
-            if (has.coverPath != null) append("封面：会嵌入文件\n")
+            if (coverOk) append("封面：会嵌入文件\n")
             append("\n这会在原 MP3 上重写标签，文件内容（音频）不变。")
         }
         MaterialAlertDialogBuilder(activity)
