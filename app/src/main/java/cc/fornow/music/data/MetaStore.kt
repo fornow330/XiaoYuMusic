@@ -141,15 +141,30 @@ object MetaStore {
     fun prune(alive: Set<String>): Int {
         if (alive.isEmpty()) return 0
         synchronized(lock) {
-            val dead = map.keys.filter { !alive.contains(it) }
+            // 只在"当前能看到的那几块存储"上判失效：
+            // 外置 SD 卡没挂载时，卡上的歌不会出现在 alive 里，但它们的补全记录、
+            // 收藏、歌单都还在——一律按"文件没了"删掉就是真实的数据丢失
+            val aliveVolumes = alive.mapTo(HashSet()) { volumeOf(it) }
+            val dead = map.keys.filter { p ->
+                !alive.contains(p) && aliveVolumes.contains(volumeOf(p))
+            }
             if (dead.isEmpty()) return 0
             dead.forEach {
-                map.remove(it)
+                // 记录删了，它下载的封面也别留在私有目录里，不然越清越大
+                map.remove(it)?.coverPath?.let { cp -> runCatching { File(cp).delete() } }
                 dirty.add(shardOf(it))
             }
             save()
             return dead.size
         }
+    }
+
+    /** /storage/emulated/0/Music/a.mp3 -> /storage/emulated/0；用来区分不同的存储卷 */
+    private fun volumeOf(path: String): String {
+        val i = path.indexOf('/', 1)
+        if (i < 0) return path
+        val j = path.indexOf('/', i + 1)
+        return if (j < 0) path.substring(0, i) else path.substring(0, j)
     }
 
     fun clear() {

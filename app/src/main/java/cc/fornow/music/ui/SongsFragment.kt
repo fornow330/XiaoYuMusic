@@ -381,8 +381,11 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
 
     private fun maybeAutoEnrich() {
         if (!App.settings.autoEnrich || autoRunning || !isAdded) return
+        // 「手动」填过的歌 autoEnrich 会直接跳过：留在候选里只会把这批 24 个名额全吃掉，
+        // 结果真正缺信息的歌一首都没补到
         val todo = shown.filter {
-            (it.meta?.coverPath.isNullOrBlank() || it.meta?.lyrics.isNullOrBlank()) &&
+            it.meta?.source != "手动" &&
+                (it.meta?.coverPath.isNullOrBlank() || it.meta?.lyrics.isNullOrBlank()) &&
                 !autoTried.contains(it.path)
         }.take(24)
         if (todo.isEmpty()) return

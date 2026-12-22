@@ -70,7 +70,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             append("极简本地音乐播放器。只播放本机已有的音频，不上传任何文件。")
             append("联网仅用于：按歌名/歌手搜索准确信息（iTunes、Deezer、网易云、MusicBrainz）")
             append("和歌词（网易云、lrclib），")
-            append("结果保存在应用内，不改动原文件。")
+            // 说"不改动原文件"是不对的：应用里有「写入文件标签」，那条是主动改 MP3 标签
+            append("结果默认只保存在应用内，不改动原文件（只有你手动点「写入文件标签」时才会写 MP3 标签）。")
             append('\n')
             append("开源协议：GPL-3.0　｜　源码：").append(cc.fornow.music.data.Update.REPO)
         }
@@ -168,6 +169,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             applyFormIfChanged()
             // 切到别的页签就停掉批量补全，别让进度框挂在看不见的页面上
             stopEnrich = true
+            enrichJob?.cancel()
+            enrichJob = null
             runCatching { enrichDlg?.dismiss() }
         } else if (::libInfo.isInitialized) updateLibInfo()
     }
@@ -187,8 +190,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     }
 
     override fun onDestroyView() {
-        // 补全线程在 IO 线程里只认这个标记，视图没了就让它收工
+        // 补全线程在 IO 线程里认标记，这里同时把协程取消掉，避免旧轮次继续联网
         stopEnrich = true
+        enrichJob?.cancel()
+        enrichJob = null
         super.onDestroyView()
     }
 
@@ -437,6 +442,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     }
 
     private var enrichDlg: androidx.appcompat.app.AlertDialog? = null
+    /** 当前这一轮补全的协程：切标签/重开要真正取消它，只置标记会留下一个还在跑的旧轮次 */
+    private var enrichJob: kotlinx.coroutines.Job? = null
     @Volatile
     private var stopEnrich = false
 
@@ -446,10 +453,14 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             Dialogs.toast(requireContext(), "正在补全中，先等这一轮跑完")
             return
         }
+        // 上一轮可能还在收尾（切标签时只是置了停止标记），先彻底取消，否则两轮会同时跑
+        enrichJob?.cancel()
         stopEnrich = false
-        // 缺封面或缺口词都算没补全；之前只看封面，导致"有封面没歌词"的歌永远补不到
+        // 缺封面或缺歌词都算没补全；之前只看封面，导致"有封面没歌词"的歌永远补不到。
+        // 「手动」填过的歌要排除：autoEnrich 会直接跳过它们，留在列表里就是每轮白跑、进度还涨
         val todo = Library.tracks.filter {
-            it.meta?.coverPath.isNullOrBlank() || it.meta?.lyrics.isNullOrBlank()
+            it.meta?.source != "手动" &&
+                (it.meta?.coverPath.isNullOrBlank() || it.meta?.lyrics.isNullOrBlank())
         }
         if (todo.isEmpty()) {
             Dialogs.toast(requireContext(), "封面和歌词都已齐全")
@@ -466,40 +477,45 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         enrichDlg = dlg
 
         val appCtx = requireContext().applicationContext
-        viewLifecycleOwner.lifecycleScope.launch {
+        enrichJob = viewLifecycleOwner.lifecycleScope.launch {
             val total = todo.size
             val doneC = java.util.concurrent.atomic.AtomicInteger(0)
             val okC = java.util.concurrent.atomic.AtomicInteger(0)
             val queue = java.util.concurrent.ConcurrentLinkedQueue(todo)
-            // 3 路并发：瓶颈在网络查询，串行跑几百首太慢
-            coroutineScope {
-                repeat(3) {
-                    launch(Dispatchers.IO) {
-                        // 连续查不到就退避：源站限流时死命重试只会更慢，还会被封 IP
-                        var failStreak = 0
-                        while (!stopEnrich) {
-                            val t = queue.poll() ?: break
-                            if (Enricher.autoEnrich(appCtx, t)) {
-                                okC.incrementAndGet()
-                                failStreak = 0
-                            } else {
-                                failStreak = (failStreak + 1).coerceAtMost(6)
-                            }
-                            if (failStreak >= 2) {
-                                val wait = (400L shl (failStreak - 1)).coerceAtMost(6_000L)
-                                delay(wait)
-                            }
-                            val d = doneC.incrementAndGet()
-                            withContext(Dispatchers.Main) {
-                                if (dlg.isShowing) dlg.setMessage("$d / $total\n${t.displayTitle}")
+            try {
+                // 3 路并发：瓶颈在网络查询，串行跑几百首太慢
+                coroutineScope {
+                    repeat(3) {
+                        launch(Dispatchers.IO) {
+                            // 连续查不到就退避：源站限流时死命重试只会更慢，还会被封 IP
+                            var failStreak = 0
+                            while (!stopEnrich) {
+                                val t = queue.poll() ?: break
+                                if (Enricher.autoEnrich(appCtx, t)) {
+                                    okC.incrementAndGet()
+                                    failStreak = 0
+                                } else {
+                                    failStreak = (failStreak + 1).coerceAtMost(6)
+                                }
+                                if (failStreak >= 2) {
+                                    val wait = (400L shl (failStreak - 1)).coerceAtMost(6_000L)
+                                    delay(wait)
+                                }
+                                val d = doneC.incrementAndGet()
+                                withContext(Dispatchers.Main) {
+                                    if (dlg.isShowing) dlg.setMessage("$d / $total\n${t.displayTitle}")
+                                }
                             }
                         }
                     }
                 }
+                withContext(Dispatchers.IO) { MetaStore.flush() }
+            } finally {
+                // 取消（切标签/销毁）时也要把进度框收掉、把引用清干净
+                runCatching { dlg.dismiss() }
+                enrichDlg = null
+                enrichJob = null
             }
-            runCatching { dlg.dismiss() }
-            enrichDlg = null
-            withContext(Dispatchers.IO) { MetaStore.flush() }
             Library.refreshMeta()
             if (isAdded) {
                 updateLibInfo()
