@@ -18,6 +18,9 @@ import cc.fornow.music.play.PlayerHub
  */
 object EqPanel {
 
+    /** 低音增强挂不上只提示一次，不然拖一下弹一次 */
+    private var bassWarned = false
+
     fun show(activity: AppCompatActivity) {
         if (!Eq.ready) {
             // 播放器还没起过音频会话时先挂一次
@@ -138,7 +141,15 @@ object EqPanel {
             progress = cc.fornow.music.App.settings.bassBoost
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
-                    if (fromUser) Eq.setBass(value)
+                    if (!fromUser) return
+                    if (!Eq.setBass(value) && value > 0) {
+                        // 这台机器挂不上 BassBoost：滑块退回去，并说清原因（只提示一次）
+                        sb?.progress = 0
+                        if (!bassWarned) {
+                            bassWarned = true
+                            Dialogs.toast(ctx, "这台机型没能挂上低音增强效果器，先开始播一首歌再试")
+                        }
+                    }
                 }
 
                 override fun onStartTrackingTouch(sb: SeekBar?) {}

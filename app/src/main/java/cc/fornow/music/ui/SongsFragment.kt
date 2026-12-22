@@ -161,7 +161,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
 
     fun onLibraryChanged() {
         if (!isAdded) return
-        if (!Library.scannedOnce || Library.permissionDenied) {
+        // 只在"一次都没扫过"时补扫；没权限时也重扫等于每次收藏变化都弹一遍
+        // 「扫描完成/失败」的 toast，界面状态交给 applyData 里的提示
+        if (!Library.scannedOnce) {
             scan()
             return
         }

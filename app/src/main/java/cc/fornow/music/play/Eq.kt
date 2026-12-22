@@ -132,12 +132,25 @@ object Eq {
         return runCatching { e.enabled = true }.isSuccess
     }
 
-    fun setBass(strength: Int) {
-        App.settings.bassBoost = strength.coerceIn(0, 1000)
-        runCatching {
-            bass?.enabled = App.settings.bassBoost > 0
-            bass?.setStrength(App.settings.bassBoost.toShort())
+    /**
+     * @return 是否真的作用到了效果器。没挂上音频会话却把设置写成"增强 30%"，
+     * 界面和设置页都会显示已增强，实际一点变化都没有。
+     */
+    fun setBass(strength: Int): Boolean {
+        val v = strength.coerceIn(0, 1000)
+        if (v > 0 && bass == null) {
+            PlayerHub.exoOrNull?.audioSessionId?.takeIf { it > 0 }?.let { attach(it) }
         }
+        if (v > 0 && bass == null) {
+            // 挂不上就回滚设置，别留一个假的"已增强"
+            App.settings.bassBoost = 0
+            return false
+        }
+        App.settings.bassBoost = v
+        return runCatching {
+            bass?.enabled = v > 0
+            bass?.setStrength(v.toShort())
+        }.isSuccess
     }
 
     /** 预设按「段序号占比」生成曲线，这样 5 段、10 段机器上形状一致 */

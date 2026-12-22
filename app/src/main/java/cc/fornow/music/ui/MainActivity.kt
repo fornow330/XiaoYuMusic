@@ -104,8 +104,10 @@ class MainActivity : AppCompatActivity() {
         // 通知栏/锁屏点了「喜欢」时，列表星标和迷你播放条要立刻跟上
         cc.fornow.music.data.Collect.onFavoriteChanged = { path ->
             runOnUiThread {
-                notifySongsChanged()
-                if (PlayerHub.current(this@MainActivity)?.path == path) updateMini()
+                lastFavPath = path
+                // 批量收藏（多选几百首）时逐首刷整表会卡：合并成 200ms 一次
+                favRefresh.removeCallbacks(favRefreshRunnable)
+                favRefresh.postDelayed(favRefreshRunnable, 200)
             }
         }
 
@@ -178,7 +180,15 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private val favRefresh = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastFavPath: String? = null
+    private val favRefreshRunnable = Runnable {
+        notifySongsChanged()
+        if (PlayerHub.current(this@MainActivity)?.path == lastFavPath) updateMini()
+    }
+
     override fun onDestroy() {
+        favRefresh.removeCallbacks(favRefreshRunnable)
         // 回调闭包抓着 Activity，不注销的话旋转/退出后旧界面会被回调到
         cc.fornow.music.data.Collect.onFavoriteChanged = null
         super.onDestroy()

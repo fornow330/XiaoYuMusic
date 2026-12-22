@@ -15,7 +15,9 @@ class App : Application() {
             private set
         lateinit var settings: Settings
             private set
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        // 这个 scope 里跑的基本都是"延迟后落盘"（Collect / MetaStore 的合并写），
+        // 真实磁盘写放在 Default（只有 CPU 核数个线程）上会和补全任务抢线程
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
     override fun onCreate() {
