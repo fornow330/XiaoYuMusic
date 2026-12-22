@@ -123,6 +123,15 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 val svc = cc.fornow.music.play.PlaybackService.INSTANCE
                 if (svc != null) svc.applyNotifMode()
                 else Dialogs.toast(requireContext(), "已保存，下次播放时生效")
+                // 系统通知权限被关时，开了也是白开，别只回一句"已保存"
+                if (checked && !androidx.core.app.NotificationManagerCompat
+                        .from(requireContext()).areNotificationsEnabled()
+                ) {
+                    Dialogs.toast(
+                        requireContext(),
+                        "已开启，但系统里的通知权限是关闭的，通知栏歌词不会出现；到系统设置里允许本应用发通知"
+                    )
+                }
             }
         }
         view.findViewById<MaterialSwitch>(R.id.overlayAccent).apply {
@@ -263,23 +272,31 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     }
 
     private fun pruneCollect() {
-        val removed = cc.fornow.music.data.Collect.prune()
-        // 歌单/收藏清了，补全记录里对应的条目也该一起清：文件都没了，
-        // 这些记录只会让"补全记录 N 条"这个数字一直虚高
-        val alive = Library.allTracks.mapTo(HashSet()) { it.path }
-        val metaRemoved = MetaStore.prune(alive)
-        if (metaRemoved > 0) Library.refreshMeta()
-        updateLibInfo()
-        Dialogs.toast(
-            requireContext(),
-            when {
-                removed == 0 && metaRemoved == 0 ->
-                    "收藏、歌单和补全记录都是有效的，没有失效条目"
-                else ->
-                    "已清理 ${removed + metaRemoved} 条失效记录" +
-                        "（收藏/歌单 $removed 条，补全记录 $metaRemoved 条）"
+        // 收藏/歌单可能上千条、补全记录要重写分片文件，全放主线程会卡住界面
+        viewLifecycleOwner.lifecycleScope.launch {
+            val (removed, metaRemoved) = withContext(Dispatchers.IO) {
+                val r = cc.fornow.music.data.Collect.prune()
+                // 歌单/收藏清了，补全记录里对应的条目也该一起清：文件都没了，
+                // 这些记录只会让"补全记录 N 条"这个数字一直虚高
+                val alive = Library.allTracks.mapTo(HashSet()) { it.path }
+                val m = MetaStore.prune(alive)
+                if (m > 0) Library.refreshMeta()
+                r to m
             }
-        )
+            if (!isAdded) return@launch
+            updateLibInfo()
+            (activity as? MainActivity)?.refreshLibraryViews()
+            Dialogs.toast(
+                requireContext(),
+                when {
+                    removed == 0 && metaRemoved == 0 ->
+                        "收藏、歌单和补全记录都是有效的，没有失效条目"
+                    else ->
+                        "已清理 ${removed + metaRemoved} 条失效记录" +
+                            "（收藏/歌单 $removed 条，补全记录 $metaRemoved 条）"
+                }
+            )
+        }
     }
 
     private fun cycleCrossfade() {
@@ -395,12 +412,19 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             .setTitle("清除补全数据")
             .setMessage("会删除所有联网补全的歌名、封面和歌词记录（原文件不受影响）。")
             .setPositiveButton("清除") { _, _ ->
-                MetaStore.clear()
-                runCatching { java.io.File(requireContext().filesDir, "covers").deleteRecursively() }
-                Library.refreshMeta()
-                updateLibInfo()
-                (parentFragmentManager.findFragmentByTag("f0") as? SongsFragment)?.onMetaCleared()
-                (activity as? MainActivity)?.refreshLibraryViews()
+                // 删封面目录 + 重写 8 个分片，几千首时是一坨真 IO，别压在主线程
+                val appCtx = requireContext().applicationContext
+                viewLifecycleOwner.lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        MetaStore.clear()
+                        runCatching { java.io.File(appCtx.filesDir, "covers").deleteRecursively() }
+                        Library.refreshMeta()
+                    }
+                    if (!isAdded) return@launch
+                    updateLibInfo()
+                    (parentFragmentManager.findFragmentByTag("f0") as? SongsFragment)?.onMetaCleared()
+                    (activity as? MainActivity)?.refreshLibraryViews()
+                }
             }
             .setNegativeButton("取消", null)
             .show()

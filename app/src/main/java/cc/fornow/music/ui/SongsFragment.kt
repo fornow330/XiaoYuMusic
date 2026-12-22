@@ -84,6 +84,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 applyFilter()
             }
         })
+        // 旋转屏幕/切语言后 EditText 的文字由系统恢复，但 query 字段是新实例的默认值 ""，
+        // 不先对一次就会出现"框里写着关键词、列表却是全部歌曲"
+        query = searchInput.text?.toString().orEmpty()
 
         filterBtn.setOnClickListener { showFilterMenu() }
         updateFilterLabel()

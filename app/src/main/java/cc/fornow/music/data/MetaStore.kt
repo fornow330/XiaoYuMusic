@@ -125,7 +125,9 @@ object MetaStore {
         synchronized(lock) {
             if (map.remove(path) != null) {
                 dirty.add(shardOf(path))
-                save()
+                // 和 put 一致走合并写：这个方法会被主线程（手动编辑清空）调到，
+                // 几千条时同步重写整片会让界面卡一下
+                scheduleSave()
             }
         }
     }

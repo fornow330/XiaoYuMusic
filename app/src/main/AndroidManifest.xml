@@ -44,9 +44,10 @@
             android:launchMode="singleTop"
             android:theme="@style/Theme.XiaoYuMusic.Player" />
 
+        <!-- 只给自己用：不开放给第三方 App 绑定会话（否则任何应用都能读/控制播放） -->
         <service
             android:name=".play.PlaybackService"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
