@@ -180,8 +180,10 @@ class FolderAdapter(
         this.whiteList = whiteList
         items.clear()
         items.addAll(list)
-        diff.dispatchUpdatesTo(this)
-        if (modeChanged) notifyDataSetChanged()
+        // 切换黑白名单时每一行的右侧文案都变了，直接整表重绑；
+        // 以前先 dispatchUpdatesTo 再 notifyDataSetChanged，同一次布局里增量+全量混用，
+        // RecyclerView 会抛 "Cannot call this method while RecyclerView is computing a layout"
+        if (modeChanged) notifyDataSetChanged() else diff.dispatchUpdatesTo(this)
     }
 
     fun get(index: Int): FolderEntry? = items.getOrNull(index)

@@ -190,16 +190,9 @@ object Library {
      * 以前一律拼 /storage/emulated/0/：外置 SD 卡（volume 形如 1234-ABCD）上拼出来的路径
      * 根本不存在，而收藏、歌单、隐藏全按路径记，路径错了这些记录就全部对不上文件。
      */
-    private fun pathForVolume(id: Long, relPath: String, name: String): String {
-        val volume = runCatching {
-            if (Build.VERSION.SDK_INT < 29) null
-            else {
-                val uri = Uri.withAppendedPath(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()
-                )
-                MediaStore.getVolumeName(uri)
-            }
-        }.getOrNull()
+    private fun pathForVolume(volume: String?, relPath: String, name: String): String {
+        // 以前这里拿 id 再调一次 MediaStore.getVolumeName(uri)：DATA 读不到的机器上，
+        // 几千首歌就是几千次跨进程查询，扫描直接慢一大截。现在卷名跟着 cursor 一起读出来。
         val root = when {
             volume == null || volume == "external" || volume == "external_primary" ->
                 "/storage/emulated/0/"
@@ -224,7 +217,10 @@ object Library {
         col.add(MediaStore.Audio.Media.MIME_TYPE)
         col.add(MediaStore.Audio.Media.DATA)
         col.add(MediaStore.Audio.Media.DISPLAY_NAME)
-        if (Build.VERSION.SDK_INT >= 29) col.add(MediaStore.Audio.Media.RELATIVE_PATH)
+        if (Build.VERSION.SDK_INT >= 29) {
+            col.add(MediaStore.Audio.Media.RELATIVE_PATH)
+            col.add(MediaStore.Audio.Media.VOLUME_NAME)
+        }
 
         var cursor: Cursor? = null
         try {
@@ -251,6 +247,7 @@ object Library {
             val iData = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
             val iName = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
             val iRel = if (Build.VERSION.SDK_INT >= 29) cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH) else -1
+            val iVol = if (Build.VERSION.SDK_INT >= 29) cursor.getColumnIndex(MediaStore.Audio.Media.VOLUME_NAME) else -1
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(iId)
@@ -258,7 +255,8 @@ object Library {
                 var path = if (iData >= 0) cursor.getString(iData) ?: "" else ""
                 if (path.isBlank() && iRel >= 0) {
                     val rel = cursor.getString(iRel) ?: ""
-                    path = pathForVolume(id, rel, name)
+                    val vol = if (iVol >= 0) cursor.getString(iVol) else null
+                    path = pathForVolume(vol, rel, name)
                 }
                 if (path.isBlank()) continue
                 result.add(

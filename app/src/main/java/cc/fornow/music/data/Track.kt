@@ -1,5 +1,6 @@
 package cc.fornow.music.data
 
+import cc.fornow.music.util.isUnknown
 import org.json.JSONObject
 
 /**
@@ -76,17 +77,17 @@ data class Track(
 
     val displayTitle: String
         get() = meta?.title?.takeIf { it.isNotBlank() }
-            ?: title.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }
+            ?: title.takeIf { !isUnknown(it) }
             ?: fileName.substringBeforeLast('.')
 
     val displayArtist: String
         get() = meta?.artist?.takeIf { it.isNotBlank() }
-            ?: artist.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }
+            ?: artist.takeIf { !isUnknown(it) }
             ?: "未知艺术家"
 
     val displayAlbum: String
         get() = meta?.album?.takeIf { it.isNotBlank() }
-            ?: album.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }
+            ?: album.takeIf { !isUnknown(it) }
             ?: "未知专辑"
 
     val displayYear: Int get() = meta?.year?.takeIf { it > 0 } ?: year

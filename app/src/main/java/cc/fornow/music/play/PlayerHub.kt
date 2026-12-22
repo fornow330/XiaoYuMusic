@@ -43,6 +43,8 @@ object PlayerHub {
 
     /** 封面 content:// 的缓存：列表几千首时不要每首都走一遍 FileProvider + 文件 stat */
     private val artCache = HashMap<String, Uri?>()
+    /** 建时间线要用 Context（随机播放下拖动排序要重建），play() 时记一份 */
+    private var appCtx: Context? = null
 
     @Volatile
     var queue: List<Track> = emptyList()
@@ -138,6 +140,7 @@ object PlayerHub {
 
     fun play(context: Context, tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
+        appCtx = context.applicationContext
         queue = tracks
         val p = player(context)
         val items = tracks.map { toMediaItem(context, it) }
@@ -225,9 +228,23 @@ object PlayerHub {
     fun moveInQueue(from: Int, to: Int): Boolean {
         val p = exo ?: return false
         if (from !in queue.indices || to !in queue.indices || from == to) return false
-        if (runCatching { p.moveMediaItem(from, to) }.isFailure) return false
         val m = queue.toMutableList()
         m.add(to, m.removeAt(from))
+        if (p.shuffleModeEnabled) {
+            // 随机播放时时间线顺序是打乱的，moveMediaItem(from, to) 里的下标指的是
+            // "打乱后的第几个"，直接搬会搬错歌，内存队列和播放器就对不上了。
+            // 这种情况重建整条时间线，并把播放位置落回同一首歌。
+            val ctx = appCtx ?: return false
+            val curId = p.currentMediaItem?.mediaId
+            val pos = p.currentPosition
+            queue = m
+            val items = m.map { toMediaItem(ctx, it) }
+            val idx = items.indexOfFirst { it.mediaId == curId }.coerceAtLeast(0)
+            runCatching { p.setMediaItems(items, idx, pos) }
+            runCatching { p.prepare() }
+            return true
+        }
+        if (runCatching { p.moveMediaItem(from, to) }.isFailure) return false
         queue = m
         return true
     }
@@ -287,6 +304,8 @@ object PlayerHub {
         return when (src) {
             is Uri -> src
             is File -> artCache.getOrPut(src.absolutePath) {
+                // 每次补全都会生成新路径的封面文件，旧键永不命中；不设上限这表只增不减
+                if (artCache.size > 3000) artCache.clear()
                 try {
                     FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", src)
                 } catch (e: Exception) {

@@ -25,11 +25,13 @@ object M3u {
 
         fun appendSection(name: String, tracks: List<Track>) {
             if (tracks.isEmpty()) return
-            sb.append("# 播放列表：").append(name).append("（").append(tracks.size).append(" 首）\n")
+            // 歌单名/歌名里混进换行会把 m3u 一行拆成两行，整份文件解析就乱了
+            fun oneLine(v: String) = v.replace(Regex("[\\r\\n]+"), " ").trim()
+            sb.append("# 播放列表：").append(oneLine(name)).append("（").append(tracks.size).append(" 首）\n")
             tracks.forEach { t ->
                 val sec = (t.duration / 1000).toInt().coerceAtLeast(-1)
                 sb.append("#EXTINF:").append(sec).append(',')
-                    .append(t.displayArtist).append(" - ").append(t.displayTitle).append('\n')
+                    .append(oneLine(t.displayArtist)).append(" - ").append(oneLine(t.displayTitle)).append('\n')
                 sb.append(t.path).append('\n')
             }
         }
