@@ -647,7 +647,23 @@ object Dialogs {
      * 给"歌名歌手全空、列表里只剩文件名"的歌用。
      */
     fun identify(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
-        val local = cc.fornow.music.data.Identifier.localGuess(track)
+        val dlg0 = progress(activity, "正在读取文件信息…")
+        activity.lifecycleScope.launch {
+            // 读 ID3/FLAC/M4A 标签是真实文件 IO（有的文件头几 MB 要读），别压在 UI 线程上
+            val local = withContext(Dispatchers.IO) {
+                runCatching { cc.fornow.music.data.Identifier.localGuess(track) }.getOrDefault(emptyList())
+            }
+            runCatching { dlg0.dismiss() }
+            identifyWith(activity, track, local, onChanged)
+        }
+    }
+
+    private fun identifyWith(
+        activity: AppCompatActivity,
+        track: Track,
+        local: List<cc.fornow.music.data.Identifier.Guess>,
+        onChanged: () -> Unit
+    ) {
         if (local.isEmpty()) {
             MaterialAlertDialogBuilder(activity)
                 .setTitle("识别歌名/歌手")

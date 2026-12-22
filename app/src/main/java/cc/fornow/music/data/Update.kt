@@ -95,10 +95,18 @@ object Update {
             val o = JSONObject(body)
             val code = o.optInt("versionCode", 0)
             if (code <= 0) return null
+            // notes 在清单里是数组；optString 对数组会返回 ["a","b"] 这种原文，
+            // 检查更新对话框里就会顶着一坨 JSON。这里把数组拼成多行，字符串照原样用。
+            val notes = when (val n = o.opt("notes")) {
+                is org.json.JSONArray -> (0 until n.length())
+                    .mapNotNull { i -> n.optString(i).takeIf { it.isNotBlank() } }
+                    .joinToString("\n") { "· $it" }
+                else -> o.optString("notes")
+            }
             Info(
                 versionCode = code,
                 versionName = o.optString("versionName").ifBlank { code.toString() },
-                notes = o.optString("notes"),
+                notes = notes,
                 downloadUrl = o.optString("downloadUrl")
             )
         } catch (e: Exception) {

@@ -121,17 +121,25 @@ object Collect {
     @Synchronized
     fun favoritesCount(): Int = favorites.size
 
+    /** 收藏状态变了（含通知栏/锁屏点「喜欢」）：界面靠它同步星标 */
+    @Volatile
+    var onFavoriteChanged: ((String) -> Unit)? = null
+
     /** @return 收藏后是 true，取消收藏是 false */
-    @Synchronized
     fun toggleFavorite(path: String): Boolean {
-        val added = if (favorites.contains(path)) {
-            favorites.remove(path)
-            false
-        } else {
-            favorites.add(path)
-            true
+        val added = synchronized(this) {
+            val a = if (favorites.contains(path)) {
+                favorites.remove(path)
+                false
+            } else {
+                favorites.add(path)
+                true
+            }
+            scheduleSave()
+            a
         }
-        scheduleSave()
+        // 回调放在锁外面：界面收到后可能回头读 Collect 的其它接口
+        onFavoriteChanged?.invoke(path)
         return added
     }
 

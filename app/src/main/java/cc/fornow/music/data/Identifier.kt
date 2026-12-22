@@ -275,7 +275,9 @@ object Identifier {
         if (base.isBlank()) return null
         val cleaned = base
             // 开头的音轨号：01 / 01. / 1-02 / [03]
-            .replace(Regex("^\\s*[\\[(]?\\d{1,3}[\\])]?\\s*[.、_\\-]?\\s*"), "")
+            // 必须"方括号包着的号"或"号+分隔符"才算音轨号：
+            // 以前 [\d{1,3}] 后面全是可选的，"500 Miles" 会被削成 "Miles"
+            .replace(Regex("^\\s*(?:[\\[(]\\d{1,3}[\\])]|\\d{1,3}\\s*[.、_\\-])\\s*"), "")
             .replace(Regex("(?i)\\s*\\[(?:320k|128k|flac|ape|wav|hires|hi-res|lossless)]"), "")
             .trim()
         if (cleaned.isBlank()) return null
