@@ -38,29 +38,59 @@ import kotlinx.coroutines.withContext
 object Dialogs {
 
     fun openUrl(ctx: Context, url: String) {
-        runCatching {
+        val ok = runCatching {
             ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-        }.onFailure {
-            toast(ctx, "没有可用的浏览器，链接已复制")
-            copyText(ctx, url)
-        }
+        }.isSuccess
+        if (ok) return
+        // 复制时不再自己弹「已复制」：调用方紧跟着还有一句说明，两个 toast 会挤在一起
+        copyQuiet(ctx, url)
+        toast(ctx, "没有可用的浏览器，链接已复制")
     }
 
     fun copyText(ctx: Context, text: String) {
-        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("text", text))
+        copyQuiet(ctx, text)
         toast(ctx, "已复制")
+    }
+
+    private fun copyQuiet(ctx: Context, text: String) {
+        runCatching {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("text", text))
+        }
+    }
+
+    /**
+     * 跑联网任务时保证进度框一定关掉。
+     * progress() 建的是 setCancelable(false) 的框：查询抛异常时旧代码直接跳出协程，
+     * 那个框就永远挂在屏幕上、点不掉，只能杀进程。
+     * 取消（页面销毁）照原样抛出，其余异常折成 Result.failure 交给调用方如实提示。
+     */
+    private suspend fun <T> withProgress(
+        dlg: androidx.appcompat.app.AlertDialog,
+        block: suspend () -> T
+    ): Result<T> = try {
+        Result.success(block())
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    } finally {
+        runCatching { dlg.dismiss() }
     }
 
     /** 检查更新：版本号在 GitHub，下载地址给云盘 */
     fun checkUpdate(activity: AppCompatActivity) {
         val dlg = progress(activity, "正在检查更新…")
         activity.lifecycleScope.launch {
-            val info = cc.fornow.music.data.Update.check()
-            runCatching { dlg.dismiss() }
+            val r = withProgress(dlg) { cc.fornow.music.data.Update.check() }
             if (activity.isFinishing ||
                 (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
             ) return@launch
+            if (r.isFailure) {
+                toast(activity, "检查更新失败：${r.exceptionOrNull()?.message ?: "网络异常"}")
+                return@launch
+            }
+            val info = r.getOrNull()
             if (info == null) {
                 toast(activity, "3 秒内没取到版本信息（网络不通或镜像都超时），稍后再试")
                 return@launch
@@ -336,11 +366,12 @@ object Dialogs {
     fun runWrite(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
         val dlg = progress(activity, "正在写入文件标签…")
         activity.lifecycleScope.launch {
-            val msg = cc.fornow.music.data.TagWriter.write(activity, track)
-            runCatching { dlg.dismiss() }
+            val r = withProgress(dlg) { cc.fornow.music.data.TagWriter.write(activity, track) }
             if (activity.isFinishing ||
                 (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
             ) return@launch
+            val msg = r.getOrNull()
+                ?: "写入失败：${r.exceptionOrNull()?.message ?: "未知错误"}（写入可能未完成，建议重新扫描曲库确认这首）"
             toast(activity, msg)
             if (msg.startsWith("已写入")) {
                 // 文件标签变了，重扫一次让列表用新信息
@@ -575,11 +606,17 @@ object Dialogs {
     private fun fetchLyrics(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
         val dlg = progress(activity, "正在获取歌词…")
         activity.lifecycleScope.launch {
-            val lyr = MetaFetcher.lyrics(
-                track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
-            )
-            runCatching { dlg.dismiss() }
+            val r = withProgress(dlg) {
+                MetaFetcher.lyrics(
+                    track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
+                )
+            }
             if (activity.isFinishing || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)) return@launch
+            if (r.isFailure) {
+                toast(activity, "获取歌词失败：${r.exceptionOrNull()?.message ?: "网络异常"}")
+                return@launch
+            }
+            val lyr = r.getOrNull()
             val text = lyr?.synced?.ifBlank { null } ?: lyr?.plain
             if (text.isNullOrBlank() || stripLrc(text).isBlank()) {
                 toast(activity, "没找到可用歌词")
@@ -602,11 +639,17 @@ object Dialogs {
     fun enrich(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
         val dlg = progress(activity, "正在联网搜索「${track.displayTitle}」…")
         activity.lifecycleScope.launch {
-            val list = MetaFetcher.search(
-                track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
-            )
-            runCatching { dlg.dismiss() }
+            val r = withProgress(dlg) {
+                MetaFetcher.search(
+                    track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
+                )
+            }
             if (activity.isFinishing || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)) return@launch
+            if (r.isFailure) {
+                toast(activity, "联网搜索失败：${r.exceptionOrNull()?.message ?: "网络异常"}，稍后再试")
+                return@launch
+            }
+            val list = r.getOrNull() ?: emptyList()
             if (list.isEmpty()) {
                 toast(activity, "没有搜到匹配结果，可以试试手动修改信息后再补全")
                 return@launch

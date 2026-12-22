@@ -447,13 +447,23 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         val list = selectedTracks()
         if (list.isEmpty()) return
         val allFav = list.all { Collect.isFavorite(it.path) }
+        var added = 0
+        var removed = 0
         list.forEach { t ->
-            // 全是已收藏 → 整批取消；否则整批收藏
-            if (Collect.isFavorite(t.path) == allFav) Collect.toggleFavorite(t.path)
+            // 全是已收藏 → 整批取消；否则整批收藏，本来就在的不动
+            val isFav = Collect.isFavorite(t.path)
+            if (allFav && isFav) {
+                Collect.toggleFavorite(t.path); removed++
+            } else if (!allFav && !isFav) {
+                Collect.toggleFavorite(t.path); added++
+            }
         }
+        // 报"改动了几首"，不是"选了几首"：选中里本来就有收藏时，说已收藏 N 首是错的
         Dialogs.toast(
             requireContext(),
-            if (allFav) "已取消收藏 ${list.size} 首" else "已收藏 ${list.size} 首"
+            if (allFav) "已取消收藏 $removed 首"
+            else if (added == 0) "这 ${list.size} 首都已经收藏了"
+            else "已收藏 $added 首（${list.size - added} 首原本就在）"
         )
         applyFilter()
     }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 30,
-  "versionName": "0.4.7",
+  "versionCode": 31,
+  "versionName": "0.4.8",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
-  "notes": "v0.4.7：再一轮全量审计，修 6 处——① 播放页在歌词页旋转后弹回主界面（状态没存）；② 搜「未知」命中几乎全部歌曲（比的是兜底文案「未知艺术家/未知专辑」）；③ 歌词解析缓存用 hashCode 当键，撞键会整首显示成别的歌；④ 后台补全在 IO 线程读 Fragment 的 isAdded；⑤ 播放队列删歌后标题条数不更新；⑥ 队列拖动在每个 MOVE 事件都重复 startDrag，拖动会抖。"
+  "notes": "v0.4.8：再一轮全量审计，修 7 处——① 补全结果进不了播放队列（Track 是 data class，equals 不含 meta，判断「没变化」永远不换实例）；② 随机播放时点队列表放错歌（拿列表下标当时间线下标）；③ 歌词页快速来回划「没反应」（收起动画的 withEndAction 把刚打开的页面关掉）；④ 联网失败会留下点不掉的进度框（不可取消的框没在异常分支关掉）；⑤ 队列表点行可能跳到第 1 首（NO_POSITION 没判断）；⑥ 打开链接失败弹两个 toast；⑦ 多选收藏的提示数字不准。"
 }

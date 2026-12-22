@@ -127,7 +127,10 @@ object PlayerHub {
         val byPath = cc.fornow.music.data.Library.allTracks.associateBy { it.path }
         if (byPath.isEmpty()) return
         val rebuilt = queue.map { byPath[it.path] ?: it }
-        if (rebuilt != queue) queue = rebuilt
+        // Track 是 data class：equals 只比构造参数，不含 meta。
+        // 用 rebuilt != queue 判断会认为"字段全一样=没变化"，于是永远不换实例，
+        // 补全后的新标题/新封面到了队列里就等于没到。这里比引用。
+        if (rebuilt.indices.any { rebuilt[it] !== queue[it] }) queue = rebuilt
     }
 
     /** 只读状态：调用方只想知道"在放吗"时，不要顺手把播放器创建出来 */
@@ -246,9 +249,26 @@ object PlayerHub {
         if (index !in queue.indices) return
         val p = player(context)
         if (index >= p.mediaItemCount) return
-        p.seekTo(index, 0L)
+        // 随机播放时时间线顺序和队列顺序不是一回事：queue 下标是"歌曲列表里的位置"，
+        // seekTo 要的是时间线下标。直接拿队列下标去 seek 会跳到另一首（点 A 放 B）。
+        val target = if (p.shuffleModeEnabled) {
+            timelineIndexOf(p, queue[index].path).takeIf { it >= 0 } ?: index
+        } else index
+        p.seekTo(target, 0L)
         p.play()
         startService(context)
+    }
+
+    /** 按 mediaId 在当前时间线里找下标（随机播放时用）；找不到返回 -1 */
+    private fun timelineIndexOf(p: Player, path: String): Int {
+        val tl = runCatching { p.currentTimeline }.getOrNull() ?: return -1
+        if (tl.isEmpty) return -1
+        val w = androidx.media3.common.Timeline.Window()
+        for (i in 0 until tl.windowCount) {
+            tl.getWindow(i, w)
+            if (w.mediaItem.mediaId == path) return i
+        }
+        return -1
     }
 
     /** 只读当前曲目 id：列表刷新时调用，没播过就别为了它 new 一个播放器出来 */

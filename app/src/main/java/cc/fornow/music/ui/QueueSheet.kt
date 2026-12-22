@@ -131,7 +131,11 @@ object QueueSheet {
                 if (playing) 0xFFB6A2FF.toInt() else 0xFFF1F1F4.toInt()
             )
             holder.sub.text = if (playing) "正在播放 · ${t.displayArtist}" else t.displayArtist
-            holder.itemView.setOnClickListener { onJump(holder.bindingAdapterPosition) }
+            holder.itemView.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                // 行正在被移除时 position 是 NO_POSITION，直接用会变成"已跳到第 0 首"
+                if (pos != RecyclerView.NO_POSITION) onJump(pos)
+            }
             holder.drag.setOnTouchListener { _, e ->
                 // 只在按下时起拖：以前每个 MOVE 事件都调一次 startDrag，
                 // ItemTouchHelper 会把同一个 ViewHolder 反复重新选中，拖动会抖/跳

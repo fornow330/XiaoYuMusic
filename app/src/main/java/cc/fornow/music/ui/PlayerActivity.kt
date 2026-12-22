@@ -516,7 +516,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun openLyricsPage() {
         val t = currentTrack() ?: return
-        if (lyricsPage.visibility == View.VISIBLE) return
+        // 已经完整显示就不用重来
+        if (lyricsPage.visibility == View.VISIBLE && lyricsPage.alpha >= 1f) return
+        // 上一次「收起」的动画可能还在跑：不取消的话，它的 withEndAction 会在这次打开之后
+        // 把歌词页又设成 GONE——快速来回划一下就会出现"划了没反应"
+        lyricsPage.animate().cancel()
         buildLyrics(t)
         lyricsPage.alpha = 0f
         lyricsPage.visibility = View.VISIBLE
@@ -526,6 +530,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun closeLyricsPage() {
         if (lyricsPage.visibility != View.VISIBLE) return
+        lyricsPage.animate().cancel()
         lyricsPage.animate().alpha(0f).setDuration(140).withEndAction {
             lyricsPage.visibility = View.GONE
         }.start()
