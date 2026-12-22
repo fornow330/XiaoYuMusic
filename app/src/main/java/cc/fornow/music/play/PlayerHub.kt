@@ -117,6 +117,19 @@ object PlayerHub {
 
     fun trackAt(index: Int): Track? = queue.getOrNull(index)
 
+    /**
+     * 重扫媒体库会生成一批全新的 Track 实例，队列里留着的还是旧的。
+     * 不换掉的话，补全信息 / 写回标签之后，迷你播放条和播放页仍在显示旧标题封面，
+     * 要等切歌才更新。
+     */
+    fun refreshQueueMeta() {
+        if (queue.isEmpty()) return
+        val byPath = cc.fornow.music.data.Library.allTracks.associateBy { it.path }
+        if (byPath.isEmpty()) return
+        val rebuilt = queue.map { byPath[it.path] ?: it }
+        if (rebuilt != queue) queue = rebuilt
+    }
+
     /** 只读状态：调用方只想知道"在放吗"时，不要顺手把播放器创建出来 */
     fun isPlayingNow(): Boolean = exo?.isPlaying == true
 

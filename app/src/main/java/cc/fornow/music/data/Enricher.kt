@@ -62,7 +62,8 @@ object Enricher {
         ) ?: return@withContext false
         val text = l.synced?.ifBlank { null } ?: l.plain?.ifBlank { null } ?: return@withContext false
         val old = track.meta?.copy() ?: MetaOverride()
-        val o = old.copy(lyrics = text)
+        // 换的是另一份歌词，时间轴跟上一份不一样，旧的校准偏移必须清零
+        val o = old.copy(lyrics = text, lyrOffsetMs = 0)
         MetaStore.put(track.path, o)
         MetaStore.flush()
         track.meta = o

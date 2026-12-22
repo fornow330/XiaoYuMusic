@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import cc.fornow.music.App
+import cc.fornow.music.play.PlayerHub
 import java.text.Collator
 import java.util.Locale
 
@@ -53,6 +55,8 @@ object Library {
         tracks = sortTracks(passed, settings.sortMode)
         folders = buildFolders(list, filter)
         scannedOnce = true
+        // 队列里是重扫前的旧 Track，换成新实例，正在播放的标题/封面才会跟着补全结果更新
+        PlayerHub.refreshQueueMeta()
         // 扫描失败别刷新"上次扫描"时间，否则设置页会显示一个其实没成功的扫描时刻
         if (!permissionDenied) settings.lastScanAt = System.currentTimeMillis()
         Log.i(TAG, "scan: all=${list.size} kept=${passed.size} folders=${folders.size}")
@@ -80,6 +84,9 @@ object Library {
         val metas = MetaStore.all()
         allTracks.forEach { it.meta = metas[it.path] }
         tracks.forEach { it.meta = metas[it.path] }
+        // 补全/写标签会改标题、歌手、时长，按当前排序方式重排一遍，
+        // 否则「按歌名排序」下列表顺序还停在补全之前，看起来像排序失效
+        tracks = sortTracks(tracks, App.settings.sortMode)
     }
 
     fun sortTracks(list: List<Track>, mode: Int): List<Track> {

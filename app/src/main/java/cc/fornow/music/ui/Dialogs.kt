@@ -587,6 +587,8 @@ object Dialogs {
             }
             val o = track.meta?.copy() ?: MetaOverride()
             o.lyrics = text
+            // 新歌词的时间轴和旧歌词不同，之前手动校准的偏移不能继续用
+            o.lyrOffsetMs = 0
             MetaStore.put(track.path, o)
             track.meta = o
             Library.refreshMeta()

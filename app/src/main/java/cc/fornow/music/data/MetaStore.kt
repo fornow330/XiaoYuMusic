@@ -152,6 +152,8 @@ object MetaStore {
                 }
                 if (root.length() == 0) {
                     f.delete()
+                    // 清空的分片也要从 dirty 里去掉，否则每次 put 都白重写这一片
+                    dirty.remove(i)
                     continue
                 }
                 // 先写临时文件再改名：写到一半被杀不会把原文件写坏
