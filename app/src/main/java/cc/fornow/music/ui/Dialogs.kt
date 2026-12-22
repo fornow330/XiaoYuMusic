@@ -306,7 +306,9 @@ object Dialogs {
             return
         }
         val summary = buildString {
-            append("会把以下信息写入文件本身（ID3v2.3，含封面）：\n\n")
+            append("会把以下信息写入文件本身（ID3v2.3")
+            if (has.coverPath != null) append("，含封面")
+            append("）：\n\n")
             append("歌名：").append(track.displayTitle).append('\n')
             if (!isUnknown(track.displayArtist)) append("艺术家：").append(track.displayArtist).append('\n')
             if (!isUnknown(track.displayAlbum)) append("专辑：").append(track.displayAlbum).append('\n')

@@ -136,6 +136,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     /** 页签是 show/hide 切换的，onResume 不会再走，这里补一次刷新 */
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
+        // 切走页签就退出多选：留着选中态回来，容易在看不见的列表上误批量操作
+        if (hidden && selecting) exitSelection()
         if (!hidden && Library.scannedOnce && ::adapter.isInitialized) applyData()
     }
 

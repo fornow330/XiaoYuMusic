@@ -96,14 +96,15 @@ object QueueSheet {
         fun move(from: Int, to: Int) {
             items.add(to, items.removeAt(from))
             notifyItemMoved(from, to)
-            // 序号列跟着变，整表刷新一次最省事（队列长度通常几十）
-            notifyDataSetChanged()
+            // 只重绑跨度内的行去更新序号：拖动过程中 notifyDataSetChanged 会被 RecyclerView
+            // 判成"正在布局时改数据"，个别机型直接抛 IllegalStateException
+            notifyItemRangeChanged(minOf(from, to), kotlin.math.abs(to - from) + 1)
         }
 
         fun remove(pos: Int) {
             items.removeAt(pos)
             notifyItemRemoved(pos)
-            notifyDataSetChanged()
+            if (pos < items.size) notifyItemRangeChanged(pos, items.size - pos)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {

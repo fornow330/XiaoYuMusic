@@ -108,7 +108,7 @@ object MetaStore {
             if (saveScheduled) return
             saveScheduled = true
         }
-        App.scope.launch {
+        App.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             delay(400)
             synchronized(lock) {
                 saveScheduled = false

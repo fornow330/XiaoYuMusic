@@ -26,9 +26,10 @@ import kotlin.math.abs
 object MetaFetcher {
 
     private const val TAG = "MetaFetcher"
-    private const val UA = "XiaoYuMusic/0.3.0 (Android)"
+    private val UA = "XiaoYuMusic/${cc.fornow.music.BuildConfig.VERSION_NAME} (Android)"
     /** MusicBrainz 要求 UA 里带联系方式，否则容易被 403，兜底就形同虚设 */
-    private const val MB_UA = "XiaoYuMusic/0.3.0 (contact: fornow330@users.noreply.github.com)"
+    private val MB_UA = "XiaoYuMusic/${cc.fornow.music.BuildConfig.VERSION_NAME} " +
+        "(contact: fornow330@users.noreply.github.com)"
     /** 网易云公开接口对 UA/Referer 挑剔，伪装成桌面网页更稳 */
     private const val NET_EASE_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +

@@ -127,7 +127,7 @@ object DesktopLyrics {
                         val now = System.currentTimeMillis()
                         if (now - lastTapAt < 350) {
                             lastTapAt = 0L
-                            hide()
+                            hide(byUser = true)
                             cc.fornow.music.ui.Dialogs.toast(c, "桌面歌词已收起（播放页「更多」里可重新打开）")
                         } else {
                             lastTapAt = now
@@ -151,7 +151,9 @@ object DesktopLyrics {
         return true
     }
 
-    fun hide() {
+    /** @param byUser 用户主动收起：同时把设置关掉，否则下次起服务又自己弹出来 */
+    fun hide(byUser: Boolean = false) {
+        if (byUser) cc.fornow.music.App.settings.desktopLyrics = false
         handler.removeCallbacks(ticker)
         val v = view
         val m = wm

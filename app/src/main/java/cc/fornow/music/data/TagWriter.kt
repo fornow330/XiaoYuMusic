@@ -89,7 +89,9 @@ object TagWriter {
         header.write(0x03)                         // 版本 2.3
         header.write(0x00)                         // 修订号
         header.write(0x00)                         // 无 flag
-        header.write(syncSafe(body.size))
+        // v2.3 的头长度是普通 32 位大端整数；syncsafe 是 v2.4 才有的写法，
+        // 写成 syncsafe 会让声明长度远大于实际（200 字节变成 328），播放器顺着错位读到音频数据，整首就废了
+        header.write(intToBytes(body.size))
         return header.toByteArray() + body
     }
 
@@ -120,13 +122,10 @@ object TagWriter {
         (v and 0xFF).toByte()
     )
 
-    /** ID3 头里的长度是 syncsafe：每字节只用低 7 位 */
-    private fun syncSafe(v: Int): ByteArray = byteArrayOf(
-        ((v ushr 21) and 0x7F).toByte(),
-        ((v ushr 14) and 0x7F).toByte(),
-        ((v ushr 7) and 0x7F).toByte(),
-        (v and 0x7F).toByte()
-    )
+    /** v2.4 用的是 syncsafe 长度：每字节只用低 7 位 */
+    private fun syncSafe(v: Int): Int =
+        ((v and 0x7F)) or (((v ushr 7) and 0x7F) shl 8) or
+            (((v ushr 14) and 0x7F) shl 16) or (((v ushr 21) and 0x7F) shl 24)
 
     /** 剥掉开头已有的 ID3v2（含 2.4 的 footer），否则会叠成两层标签 */
     private fun stripOldTag(b: ByteArray): ByteArray {
@@ -134,11 +133,17 @@ object TagWriter {
         if (b[0] != 'I'.code.toByte() || b[1] != 'D'.code.toByte() || b[2] != '3'.code.toByte()) {
             return stripId3v1(b)
         }
+        val major = b[3].toInt() and 0xFF
         val flags = b[5].toInt() and 0xFF
-        val size = ((b[6].toInt() and 0x7F) shl 21) or
+        // 按标签版本解长度：2/3 是普通大端整数，4 是 syncsafe。
+        // 一律按 syncsafe 解会把 v2.3 的长度算小，旧标签尾巴留在音频前面，播放就会花
+        val plain = ((b[6].toInt() and 0xFF) shl 24) or ((b[7].toInt() and 0xFF) shl 16) or
+            ((b[8].toInt() and 0xFF) shl 8) or (b[9].toInt() and 0xFF)
+        val sync = ((b[6].toInt() and 0x7F) shl 21) or
             ((b[7].toInt() and 0x7F) shl 14) or
             ((b[8].toInt() and 0x7F) shl 7) or
             (b[9].toInt() and 0x7F)
+        val size = if (major >= 4) sync else plain
         var end = 10 + size
         if (flags and 0x10 != 0) end += 10          // footer present
         if (end <= 0 || end >= b.size) return b

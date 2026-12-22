@@ -31,8 +31,21 @@ class TrackAdapter(
     private var selectionMode = false
     private val selected = HashSet<String>()
 
-    /** 上次绑定时看到的收藏状态，用来判断 ♥ 前缀有没有变 */
-    private val boundFav = HashMap<String, Boolean>()
+    /** 上次绑定时这一行显示的内容快照，用来判断要不要重绑 */
+    private val boundInfo = HashMap<String, String>()
+
+    /**
+     * 一行上会变的所有可见内容。
+     * 必须存"快照"而不是比较两个 Track：补全后 meta 是在同一个 Track 对象上原地改的，
+     * 直接比较 a/b 永远是相等的，DiffUtil 就会判定"没变"，列表里的歌名封面一直不刷新。
+     */
+    private fun infoOf(t: Track): String = buildString {
+        append(t.displayTitle).append('\u0001')
+        append(t.displayArtist).append('\u0001')
+        append(t.duration).append('\u0001')
+        append(t.meta?.coverPath.orEmpty()).append('\u0001')
+        append(Collect.isFavorite(t.path))
+    }
 
     var playingPath: String? = null
         set(value) {
@@ -52,11 +65,7 @@ class TrackAdapter(
             override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean {
                 val a = old[oldPos]
                 val b = list[newPos]
-                return a.displayTitle == b.displayTitle &&
-                    a.displayArtist == b.displayArtist &&
-                    a.duration == b.duration &&
-                    a.meta?.coverPath == b.meta?.coverPath &&
-                    (boundFav[a.path] ?: Collect.isFavorite(a.path)) == Collect.isFavorite(b.path)
+                return (boundInfo[a.path] ?: infoOf(a)) == infoOf(b)
             }
         }, true)
         items.clear()
@@ -85,7 +94,7 @@ class TrackAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val t = items[position]
         val fav = Collect.isFavorite(t.path)
-        boundFav[t.path] = fav
+        boundInfo[t.path] = infoOf(t)
         // 收藏的加个心形前缀，列表里一眼能看出来
         holder.title.text = if (fav) "♥ ${t.displayTitle}" else t.displayTitle
         holder.title.setTextColor(
