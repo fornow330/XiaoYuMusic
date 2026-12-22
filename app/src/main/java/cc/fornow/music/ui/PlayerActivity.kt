@@ -553,8 +553,11 @@ class PlayerActivity : AppCompatActivity() {
                     // 显示用的时间轴是「原始时间 + 校准偏移」，点行跳转要跳回真实播放位置，
                     // 否则校准过 ±500ms 的歌，点哪一行都差半秒
                     val off = t.meta?.lyrOffsetMs ?: 0
-                    PlayerHub.player(this@PlayerActivity)
-                        .seekTo((l.timeMs + off).coerceAtLeast(0L))
+                    val target = (l.timeMs + off).coerceAtLeast(0L)
+                    PlayerHub.player(this@PlayerActivity).seekTo(target)
+                    // 暂停时 ticker 是停的，不手动刷一次的话高亮和滚动会停在上一行
+                    syncProgress()
+                    updateLyricHighlight(target, force = true)
                 }
             }
             lyricsBox.addView(

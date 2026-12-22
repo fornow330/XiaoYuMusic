@@ -264,10 +264,21 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     private fun pruneCollect() {
         val removed = cc.fornow.music.data.Collect.prune()
+        // 歌单/收藏清了，补全记录里对应的条目也该一起清：文件都没了，
+        // 这些记录只会让"补全记录 N 条"这个数字一直虚高
+        val alive = Library.allTracks.mapTo(HashSet()) { it.path }
+        val metaRemoved = MetaStore.prune(alive)
+        if (metaRemoved > 0) Library.refreshMeta()
         updateLibInfo()
         Dialogs.toast(
             requireContext(),
-            if (removed == 0) "收藏和歌单里的歌曲都还在，没有失效记录" else "已清理 $removed 条失效记录（文件已删除或移走）"
+            when {
+                removed == 0 && metaRemoved == 0 ->
+                    "收藏、歌单和补全记录都是有效的，没有失效条目"
+                else ->
+                    "已清理 ${removed + metaRemoved} 条失效记录" +
+                        "（收藏/歌单 $removed 条，补全记录 $metaRemoved 条）"
+            }
         )
     }
 
@@ -343,8 +354,20 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 requireView().findViewById<TextView>(R.id.btnCrossfade).text =
                     if (s2.crossfadeSec == 0) "淡入淡出：关" else "淡入淡出：${s2.crossfadeSec}s"
             }
-            overlayInfo.text = if (s2.desktopLyrics) "已开启 · 字号 ${s2.overlayFontSize}sp · 双击浮窗收起"
-            else "未开启（播放页「更多 → 桌面歌词」开关；锁屏上会被系统隐藏，属 Android 限制）"
+            // 设置里是"开"不等于浮窗真的在屏幕上：缺悬浮窗权限或服务没跑时都不显示，
+            // 一律写"已开启"会骗人
+            val overlay = cc.fornow.music.play.DesktopLyrics
+            val canDraw = overlay.canDraw(requireContext())
+            overlayInfo.text = when {
+                !s2.desktopLyrics ->
+                    "未开启（播放页「更多 → 桌面歌词」开关；锁屏上会被系统隐藏，属 Android 限制）"
+                !canDraw ->
+                    "已开启，但缺少「显示在其他应用上层」权限，浮窗没能显示\n到系统设置里打开该权限后，在播放页重新打开一次"
+                overlay.isShowing ->
+                    "已开启 · 字号 ${s2.overlayFontSize}sp · 双击浮窗收起"
+                else ->
+                    "已开启 · 字号 ${s2.overlayFontSize}sp（当前没有浮窗，开始播放后会自动出现）"
+            }
         }
     }
 

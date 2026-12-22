@@ -19,7 +19,12 @@ object Fade {
 
     private val tick = object : Runnable {
         override fun run() {
-            val p = PlayerHub.exoOrNull ?: return
+            val p = PlayerHub.exoOrNull
+            if (p == null) {
+                // 播放器没了就别让 running 卡在 true，下次起表会以为还在跑
+                running = false
+                return
+            }
             // 睡眠定时正在渐弱时让位：两个音量控制器抢同一个人会把音量弹回去
             if (SleepTimer.isFading) {
                 handler.postDelayed(this, 300)

@@ -190,7 +190,13 @@ object DesktopLyrics {
         val tv = view ?: return
         val track = PlayerHub.current(ctx)
         if (track == null) {
-            tv.text = ""
+            // 队列空/服务刚起时别把浮窗清成一条空黑条，给个占位
+            if (lastText != "♪ 小羽音乐") {
+                lastText = "♪ 小羽音乐"
+                tv.text = lastText
+                tv.setTextColor(Color.WHITE)
+                colorKey = null
+            }
             return
         }
         val key = track.path + "|" + (track.meta?.lyrics?.hashCode() ?: 0) + "|" + (track.meta?.lyrOffsetMs ?: 0)

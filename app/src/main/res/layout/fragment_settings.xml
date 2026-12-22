@@ -213,7 +213,7 @@
                 style="@style/SettingsButton"
                 android:layout_marginTop="8dp"
                 android:layout_gravity="start"
-                android:text="清理失效记录" />
+                android:text="清理失效记录（收藏/歌单/补全）" />
 
             <TextView
                 android:id="@+id/btnExportM3u"

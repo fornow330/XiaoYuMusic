@@ -151,6 +151,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     }
 
     fun highlightPlaying(path: String?) {
+        // 主界面 onStart 就会调这里，但此时页签可能还没建过视图（或视图已销毁），
+        // 直接碰 lateinit 的 adapter 会抛 UninitializedPropertyAccessException
+        if (!::adapter.isInitialized || view == null) return
         adapter.playingPath = path
     }
 

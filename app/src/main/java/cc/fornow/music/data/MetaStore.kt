@@ -130,6 +130,26 @@ object MetaStore {
         }
     }
 
+    /**
+     * 清掉文件已经不存在的补全记录（文件被删/改名/换手机后）。
+     * alive 为空说明这一轮根本没扫到任何音频（没权限或第一次进来），
+     * 这时候清理等于把用户的补全记录全抹掉，必须直接返回。
+     * @return 清掉的条数
+     */
+    fun prune(alive: Set<String>): Int {
+        if (alive.isEmpty()) return 0
+        synchronized(lock) {
+            val dead = map.keys.filter { !alive.contains(it) }
+            if (dead.isEmpty()) return 0
+            dead.forEach {
+                map.remove(it)
+                dirty.add(shardOf(it))
+            }
+            save()
+            return dead.size
+        }
+    }
+
     fun clear() {
         synchronized(lock) {
             map.clear()

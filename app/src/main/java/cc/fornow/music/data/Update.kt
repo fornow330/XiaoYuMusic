@@ -55,22 +55,24 @@ object Update {
         coroutineScope {
             val ch = Channel<Info?>(Channel.UNLIMITED)
             SOURCES.forEach { url -> launch { ch.send(fetch(url)) } }
+            // 已经拿到的清单必须留在外面：3 秒只是"等到更好的答案"的预算，
+            // 不能因为超时把已确认的版本一起丢掉，否则明明拿到了还会报"没取到版本信息"
+            var got: Info? = null
             val result = withTimeoutOrNull(TIMEOUT_MS) {
-                var best: Info? = null
                 var received = 0
                 while (received < SOURCES.size) {
                     val v = ch.receive()
                     received++
                     if (v == null) continue
-                    if (best == null || v.versionCode > best.versionCode) best = v
+                    if (got == null || v.versionCode > got!!.versionCode) got = v
                     // 拿到比本机新的版本就立刻收工；如果只是 jsDelivr 之类的旧缓存，
                     // 继续等剩下的线路，避免把"有新版本"误报成"已是最新"
-                    if (best.versionCode > cc.fornow.music.BuildConfig.VERSION_CODE) break
+                    if (got!!.versionCode > cc.fornow.music.BuildConfig.VERSION_CODE) break
                 }
-                best
+                got
             }
             coroutineContext.cancelChildren()
-            result
+            result ?: got
         }
     }
 
