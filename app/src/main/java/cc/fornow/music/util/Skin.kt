@@ -26,6 +26,8 @@ object Skin {
         val key = keyOf(track)
         cache[key]?.let { return it }
         val color = compute(ctx, track)
+        // 键里带封面路径，每次补全都会生成新路径；几千首歌跑几轮下来这表只增不减
+        if (cache.size > 2000) cache.clear()
         cache[key] = color
         return color
     }

@@ -105,11 +105,38 @@ object MetaFetcher {
         if (!first?.synced.isNullOrBlank()) return@withContext first
         val second = if (cjk) lrcLib(title, artist, album, durationSec) else lyricsNetEase(title, artist)
         val synced = second?.synced?.ifBlank { null }
-        when {
+        val r = when {
             synced != null -> Lyrics(second.plain?.ifBlank { null } ?: first?.plain, synced)
             first != null -> first
             else -> second
         }
+        // 「纯音乐，请欣赏」这类占位文本带不带时间轴都不算歌词，否则播放页会滚一行假歌词
+        r.dropPlaceholder()
+    }
+
+    private val PLACEHOLDER = listOf(
+        "纯音乐，请欣赏", "纯音乐,请欣赏", "纯音乐", "请欣赏",
+        "暂无歌词", "没有歌词", "无歌词", "instrumental", "lyrics not found"
+    )
+
+    private fun isPlaceholder(text: String): Boolean {
+        val t = text.trim()
+        // 正常歌词不会这么短；长文本里出现"纯音乐"四个字是歌名/内容，不能一刀切
+        if (t.length > 60) return false
+        return PLACEHOLDER.any { t.contains(it, ignoreCase = true) }
+    }
+
+    private fun Lyrics?.dropPlaceholder(): Lyrics? {
+        val self = this ?: return null
+        val plain = self.plain?.takeIf { !isPlaceholder(it) }
+        var synced = self.synced
+        if (!synced.isNullOrBlank()) {
+            // 这里 Lyrics 指的是本类里的 Candidate/Lyrics 数据类，解析器要写全名
+            val real = cc.fornow.music.data.Lyrics.parse(synced).map { it.text }.filter { !isPlaceholder(it) }
+            if (real.isEmpty()) synced = null
+        }
+        if (plain == null && synced == null) return null
+        return Lyrics(plain, synced)
     }
 
     /** 网易云：搜索歌曲 -> 取歌词。仅用于公开检索，不下载音频 */
@@ -408,8 +435,10 @@ object MetaFetcher {
     // ---------- MusicBrainz ----------
 
     private fun fromMusicBrainz(title: String, artist: String, durationSec: Long): List<Candidate> {
-        var q = "recording:\"$title\""
-        if (artist.isNotBlank() && !isUnknown(artist)) q += " AND artist:\"$artist\""
+        // 歌名里带引号/反斜杠会把 Lucene 查询语法搞崩，直接 400
+        fun esc(raw: String): String = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+        var q = "recording:\"" + esc(title) + "\""
+        if (artist.isNotBlank() && !isUnknown(artist)) q += " AND artist:\"" + esc(artist) + "\""
         val url = "https://musicbrainz.org/ws/2/recording?query=" +
             URLEncoder.encode(q, "UTF-8") + "&fmt=json&limit=8"
         val body = httpGet(url, MB_UA) ?: return emptyList()

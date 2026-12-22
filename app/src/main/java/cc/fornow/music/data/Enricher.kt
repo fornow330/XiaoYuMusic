@@ -99,6 +99,8 @@ object Enricher {
                 // 换成了另一个歌名/歌手的候选，旧歌词就是对不上的，清掉重抓
                 val changedSong = (c.title.isNotBlank() && c.title != old.title) ||
                     (c.artist.isNotBlank() && c.artist != old.artist)
+                val backupLyrics = old.lyrics
+                val backupOffset = old.lyrOffsetMs
                 if (changedSong) o.lyrics = null
                 if (o.lyrics.isNullOrBlank()) {
                     val lyr = MetaFetcher.lyrics(c.title, c.artist, c.album, track.duration / 1000)
@@ -107,6 +109,10 @@ object Enricher {
                         o.lyrics = text
                         // 新歌词的时间轴和旧的不同，旧的校准偏移必须清掉，否则整首对不上
                         o.lyrOffsetMs = 0
+                    } else if (!backupLyrics.isNullOrBlank()) {
+                        // 新候选没抓到歌词：宁可留着旧的那份能看的，也别补一次把歌词补没
+                        o.lyrics = backupLyrics
+                        o.lyrOffsetMs = backupOffset
                     }
                 }
                 MetaStore.put(track.path, o)

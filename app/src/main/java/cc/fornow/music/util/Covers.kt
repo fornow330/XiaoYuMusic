@@ -18,7 +18,9 @@ object Covers {
         val p = track.meta?.coverPath
         if (!p.isNullOrBlank()) {
             val f = File(p)
-            if (f.exists() && f.length() > 0) return f
+            // 小于 512 字节的必然是写了一半的残图：以前只判 length>0，
+            // 这种文件会让 Coil 报错后显示默认图，反而盖住了本来可用的专辑内嵌封面
+            if (f.exists() && f.length() > 512) return f
         }
         return albumArtUri(track.albumId)
     }

@@ -221,14 +221,26 @@ object Collect {
         // 还没扫描到任何音频（没权限/第一次进来）时，"活着"的集合是空的，
         // 这时候清理等于把用户所有收藏和歌单全部抹掉，绝不能做
         if (alive.isEmpty()) return 0
-        var removed = favorites.count { !alive.contains(it) }
-        favorites.retainAll(alive)
+        // 只在"这次真能看到"的存储卷上判失效：外置卡没插/没权限时，卡上的歌不在 alive 里，
+        // 但它们并没有被删——以前一律清理会把整个歌单和收藏清空，取消隐藏也救不回来
+        val aliveVolumes = alive.mapTo(HashSet()) { volumeOf(it) }
+        fun dead(path: String): Boolean = !alive.contains(path) && aliveVolumes.contains(volumeOf(path))
+        var removed = favorites.count { dead(it) }
+        favorites.removeAll { dead(it) }
         playlists.forEach { (_, list) ->
             val before = list.size
-            list.retainAll(alive)
+            list.removeAll { dead(it) }
             removed += before - list.size
         }
         if (removed > 0) scheduleSave()
         return removed
+    }
+
+    /** /storage/emulated/0/Music/a.mp3 -> /storage/emulated/0 */
+    private fun volumeOf(path: String): String {
+        val i = path.indexOf('/', 1)
+        if (i < 0) return path
+        val j = path.indexOf('/', i + 1)
+        return if (j < 0) path.substring(0, i) else path.substring(0, j)
     }
 }
