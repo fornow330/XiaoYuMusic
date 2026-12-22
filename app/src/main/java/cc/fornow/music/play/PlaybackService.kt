@@ -2,9 +2,14 @@ package cc.fornow.music.play
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import cc.fornow.music.App
 import cc.fornow.music.R
 import cc.fornow.music.ui.PlayerActivity
@@ -36,6 +41,44 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, PlayerHub.player(this))
             .setSessionActivity(pending)
+            .setCallback(object : MediaSession.Callback {
+                // 自定义命令默认不在允许列表里，不放开的话通知上的「喜欢」按了没反应
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo
+                ): MediaSession.ConnectionResult {
+                    val base = super.onConnect(session, controller)
+                    val cmds = base.availableSessionCommands.buildUpon()
+                        .add(SessionCommand(ACTION_LIKE, Bundle.EMPTY))
+                        .build()
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(cmds)
+                        .setAvailablePlayerCommands(base.availablePlayerCommands)
+                        .build()
+                }
+
+                // 通知栏/锁屏上的「喜欢」按钮走自定义命令回服务里改收藏
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle
+                ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction == ACTION_LIKE) {
+                        PlayerHub.current(this@PlaybackService)?.let { t ->
+                            cc.fornow.music.data.Collect.toggleFavorite(t.path)
+                            // 通知按钮上的喜欢状态要立刻落盘，进程被回收也不丢
+                            cc.fornow.music.data.Collect.flushNow()
+                        }
+                        // 按钮图标和文案跟着变
+                        refreshNotification()
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    return Futures.immediateFuture(
+                        SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+                    )
+                }
+            })
             .build()
         // 上次开着桌面歌词，服务起来就恢复（权限被收回时 show() 自己会放弃）
         if (App.settings.desktopLyrics) DesktopLyrics.show(this)
@@ -79,6 +122,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        const val ACTION_LIKE = "cc.fornow.music.LIKE"
+
         @Volatile
         var INSTANCE: PlaybackService? = null
             private set

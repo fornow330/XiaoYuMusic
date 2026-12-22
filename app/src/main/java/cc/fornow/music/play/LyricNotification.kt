@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -54,7 +56,8 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
         val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED
         val line = LyricTicker.lineOf(ctx)
         val icon = { res: Int -> IconCompat.createWithResource(ctx, res) }
-        return NotificationCompat.Builder(ctx, CHANNEL)
+        val liked = track?.let { cc.fornow.music.data.Collect.isFavorite(it.path) } == true
+        val b = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_music)
             .setContentTitle(track?.displayTitle ?: ctx.getString(R.string.app_name))
             .setContentText(line)
@@ -91,8 +94,62 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
                     Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
                 )
             )
-            .build()
+            .addAction(
+                factory.createCustomAction(
+                    session,
+                    icon(if (liked) R.drawable.ic_heart else R.drawable.ic_heart_outline),
+                    if (liked) "取消喜欢" else "喜欢",
+                    PlaybackService.ACTION_LIKE,
+                    Bundle.EMPTY
+                )
+            )
+        // 通知栏/锁屏上的封面（QQ 音乐、网易云都是这张大图）：以前只有文字，
+        // 系统通知里光秃秃的，锁屏也不显示专辑图
+        if (track != null) {
+            coverBitmap(ctx, track)?.let { b.setLargeIcon(it) }
+            runCatching {
+                val accent = cc.fornow.music.util.Skin.accentFor(ctx, track)
+                b.setColor(accent)
+                b.setColorized(true)
+            }
+        }
+        return b.build()
     }
+
+    /** 封面解码：按 512px 上限采样，且同一首歌只解一次（歌词每换一行都会重建通知） */
+    private fun coverBitmap(ctx: Context, track: cc.fornow.music.data.Track): Bitmap? {
+        val src = cc.fornow.music.util.Covers.source(track) ?: return null
+        val key = src.toString()
+        synchronized(coverLock) {
+            if (key == coverKey) return coverCache
+        }
+        val bmp = runCatching {
+            when (src) {
+                is java.io.File -> {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(src.absolutePath, opts)
+                    if (opts.outWidth <= 0) return null
+                    var scale = 1
+                    while (opts.outWidth / scale > 512) scale *= 2
+                    BitmapFactory.decodeFile(
+                        src.absolutePath,
+                        BitmapFactory.Options().apply { inSampleSize = scale }
+                    )
+                }
+                is android.net.Uri -> ctx.contentResolver.openInputStream(src)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = 2 })
+                }
+                else -> null
+            }
+        }.getOrNull()
+        synchronized(coverLock) {
+            coverKey = key
+            coverCache = bmp
+        }
+        return bmp
+    }
+
+
 
     private fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -108,6 +165,11 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
     companion object {
         const val ID = 1001
         const val CHANNEL = "xy_music_lyric"
+
+        /** 通知大图缓存：同一首歌只解一次，歌词换行重建通知时直接复用 */
+        private val coverLock = Any()
+        private var coverKey: String? = null
+        private var coverCache: Bitmap? = null
     }
 }
 

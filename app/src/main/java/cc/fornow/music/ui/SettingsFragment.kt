@@ -352,7 +352,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         val hidden = App.settings.hiddenPaths.size
         hiddenInfo.text = if (hidden == 0) "没有被单独隐藏的歌曲"
         else "已单独隐藏 $hidden 首（按文件路径记住，不受文件夹规则影响）"
-        enrichInfo.text = "提示：补全按 iTunes → Deezer → 网易云 → MusicBrainz 依次兜底，并抓取封面与歌词；" +
+        enrichInfo.text = "提示：没有歌名歌手的歌会先从文件标签和文件名里识别，再联网核对；" +
+            "其余按 iTunes → Deezer → 网易云 → MusicBrainz 依次兜底，并抓取封面与歌词；" +
             "缺封面或缺歌词都会补，速度取决于网络。网易云接口稳定性不受本应用控制，失效会自动退回其它源。"
 
         if (::collectInfo.isInitialized) {
@@ -483,6 +484,25 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             val okC = java.util.concurrent.atomic.AtomicInteger(0)
             val queue = java.util.concurrent.ConcurrentLinkedQueue(todo)
             try {
+                // 先给"连歌名都没有"的歌做一轮识别：读文件自带标签、拆「歌手 - 歌名」文件名，
+                // 拿到的线索联网核对后再走补全。不先做这步，它们的查询词就是文件名（含音质/编号），
+                // 基本一个都查不到
+                val nameless = todo.filter { cc.fornow.music.data.Identifier.nameless(it) }.take(80)
+                if (nameless.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        if (dlg.isShowing) dlg.setMessage("0 / $total\n先识别 ${nameless.size} 首没有名字的歌…")
+                    }
+                    withContext(Dispatchers.IO) {
+                        nameless.forEach { t ->
+                            if (stopEnrich) return@forEach
+                            val m = runCatching { cc.fornow.music.data.Identifier.identify(t) }.getOrNull()
+                                ?: return@forEach
+                            if (Enricher.apply(appCtx, t, m.candidate)) okC.incrementAndGet()
+                        }
+                    }
+                    withContext(Dispatchers.IO) { MetaStore.flush() }
+                    Library.refreshMeta()
+                }
                 // 3 路并发：瓶颈在网络查询，串行跑几百首太慢
                 coroutineScope {
                     repeat(3) {

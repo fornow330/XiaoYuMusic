@@ -391,7 +391,8 @@ object Dialogs {
         val fav = Collect.isFavorite(track.path)
         popup.menu.add(0, 6, 0, if (fav) "取消收藏" else "收藏")
         popup.menu.add(0, 7, 1, "加入播放列表")
-        popup.menu.add(0, 1, 2, "补全歌曲信息")
+        popup.menu.add(0, 9, 2, "识别歌名/歌手")
+        popup.menu.add(0, 1, 3, "补全歌曲信息")
         popup.menu.add(0, 2, 3, "歌曲信息 / 手动修改")
         popup.menu.add(0, 3, 4, "查看歌词")
         popup.menu.add(0, 8, 5, "歌词校准")
@@ -408,6 +409,7 @@ object Dialogs {
                 6 -> act?.let { toggleFavorite(it, track, onChanged) }
                 7 -> act?.let { addToPlaylist(it, track, onChanged) }
                 8 -> act?.let { lyricOffset(it, track, onChanged) }
+                9 -> act?.let { identify(it, track, onChanged) }
             }
             true
         }
@@ -639,6 +641,90 @@ object Dialogs {
     }
 
     // ---------------- 联网补全 ----------------
+
+    /**
+     * 识别歌名/歌手：读文件标签 + 拆文件名拿到线索，联网核对后落成补全记录。
+     * 给"歌名歌手全空、列表里只剩文件名"的歌用。
+     */
+    fun identify(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val local = cc.fornow.music.data.Identifier.localGuess(track)
+        if (local.isEmpty()) {
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("识别歌名/歌手")
+                .setMessage(
+                    "这个文件里没有写歌名/歌手标签，文件名里也拆不出线索。\n\n" +
+                        "可以把文件重命名成「歌手 - 歌名.mp3」再识别一次，或者直接手动填。"
+                )
+                .setPositiveButton("手动修改") { _, _ -> manualEdit(activity, track, onChanged) }
+                .setNegativeButton("知道了", null)
+                .show()
+            return
+        }
+        val dlg = progress(activity, "正在识别「${track.fileName}」…")
+        activity.lifecycleScope.launch {
+            val r = withProgress(dlg) { cc.fornow.music.data.Identifier.identify(track) }
+            if (activity.isFinishing ||
+                (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
+            ) return@launch
+            if (r.isFailure) {
+                toast(activity, "识别失败：${r.exceptionOrNull()?.message ?: "网络异常"}")
+                return@launch
+            }
+            val m = r.getOrNull()
+            if (m == null) {
+                // 本地有线索，只是网上核对不上：把线索直接摊开，让用户自己决定用不用
+                val hint = local.joinToString("\n") {
+                    val a = if (it.artist.isBlank()) "" else "${it.artist} - "
+                    "· $a${it.title}（${it.from}）"
+                }
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle("没能在网上核对到")
+                    .setMessage("本地读到的线索：\n$hint\n\n可以先用这些信息（之后再联网补封面和歌词），也可以手动改。")
+                    .setPositiveButton("用本地线索") { _, _ ->
+                        val g = local.first()
+                        val o = track.meta?.copy() ?: MetaOverride()
+                        o.title = g.title
+                        if (g.artist.isNotBlank()) o.artist = g.artist
+                        o.source = "识别"
+                        MetaStore.put(track.path, o)
+                        track.meta = o
+                        Library.refreshMeta()
+                        toast(activity, "已按本地线索保存：${g.title}")
+                        onChanged()
+                    }
+                    .setNeutralButton("手动修改") { _, _ -> manualEdit(activity, track, onChanged) }
+                    .setNegativeButton("取消", null)
+                    .show()
+                return@launch
+            }
+            val c = m.candidate
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("识别到：${c.title}")
+                .setMessage(
+                    buildString {
+                        append("歌名：").append(c.title).append('\n')
+                        append("歌手：").append(c.artist.ifBlank { "未知" }).append('\n')
+                        if (c.album.isNotBlank()) append("专辑：").append(c.album).append('\n')
+                        if (c.year > 0) append("年份：").append(c.year).append('\n')
+                        append("来源：").append(c.source)
+                            .append("（本地线索：").append(m.guess.from).append("）")
+                    }
+                )
+                .setPositiveButton("用这个") { _, _ ->
+                    val p2 = progress(activity, "正在保存封面与歌词…")
+                    activity.lifecycleScope.launch {
+                        val ok = Enricher.apply(activity.applicationContext, track, c)
+                        runCatching { p2.dismiss() }
+                        Library.refreshMeta()
+                        toast(activity, if (ok) "已识别并保存：${c.title}" else "保存失败，请稍后再试")
+                        onChanged()
+                    }
+                }
+                .setNeutralButton("看其他结果") { _, _ -> enrich(activity, track, onChanged) }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    }
 
     fun enrich(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
         val dlg = progress(activity, "正在联网搜索「${track.displayTitle}」…")
