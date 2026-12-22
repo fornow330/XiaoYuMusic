@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "0.4.6",
+  "versionCode": 30,
+  "versionName": "0.4.7",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
-  "notes": "v0.4.6：又一轮全量审计（29 个 kt + 清单 + 布局 + id 比对），修 6 处——① 单曲循环下「下一首/上一首」原地重播（系统在 REPEAT_MODE_ONE 时把下一首算成自己）；② 多选时按返回键直接退出应用；③ 文件夹页把「库里没有音频」说成「没给权限」；④ 封面下载不验内容，HTML/JSON 错误页被存成 .jpg；⑤ 写标签失败却提示「原文件未被修改」（实际是截断后写）；⑥ 媒体库查不到游标被当成「库里没有歌」。"
+  "notes": "v0.4.7：再一轮全量审计，修 6 处——① 播放页在歌词页旋转后弹回主界面（状态没存）；② 搜「未知」命中几乎全部歌曲（比的是兜底文案「未知艺术家/未知专辑」）；③ 歌词解析缓存用 hashCode 当键，撞键会整首显示成别的歌；④ 后台补全在 IO 线程读 Fragment 的 isAdded；⑤ 播放队列删歌后标题条数不更新；⑥ 队列拖动在每个 MOVE 事件都重复 startDrag，拖动会抖。"
 }

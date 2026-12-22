@@ -13,19 +13,20 @@ object Lyrics {
     /**
      * 解析结果缓存。
      * 桌面歌词、通知栏歌词、播放页三处各自解析同一份 LRC，一首 5KB 的歌词
-     * 每 500ms 解一遍纯属浪费；这里按歌词文本 hash 缓存最近若干首。
+     * 每 500ms 解一遍纯属浪费；这里缓存最近若干首。
+     * 键用歌词原文本身：以前用 hashCode 当键，两份不同歌词撞哈希就会
+     * "整首显示成另一首歌的词"，缓存只有 12 条，直接存字符串更稳也更省心。
      */
-    private val cache = object : LinkedHashMap<Int, List<Line>>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, List<Line>>?): Boolean =
+    private val cache = object : LinkedHashMap<String, List<Line>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Line>>?): Boolean =
             size > 12
     }
 
     fun parseCached(raw: String?): List<Line> {
         if (raw.isNullOrBlank()) return emptyList()
-        val key = raw.hashCode()
-        synchronized(cache) { cache[key]?.let { return it } }
+        synchronized(cache) { cache[raw]?.let { return it } }
         val lines = parse(raw)
-        synchronized(cache) { cache[key] = lines }
+        synchronized(cache) { cache[raw] = lines }
         return lines
     }
 

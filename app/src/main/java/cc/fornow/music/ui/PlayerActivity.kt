@@ -261,6 +261,18 @@ class PlayerActivity : AppCompatActivity() {
                 p.seekTo((sb?.progress ?: 0).toLong() * 1000)
             }
         })
+
+        // 旋转屏幕会重建 Activity，歌词页的可见性不保存就会"转到歌词页、一横屏就弹回主界面"
+        if (savedInstanceState?.getBoolean(KEY_LYRICS_OPEN) == true) openLyricsPage()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_LYRICS_OPEN, inited && lyricsPage.visibility == View.VISIBLE)
+    }
+
+    private companion object {
+        const val KEY_LYRICS_OPEN = "lyricsOpen"
     }
 
     private val gesture by lazy {

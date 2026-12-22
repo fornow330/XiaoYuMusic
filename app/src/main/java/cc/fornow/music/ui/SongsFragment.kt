@@ -147,6 +147,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         selecting = false
         selected.clear()
         selectingCallback = null
+        enrichStop = true
         super.onDestroyView()
     }
 
@@ -328,9 +329,11 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         val allowed = Library.tracks.mapTo(HashSet()) { it.path }
         val base = baseList(allowed)
         shown = if (q.isEmpty()) base else base.filter {
+            // 歌手/专辑要比"原始值"：displayArtist/displayAlbum 在没有信息时会兜底成
+            // 「未知艺术家」「未知专辑」，拿它们去比，搜"未知"会把大半个库都命中
             it.displayTitle.contains(q, true) ||
-                it.displayArtist.contains(q, true) ||
-                it.displayAlbum.contains(q, true) ||
+                (it.meta?.artist ?: it.artist).contains(q, true) ||
+                (it.meta?.album ?: it.album).contains(q, true) ||
                 it.fileName.contains(q, true)
         }
         if (selecting) {
@@ -365,6 +368,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     }
 
     private var autoRunning = false
+    /** 页面销毁后置位：后台补全线程用它退出，不要在 IO 线程里去读 isAdded */
+    @Volatile
+    private var enrichStop = false
     private val autoTried = HashSet<String>()
 
     /** 补全记录被清空后，之前"试过就不再试"的名单也要清掉，否则这一轮里自动补全永远不再碰它们 */
@@ -381,6 +387,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         }.take(24)
         if (todo.isEmpty()) return
         autoRunning = true
+        enrichStop = false
         todo.forEach { autoTried.add(it.path) }
         val appCtx = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
@@ -389,7 +396,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             coroutineScope {
                 repeat(3) {
                     launch(Dispatchers.IO) {
-                        while (isAdded) {
+                        // 只读这个 volatile 标记：isAdded 是 Fragment 的主线程状态，
+                        // 在 IO 线程里读既不准也不该读
+                        while (!enrichStop) {
                             val t = queue.poll() ?: break
                             if (Enricher.autoEnrich(appCtx, t)) changed.set(true)
                         }

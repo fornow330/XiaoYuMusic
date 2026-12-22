@@ -74,13 +74,18 @@ object QueueSheet {
         // 长按右侧图标进入拖动：普通条目长按留给"点击跳转"，避免误拖
         adapter.onStartDrag = { vh -> touch.startDrag(vh) }
 
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("播放队列（${items.size} 首）")
+        val dlg = MaterialAlertDialogBuilder(activity)
+            .setTitle(titleOf(items.size))
             .setMessage("拖动右侧图标排序，向左滑删除，点一首直接播放")
             .setView(rv)
             .setPositiveButton("关闭", null)
-            .show()
+            .create()
+        // 删掉一首后标题里的数量要跟着变，不然"（10 首）"配着一个 9 行的列表
+        adapter.onCountChanged = { dlg.setTitle(titleOf(items.size)) }
+        dlg.show()
     }
+
+    private fun titleOf(n: Int): String = "播放队列（$n 首）"
 
     private fun Int.dp(activity: AppCompatActivity): Int =
         (this * activity.resources.displayMetrics.density).toInt()
@@ -92,6 +97,8 @@ object QueueSheet {
     ) : RecyclerView.Adapter<QueueAdapter.VH>() {
 
         var onStartDrag: ((RecyclerView.ViewHolder) -> Unit)? = null
+        /** 列表条数变了（删除/拖动不会变条数，只有删除会）——给外面刷标题用 */
+        var onCountChanged: (() -> Unit)? = null
 
         fun move(from: Int, to: Int) {
             items.add(to, items.removeAt(from))
@@ -105,6 +112,7 @@ object QueueSheet {
             items.removeAt(pos)
             notifyItemRemoved(pos)
             if (pos < items.size) notifyItemRangeChanged(pos, items.size - pos)
+            onCountChanged?.invoke()
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -124,9 +132,13 @@ object QueueSheet {
             )
             holder.sub.text = if (playing) "正在播放 · ${t.displayArtist}" else t.displayArtist
             holder.itemView.setOnClickListener { onJump(holder.bindingAdapterPosition) }
-            holder.drag.setOnTouchListener { _, _ ->
-                // 手指按在右侧图标上才开始拖动；吃掉事件，免得松手时又触发"跳到这首"
-                onStartDrag?.invoke(holder)
+            holder.drag.setOnTouchListener { _, e ->
+                // 只在按下时起拖：以前每个 MOVE 事件都调一次 startDrag，
+                // ItemTouchHelper 会把同一个 ViewHolder 反复重新选中，拖动会抖/跳
+                if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    onStartDrag?.invoke(holder)
+                }
+                // 吃掉事件，免得松手时又触发"跳到这首"
                 true
             }
         }

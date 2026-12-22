@@ -186,6 +186,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         if (::libInfo.isInitialized) updateLibInfo()
     }
 
+    override fun onDestroyView() {
+        // 补全线程在 IO 线程里只认这个标记，视图没了就让它收工
+        stopEnrich = true
+        super.onDestroyView()
+    }
+
     private fun saveFilters(): Boolean {
         val s = App.settings
         val re = excludeRegex.text.toString().trim()
@@ -471,7 +477,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                     launch(Dispatchers.IO) {
                         // 连续查不到就退避：源站限流时死命重试只会更慢，还会被封 IP
                         var failStreak = 0
-                        while (!stopEnrich && isAdded) {
+                        while (!stopEnrich) {
                             val t = queue.poll() ?: break
                             if (Enricher.autoEnrich(appCtx, t)) {
                                 okC.incrementAndGet()
