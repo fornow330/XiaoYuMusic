@@ -305,10 +305,15 @@ class PlayerActivity : AppCompatActivity() {
     private fun currentTrack(): Track? = PlayerHub.current(this)
 
     private fun afterMetaChanged() {
-        Library.refreshMeta()
-        if (::cover.isInitialized) coverKey = null   // 封面可能换了，强制重载
-        syncUi()
-        if (inited && lyricsPage.visibility == View.VISIBLE) currentTrack()?.let { buildLyrics(it) }
+        if (!inited) return
+        // 重读补全记录 + 整表重排放后台，回来再刷界面（几千首时主线程同步做会卡一下）
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { Library.refreshMeta() }
+            if (isFinishing || isDestroyed) return@launch
+            coverKey = null   // 封面可能换了，强制重载
+            syncUi()
+            if (lyricsPage.visibility == View.VISIBLE) currentTrack()?.let { buildLyrics(it) }
+        }
     }
 
     private fun showMore() {

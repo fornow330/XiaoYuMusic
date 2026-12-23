@@ -68,8 +68,10 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             onMore = { i, anchor ->
                 val t = shown.getOrNull(i) ?: return@TrackAdapter
                 Dialogs.trackMenu(requireActivity(), anchor, t) {
-                    Library.refreshMeta()
-                    applyData()
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        withContext(Dispatchers.IO) { Library.refreshMeta() }
+                        if (isAdded) applyData()
+                    }
                 }
             },
             onSelect = { i -> toggleSelect(i) }
@@ -82,7 +84,10 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString().orEmpty()
-                applyFilter()
+                // 每敲一个字就整表过滤 + DiffUtil 比对，几千首时会明显跟不上手；
+                // 合并成 180ms 一次，输入停下来才真正筛
+                list.removeCallbacks(searchDebounce)
+                list.postDelayed(searchDebounce, 180)
             }
         })
         // 旋转屏幕/切语言后 EditText 的文字由系统恢复，但 query 字段是新实例的默认值 ""，
@@ -142,6 +147,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     }
 
     override fun onDestroyView() {
+        runCatching { list.removeCallbacks(searchDebounce) }
         // 补全线程以 isAdded 为条件，页面销毁后标记必须复位，否则下次进来永远不自动补全
         autoRunning = false
         selecting = false
@@ -202,6 +208,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             Dialogs.toast(requireContext(), "歌曲信息已刷新：${Library.tracks.size} 首")
         }
     }
+
+    /** 搜索输入防抖：见 afterTextChanged */
+    private val searchDebounce = Runnable { if (isAdded) applyFilter() }
 
     private fun scan() {
         val ctx = requireContext()

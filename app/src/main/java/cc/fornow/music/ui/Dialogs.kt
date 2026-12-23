@@ -208,8 +208,8 @@ object Dialogs {
         o.lyrOffsetMs = v
         MetaStore.put(track.path, o)
         track.meta = o
-        Library.refreshMeta()
-        onChanged()
+        // 整表重排在后台做，回来再通知界面
+        Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
         toast(activity, if (v == 0) "歌词已归零" else "歌词偏移 ${if (v > 0) "+" else ""}${v}ms")
     }
 
@@ -376,8 +376,10 @@ object Dialogs {
             toast(activity, msg)
             if (msg.startsWith("已写入")) {
                 // 文件标签变了，重扫一次让列表用新信息
-                withContext(Dispatchers.IO) { Library.scan(activity.applicationContext, App.settings) }
-                Library.refreshMeta()
+                withContext(Dispatchers.IO) {
+                    Library.scan(activity.applicationContext, App.settings)
+                    Library.refreshMeta()
+                }
                 onChanged()
             }
         }
@@ -533,8 +535,7 @@ object Dialogs {
                     track.meta = o
                 }
                 toast(activity, if (empty) "已清空这首歌的补充信息" else "已保存")
-                Library.refreshMeta()
-                onChanged()
+                Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
             }
             .setNegativeButton("取消", null)
             .show()
@@ -631,7 +632,7 @@ object Dialogs {
             o.lyrOffsetMs = 0
             MetaStore.put(track.path, o)
             track.meta = o
-            Library.refreshMeta()
+            withContext(Dispatchers.IO) { Library.refreshMeta() }
             onChanged()
             showLyrics(activity, track, onChanged)
         }
@@ -701,9 +702,8 @@ object Dialogs {
                         o.source = "识别"
                         MetaStore.put(track.path, o)
                         track.meta = o
-                        Library.refreshMeta()
                         toast(activity, "已按本地线索保存：${g.title}")
-                        onChanged()
+                        Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
                     }
                     .setNeutralButton("手动修改") { _, _ -> manualEdit(activity, track, onChanged) }
                     .setNegativeButton("取消", null)
@@ -728,7 +728,7 @@ object Dialogs {
                     activity.lifecycleScope.launch {
                         val ok = Enricher.apply(activity.applicationContext, track, c)
                         runCatching { p2.dismiss() }
-                        Library.refreshMeta()
+                        withContext(Dispatchers.IO) { Library.refreshMeta() }
                         toast(activity, if (ok) "已识别并保存：${c.title}" else "保存失败，请稍后再试")
                         onChanged()
                     }
@@ -776,7 +776,7 @@ object Dialogs {
                         val ok = Enricher.apply(activity.applicationContext, track, c)
                         runCatching { p.dismiss() }
                         if (ok) {
-                            Library.refreshMeta()
+                            withContext(Dispatchers.IO) { Library.refreshMeta() }
                             toast(activity, "已补全：${track.displayTitle}")
                             onChanged()
                         } else {

@@ -10,6 +10,7 @@ import cc.fornow.music.App
 import cc.fornow.music.play.PlayerHub
 import java.text.Collator
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * 扫描本地音频 -> 过滤 -> 排序 -> 文件夹视图。
@@ -99,6 +100,21 @@ object Library {
         // 补全/写标签会改标题、歌手、时长，按当前排序方式重排一遍，
         // 否则「按歌名排序」下列表顺序还停在补全之前，看起来像排序失效
         tracks = sortTracks(tracks, App.settings.sortMode)
+    }
+
+    /**
+     * UI 专供：重读补全记录 + 整表重排 + 重算文件夹，全部放后台，完成回主线程执行 onDone。
+     * 几千首时这几个步骤在主线程同步跑会明显卡一下（点收藏、改一句歌词都会触发），
+     * 所以界面一律走这个入口，不要直接在主线程调 refreshMeta()。
+     */
+    fun refreshMetaAsync(
+        scope: kotlinx.coroutines.CoroutineScope,
+        onDone: () -> Unit = {}
+    ) {
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { refreshMeta() }
+            onDone()
+        }
     }
 
     fun sortTracks(list: List<Track>, mode: Int): List<Track> {
