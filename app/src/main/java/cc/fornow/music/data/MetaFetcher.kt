@@ -179,7 +179,10 @@ object MetaFetcher {
             if (na.isNotEmpty() && ar.isNotEmpty()) {
                 if (ar == na) sc += 40
                 else if (ar.contains(na) || na.contains(ar)) sc += 22
-                else sc -= 20
+                // 歌手完全不搭：只扣 20 分时，歌名满分 60 的「同名不同歌手」还剩 40，
+                // 正好压在 40 分门槛上不落选，于是把别人的歌词写进这首（张冠李戴）。
+                // 扣到连歌名满分都过不了门槛，宁可这首没词，也不给别人的词
+                else sc -= 36
             }
             if (sc > bestScore) {
                 bestScore = sc
@@ -238,7 +241,8 @@ object MetaFetcher {
                     val oa = norm(o.optString("artistName"))
                     if (oa == na) s += 40
                     else if (oa.contains(na) || na.contains(oa)) s += 20
-                    else s -= 15
+                    // 同理：只扣 15 分时同名不同歌手仍有 45 分，轻松越过 20 分门槛
+                    else s -= 45
                 }
                 if (s > bestScore) {
                     bestScore = s

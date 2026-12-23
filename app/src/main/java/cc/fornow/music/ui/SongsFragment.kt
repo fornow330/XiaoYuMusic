@@ -247,8 +247,11 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
 
     private fun applyData() {
         if (!isAdded) return
+        // 空态点击：没权限就去要权限；有权限只是媒体库读不到，就点一下重扫
+        // （以前这句只做权限申请，有权限时点了什么都不会发生，提示里却写着"点这里再试"）
         emptyView.setOnClickListener {
             if (!hasAudioPermission(requireContext())) (activity as? MainActivity)?.requestMusicPermission()
+            else if (Library.permissionDenied) scan()
         }
         // 上次扫的时候没权限、现在拿到了：直接补一次扫描，别让页面卡在"请授权"
         if (Library.permissionDenied) {
@@ -257,10 +260,16 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 scan()
                 return
             }
+            // 已经扫到过歌（权限是后来被收回、或媒体库这一下读不到）就照常把列表显示出来，
+            // 不能整页换成"需要权限"，否则看着就像曲库被清空了
+            if (Library.tracks.isNotEmpty()) {
+                applyFilter()
+                return
+            }
             list.visibility = View.GONE
             emptyView.visibility = View.VISIBLE
             emptyText.text = if (granted)
-                "扫描媒体库失败\n系统媒体库暂时读不到，点这里重新授权后再试"
+                "扫描媒体库失败\n系统媒体库暂时读不到，点这里再试一次"
             else
                 "需要「音乐和音频」权限才能扫描本地歌曲\n点这里授权"
             return

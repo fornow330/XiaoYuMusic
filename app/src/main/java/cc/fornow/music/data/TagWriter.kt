@@ -26,6 +26,14 @@ object TagWriter {
         val uri = Uri.parse(track.uri)
         val resolver = ctx.contentResolver
         try {
+            // 整首读进内存再拼新标签，超大文件（长音频/未压缩的高码率）会把内存打爆直接闪退，
+            // 先看一眼大小，超过 80MB 直接说明不支持，别让用户点了之后应用没了
+            val sizeHint = runCatching {
+                resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+            }.getOrNull() ?: -1L
+            if (sizeHint > 80L * 1024 * 1024) {
+                return@withContext "文件超过 80MB，为免写坏内存不足，这个文件不支持写回标签"
+            }
             val original = resolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: return@withContext "读不到文件，可能已被移动或删除"
             if (original.isEmpty()) return@withContext "文件是空的，已跳过"

@@ -347,6 +347,8 @@ object Dialogs {
             if (!isUnknown(track.displayArtist)) append("艺术家：").append(track.displayArtist).append('\n')
             if (!isUnknown(track.displayAlbum)) append("专辑：").append(track.displayAlbum).append('\n')
             if (track.displayYear > 0) append("年份：").append(track.displayYear).append('\n')
+            // 曲风在写入判断里算"有信息"，摘要里不列出来就会出现"会写入以下信息"却一条都看不到
+            if (track.displayGenre.isNotBlank()) append("曲风：").append(track.displayGenre).append('\n')
             if (coverOk) append("封面：会嵌入文件\n")
             append("\n这会在原 MP3 上重写标签，文件内容（音频）不变。")
         }
