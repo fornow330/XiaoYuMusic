@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -560,7 +561,31 @@ object MetaFetcher {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", UA)
             }
-            if (conn.responseCode in 200..299) conn.inputStream.readBytes() else null
+            if (conn.responseCode !in 200..299) return null
+            // 读多少写多少，超过上限立刻放弃：CDN 出错时可能返回超大对象，
+            // readBytes() 无上限直接吃内存，弱机型上就是一次 OOM 闪退
+            val max = 16L * 1024 * 1024
+            val declared = conn.contentLengthLong
+            if (declared > max) {
+                Log.w(TAG, "too large $declared $url")
+                return null
+            }
+            val out = ByteArrayOutputStream()
+            conn.inputStream.use { ins ->
+                val buf = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = ins.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > max) {
+                        Log.w(TAG, "too large while reading $url")
+                        return null
+                    }
+                    out.write(buf, 0, n)
+                }
+            }
+            out.toByteArray()
         } catch (e: Exception) {
             Log.w(TAG, "bytes fail $url", e)
             null

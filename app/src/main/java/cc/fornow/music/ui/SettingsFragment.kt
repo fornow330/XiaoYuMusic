@@ -497,7 +497,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                             if (stopEnrich) return@forEach
                             val m = runCatching { cc.fornow.music.data.Identifier.identify(t) }.getOrNull()
                                 ?: return@forEach
-                            if (Enricher.apply(appCtx, t, m.candidate)) okC.incrementAndGet()
+                            if (Enricher.apply(appCtx, t, m.candidate)) {
+                                okC.incrementAndGet()
+                                // 已经识别并落库了：从补全队列里拿掉，否则下一阶段会用同一首
+                                // 再查一遍网（白费一轮请求），进度条的数字也跟着重复涨
+                                queue.remove(t)
+                            }
                         }
                     }
                     withContext(Dispatchers.IO) { MetaStore.flush() }

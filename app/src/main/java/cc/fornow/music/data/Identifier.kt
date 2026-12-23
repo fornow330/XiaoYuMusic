@@ -37,10 +37,13 @@ object Identifier {
         return out
     }
 
-    /** 判断这首歌是不是"连名字都没有" */
+    /**
+     * 判断这首歌是不是"连名字都没有"。
+     * 只看歌名：以前写成 标题未知 || 歌手未知，歌名好好的、只是歌手缺失的歌也算进来，
+     * 批量补全时那 80 首识别配额会被这批歌全吃掉，真正没名字的一首也轮不到。
+     */
     fun nameless(track: Track): Boolean =
-        track.meta?.title.isNullOrBlank() && isUnknown(track.title) ||
-            (track.meta?.artist.isNullOrBlank() && isUnknown(track.artist))
+        track.meta?.title.isNullOrBlank() && isUnknown(track.title)
 
     /** 识别一首：本地线索 -> 联网核对 -> 分数够才算认出来 */
     suspend fun identify(track: Track): Match? {
@@ -92,7 +95,10 @@ object Identifier {
             ) return null
             val major = head[3].toInt() and 0xff
             if (major !in 2..4) return null
-            val size = syncsafe(head, 6)
+            // 只有 v2.4 的标签长度是 syncsafe；v2.2/v2.3 是普通 32 位大端。
+            // 一律按 syncsafe 解会把 v2.3 的长度算得小很多，读到一半就 break，
+            // 于是「文件里明明写了歌名却识别不出来」——本应用自己写回用的正是 v2.3。
+            val size = if (major == 4) syncsafe(head, 6) else beInt(head, 6)
             if (size <= 0) return null
             val body = ByteArray(size.coerceAtMost(2_000_000))
             val read = raf.read(body)
