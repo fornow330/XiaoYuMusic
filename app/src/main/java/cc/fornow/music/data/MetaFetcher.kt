@@ -506,8 +506,15 @@ object MetaFetcher {
         if (qArtist.isNotBlank() && !isUnknown(qArtist)) {
             val nqa = norm(qArtist)
             val na = norm(artist)
-            if (na == nqa) s += 26
-            else if (na.contains(nqa) || nqa.contains(na)) s += 14
+            when {
+                na.isEmpty() -> {}          // 源没给歌手：只靠歌名+时长判断，不奖不罚
+                na == nqa -> s += 26
+                na.contains(nqa) || nqa.contains(na) -> s += 14
+                // 歌手完全不搭：以前这里不扣分，同名不同歌手的条目能拿 60+时长分
+                // 直接越过 45 分线，于是把别人的专辑/封面/年份补到这首上，
+                // 「信息补错了」多半就是这么来的。这里扣到连歌名满分都过不了线
+                else -> s -= 38
+            }
         }
 
         if (qDuration > 0 && duration > 0) {

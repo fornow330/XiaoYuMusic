@@ -354,13 +354,10 @@ object Dialogs {
             .setTitle("写入文件标签")
             .setMessage(summary)
             .setPositiveButton("写入") { _, _ ->
-                when {
-                    android.os.Build.VERSION.SDK_INT >= 30 -> requestWrite(track)
-                    // Android 10 没有 MediaStore 写请求，也不允许改写别的应用的文件
-                    android.os.Build.VERSION.SDK_INT == 29 ->
-                        toast(activity, "Android 10 不允许改写其它应用的音乐文件，请用 Android 11 以上再试")
-                    else -> requestWrite(track)
-                }
+                // 11 及以上走 MediaStore 写请求；10 及以下走存储写权限
+                // （清单里已声明 maxSdkVersion=29 并开了 requestLegacyExternalStorage，
+                //  以前这里对 Android 10 直接拒绝，明明能写却提示"不允许改写"）
+                requestWrite(track)
             }
             .setNegativeButton("取消", null)
             .show()

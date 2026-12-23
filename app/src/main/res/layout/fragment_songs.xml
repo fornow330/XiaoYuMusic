@@ -191,7 +191,7 @@
                 android:layout_marginTop="14dp"
                 android:gravity="center"
                 android:lineSpacingExtra="4dp"
-                android:text="还没有歌曲\n点「重新扫描」或去设置里调整过滤规则"
+                android:text="还没有歌曲\n去「文件夹」页点「重新扫描媒体库」，或到设置里调整过滤规则"
                 android:textColor="@color/textSub"
                 android:textSize="13sp" />
         </LinearLayout>

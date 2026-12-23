@@ -22,15 +22,16 @@ object EqPanel {
     private var bassWarned = false
 
     fun show(activity: AppCompatActivity) {
-        if (!Eq.ready) {
-            // 播放器还没起过音频会话时先挂一次
-            val p = PlayerHub.player(activity)
-            if (p.audioSessionId > 0) Eq.attach(p.audioSessionId)
+        // 只用已存在的播放器：以前这里调 PlayerHub.player()，没播过歌时为了"看一眼能不能用"
+        // 就顺手 new 了一条完整解码链（还占着音频资源），和项目里"别为了读状态创建播放器"相违
+        val existing = PlayerHub.exoOrNull
+        if (!Eq.ready && existing != null && existing.audioSessionId > 0) {
+            Eq.attach(existing.audioSessionId)
         }
         if (!Eq.ready) {
             Dialogs.toast(
                 activity,
-                if (PlayerHub.player(activity).audioSessionId <= 0)
+                if (existing == null || existing.audioSessionId <= 0)
                     "先随便放一首歌，音频会话建立后才能开均衡器"
                 else
                     "这台设备的系统没有提供可用的均衡器（部分机型会禁用 AudioEffect）"
