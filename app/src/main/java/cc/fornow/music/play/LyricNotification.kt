@@ -233,10 +233,11 @@ object LyricTicker {
     /** 当前应显示的歌词行：无时间轴歌词时给提示，不留空白正文 */
     fun lineOf(ctx: Context): String {
         val track = PlayerHub.current(ctx) ?: return "小羽音乐"
-        val key = track.path + "|" + (track.meta?.lyrics?.hashCode() ?: 0) + "|" + (track.meta?.lyrOffsetMs ?: 0)
-        if (key != linesKey) {
-            linesKey = key
-            lines = Lyrics.parseCached(track.meta?.lyrics)
+        // 同桌面歌词：键用歌词原文，别用 hashCode——撞哈希时通知栏会一直滚上一首的词
+        val raw = track.meta?.lyrics
+        if (raw != linesKey) {
+            linesKey = raw
+            lines = Lyrics.parseCached(raw)
         }
         if (lines.isEmpty()) {
             // 有纯文本歌词只是没有时间轴，说"暂无歌词"会让人以为补全没生效

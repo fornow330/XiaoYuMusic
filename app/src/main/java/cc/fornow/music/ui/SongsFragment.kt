@@ -420,24 +420,30 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         viewLifecycleOwner.lifecycleScope.launch {
             val changed = java.util.concurrent.atomic.AtomicBoolean(false)
             val queue = java.util.concurrent.ConcurrentLinkedQueue(todo)
-            coroutineScope {
-                repeat(3) {
-                    launch(Dispatchers.IO) {
-                        // 只读这个 volatile 标记：isAdded 是 Fragment 的主线程状态，
-                        // 在 IO 线程里读既不准也不该读
-                        while (!enrichStop) {
-                            val t = queue.poll() ?: break
-                            if (Enricher.autoEnrich(appCtx, t)) changed.set(true)
+            // 整个流程包在 try/finally 里：切页签/开播放页会让这个 lifecycleScope 取消，
+            // 以前 autoRunning 只在正常跑完才复位，被取消就永远停在 true，
+            // 之后自动补全再也不会启动（页面是 show/hide 复用，不会重建 Fragment）
+            try {
+                coroutineScope {
+                    repeat(3) {
+                        launch(Dispatchers.IO) {
+                            // 只读这个 volatile 标记：isAdded 是 Fragment 的主线程状态，
+                            // 在 IO 线程里读既不准也不该读
+                            while (!enrichStop) {
+                                val t = queue.poll() ?: break
+                                if (Enricher.autoEnrich(appCtx, t)) changed.set(true)
+                            }
                         }
                     }
                 }
-            }
-            autoRunning = false
-            withContext(Dispatchers.IO) { MetaStore.flush() }
-            if (changed.get() && isAdded) {
-                // refreshMeta 会整表重排，别在主线程做
-                withContext(Dispatchers.IO) { Library.refreshMeta() }
-                if (isAdded) applyFilter()
+                withContext(Dispatchers.IO) { MetaStore.flush() }
+                if (changed.get() && isAdded) {
+                    // refreshMeta 会整表重排，别在主线程做
+                    withContext(Dispatchers.IO) { Library.refreshMeta() }
+                    if (isAdded) applyFilter()
+                }
+            } finally {
+                autoRunning = false
             }
         }
     }

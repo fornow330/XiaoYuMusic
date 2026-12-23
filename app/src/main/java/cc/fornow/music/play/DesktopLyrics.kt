@@ -221,10 +221,13 @@ object DesktopLyrics {
             }
             return
         }
-        val key = track.path + "|" + (track.meta?.lyrics?.hashCode() ?: 0) + "|" + (track.meta?.lyrOffsetMs ?: 0)
-        if (key != linesKey) {
-            linesKey = key
-            lines = Lyrics.parseCached(track.meta?.lyrics)
+        // 键直接用歌词原文：以前用 hashCode 拼键，两份不同歌词撞哈希时
+        // 这里会继续用上一首的解析结果，浮窗就滚着别人的词（偏移也在 pos 里单独算，
+        // 放进键里只会让每次校准都白重解析一遍）
+        val raw = track.meta?.lyrics
+        if (raw != linesKey) {
+            linesKey = raw
+            lines = Lyrics.parseCached(raw)
         }
         val text = if (lines.isEmpty()) {
             "♪ ${track.displayTitle} - ${track.displayArtist}"
@@ -243,8 +246,10 @@ object DesktopLyrics {
         if (text != lastText) {
             lastText = text
             tv.text = text
-            applyColor(tv, track)
         }
+        // 取色不要跟着"文字变没变"走：切到另一首歌时若当前句文字恰好一样
+        // （都是「♪ 前奏」或同一句副歌），颜色就会停在上一首的
+        applyColor(tv, track)
     }
 
     /** 取色只在换歌时算一次，别每 500ms 解一遍封面 */

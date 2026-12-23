@@ -502,6 +502,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                                 // 已经识别并落库了：从补全队列里拿掉，否则下一阶段会用同一首
                                 // 再查一遍网（白费一轮请求），进度条的数字也跟着重复涨
                                 queue.remove(t)
+                                // 这一首也算处理完了：这里不计数的话，收尾提示会是
+                                // 「成功 30 / 50 首」，剩下 20 首像凭空消失了
+                                doneC.incrementAndGet()
                             }
                         }
                     }
