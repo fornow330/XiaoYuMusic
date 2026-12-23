@@ -284,9 +284,18 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
      * allowed 用路径集合一次建好，避免每首走一遍 List.contains 变成 O(n²)。
      */
     private fun baseList(allowed: Set<String>): List<Track> = when (filterKind) {
-        1 -> Collect.favoriteTracks().filter { allowed.contains(it.path) }
-        2 -> (filterPlaylist?.let { Collect.tracksOf(it) } ?: emptyList())
-            .filter { allowed.contains(it.path) }
+        // 收藏页/歌单页以前直接拿 Collect 里的顺序，于是顶部的排序按钮在这两页完全没反应；
+        // 而且 Collect 里存的是自己的 Track 实例，补全后的新标题/封面到不了列表。
+        // 改成"按 Library.tracks 的顺序过滤"，顺序跟着排序走、实例也是新的，还是一次遍历
+        1 -> {
+            val favs = Collect.favoriteTracks().mapTo(HashSet()) { it.path }
+            Library.tracks.filter { allowed.contains(it.path) && favs.contains(it.path) }
+        }
+        2 -> {
+            val inList = (filterPlaylist?.let { Collect.tracksOf(it) } ?: emptyList())
+                .mapTo(HashSet()) { it.path }
+            Library.tracks.filter { allowed.contains(it.path) && inList.contains(it.path) }
+        }
         else -> Library.tracks
     }
 

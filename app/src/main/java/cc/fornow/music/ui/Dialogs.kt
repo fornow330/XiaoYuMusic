@@ -143,7 +143,8 @@ object Dialogs {
             .setItems(labels) { _, which ->
                 val v = speeds[which]
                 App.settings.playbackSpeed = v
-                runCatching { PlayerHub.player(activity).setPlaybackSpeed(v) }
+                // 只改速度不必把播放器建出来：没有播放器时，下次创建会自己按设置设好
+                runCatching { PlayerHub.exoOrNull?.setPlaybackSpeed(v) }
                 toast(
                     activity,
                     if (v == 1f) "已恢复原速"
@@ -343,14 +344,20 @@ object Dialogs {
             append("会把以下信息写入文件本身（ID3v2.3")
             if (coverOk) append("，含封面")
             append("）：\n\n")
-            append("歌名：").append(track.displayTitle).append('\n')
+            // 这里和真正落盘的规则保持一致：没有真歌名就不写歌名，
+            // 不能把「displayTitle 兜底出来的文件名」写进摘要，否则会让人以为歌名会被改成文件名
+            val wTitle = has.title?.takeIf { !isUnknown(it) }
+                ?: track.title.takeIf { !isUnknown(it) }
+            if (wTitle.isNullOrBlank()) append("歌名：（不改，保留文件里原有的）").append('\n')
+            else append("歌名：").append(wTitle).append('\n')
             if (!isUnknown(track.displayArtist)) append("艺术家：").append(track.displayArtist).append('\n')
             if (!isUnknown(track.displayAlbum)) append("专辑：").append(track.displayAlbum).append('\n')
             if (track.displayYear > 0) append("年份：").append(track.displayYear).append('\n')
             // 曲风在写入判断里算"有信息"，摘要里不列出来就会出现"会写入以下信息"却一条都看不到
             if (track.displayGenre.isNotBlank()) append("曲风：").append(track.displayGenre).append('\n')
             if (coverOk) append("封面：会嵌入文件\n")
-            append("\n这会在原 MP3 上重写标签，文件内容（音频）不变。")
+            append("\n文件里的其它信息（作曲、编曲、内嵌歌词等）会原样保留。")
+            append("\n音频内容不做任何改动。")
         }
         MaterialAlertDialogBuilder(activity)
             .setTitle("写入文件标签")

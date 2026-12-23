@@ -38,8 +38,11 @@ object TagWriter {
                 ?: return@withContext "读不到文件，可能已被移动或删除"
             if (original.isEmpty()) return@withContext "文件是空的，已跳过"
             val cover = track.meta?.coverPath?.let { File(it) }?.takeIf { it.isFile }?.readBytes()
-            val tag = buildTag(track, cover)
-            val payload = stripOldTag(original)
+            // 旧标签要拆成「音频正文」+「原来的其它帧」：只留正文的话，
+            // 作曲/编曲/专辑艺术家/BPM/内嵌歌词这些用户文件里本来就有的信息会被一并抹掉
+            val old = splitOldTag(original)
+            val tag = buildTag(track, cover, old.frames)
+            val payload = old.payload
             val out = ByteArrayOutputStream(tag.size + payload.size)
             out.write(tag)
             out.write(payload)
@@ -76,14 +79,28 @@ object TagWriter {
         else -> "image/jpeg"
     }
 
-    private fun buildTag(track: Track, cover: ByteArray?): ByteArray {
+    private fun buildTag(
+        track: Track,
+        cover: ByteArray?,
+        oldFrames: List<Pair<String, ByteArray>>
+    ): ByteArray {
         val frames = ByteArrayOutputStream()
+        // 只在真的有值时才算"我改过这一帧"：没值就不写，旧帧原样保留
+        val written = HashSet<String>()
         fun text(id: String, value: String?) {
             if (value.isNullOrBlank()) return
             frames.write(frame(id, encodeText(value)))
+            written.add(id)
         }
-        text("TIT2", track.meta?.title ?: track.displayTitle)
-        text("TPE1", track.meta?.artist?.takeIf { !cc.fornow.music.util.isUnknown(it) } ?: track.displayArtist.takeIf { !cc.fornow.music.util.isUnknown(it) })
+        // 歌名不能用 displayTitle 兜底：那是"meta 没有就退到文件名"，
+        // 一旦写进文件，文件名（常常是「02 - 某某 (320k)」）就成了永久的歌名。
+        // 这里没有真歌名就不写 TIT2，旧标签里原来的歌名因此得以保留。
+        text(
+            "TIT2",
+            track.meta?.title?.takeIf { !cc.fornow.music.util.isUnknown(it) }
+                ?: track.title.takeIf { !cc.fornow.music.util.isUnknown(it) }
+        )
+        text("TPE1", track.meta?.artist?.takeIf { !cc.fornow.music.util.isUnknown(it) } ?: track.artist.takeIf { !cc.fornow.music.util.isUnknown(it) })
         text("TALB", track.meta?.album?.takeIf { !cc.fornow.music.util.isUnknown(it) } ?: track.album.takeIf { !cc.fornow.music.util.isUnknown(it) })
         val year = track.displayYear
         if (year > 0) text("TYER", year.toString())
@@ -97,6 +114,12 @@ object TagWriter {
             apic.write(0x00)                       // 描述为空
             apic.write(cover)
             frames.write(frame("APIC", apic.toByteArray()))
+            written.add("APIC")
+        }
+        // 把我们没改的旧帧接在后面（旧封面在新封面缺失时也留着）
+        for ((id, data) in oldFrames) {
+            if (id in written) continue
+            frames.write(frame(id, data))
         }
         val body = frames.toByteArray()
         val header = ByteArrayOutputStream()
@@ -137,11 +160,17 @@ object TagWriter {
         (v and 0xFF).toByte()
     )
 
-    /** 剥掉开头已有的 ID3v2（含 2.4 的 footer），否则会叠成两层标签 */
-    private fun stripOldTag(b: ByteArray): ByteArray {
-        if (b.size < 10) return b
+    private class OldTag(
+        val payload: ByteArray,
+        /** 原标签里的帧：id -> 帧体（不含 10 字节帧头），我们没改写的帧要带回去 */
+        val frames: List<Pair<String, ByteArray>>
+    )
+
+    /** 剥掉开头已有的 ID3v2（含 2.4 的 footer）并解出原有帧，否则会叠成两层标签 */
+    private fun splitOldTag(b: ByteArray): OldTag {
+        if (b.size < 10) return OldTag(b, emptyList())
         if (b[0] != 'I'.code.toByte() || b[1] != 'D'.code.toByte() || b[2] != '3'.code.toByte()) {
-            return stripId3v1(b)
+            return OldTag(stripId3v1(b), emptyList())
         }
         val major = b[3].toInt() and 0xFF
         val flags = b[5].toInt() and 0xFF
@@ -161,9 +190,45 @@ object TagWriter {
         if (flags and 0x10 != 0) end += 10          // footer present
         // 只有标签、没有音频数据（end 正好到文件尾）时，把整个文件当 payload 会让新标签
         // 后面再接一份旧标签，老播放器读到的是旧歌名，看起来像"写入没生效"
-        if (end == b.size) return ByteArray(0)
-        if (end <= 0 || end > b.size) return b
-        return stripId3v1(b.copyOfRange(end, b.size))
+        if (end == b.size) return OldTag(ByteArray(0), parseFrames(b, 10, end, major))
+        if (end <= 0 || end > b.size) return OldTag(b, emptyList())
+        val frames = runCatching { parseFrames(b, 10, end, major) }.getOrDefault(emptyList())
+        return OldTag(stripId3v1(b.copyOfRange(end, b.size)), frames)
+    }
+
+    /**
+     * 把旧标签里的帧读出来。v2.3 用普通 32 位帧长，v2.4 用 syncsafe；
+     * v2.2 的帧 ID 只有 3 个字符、格式也对不上，整体不保留（太老的标签，留了反而写坏）。
+     * 解析失败的帧直接丢弃，绝不让半个帧进新标签。
+     */
+    private fun parseFrames(b: ByteArray, from: Int, to: Int, major: Int): List<Pair<String, ByteArray>> {
+        if (major < 3) return emptyList()
+        val out = ArrayList<Pair<String, ByteArray>>()
+        var p = from
+        val limit = minOf(to, b.size)
+        while (p + 10 <= limit) {
+            // 帧 ID 必须是 4 个非 0 的 ASCII 可打印字符，否则说明已经走到填充区
+            var ok = true
+            for (i in 0 until 4) {
+                val c = b[p + i].toInt() and 0xFF
+                if (c == 0 || c < 0x41 || c > 0x5A) { ok = false; break }
+            }
+            if (!ok) break
+            val id = String(b, p, 4, Charsets.ISO_8859_1)
+            val plain = ((b[p + 4].toInt() and 0xFF) shl 24) or ((b[p + 5].toInt() and 0xFF) shl 16) or
+                ((b[p + 6].toInt() and 0xFF) shl 8) or (b[p + 7].toInt() and 0xFF)
+            val sync = ((b[p + 4].toInt() and 0x7F) shl 21) or
+                ((b[p + 5].toInt() and 0x7F) shl 14) or
+                ((b[p + 6].toInt() and 0x7F) shl 7) or (b[p + 7].toInt() and 0x7F)
+            val fsize = if (major >= 4) sync else plain
+            if (fsize <= 0 || p + 10 + fsize > limit) break
+            // 带压缩/加密/分组/数据长度指示的帧，内容不是裸数据，原样搬进新标签会写坏，跳过
+            val fflags = ((b[p + 8].toInt() and 0xFF) shl 8) or (b[p + 9].toInt() and 0xFF)
+            if (fflags != 0) { p += 10 + fsize; continue }
+            out.add(id to b.copyOfRange(p + 10, p + 10 + fsize))
+            p += 10 + fsize
+        }
+        return out
     }
 
     /**
