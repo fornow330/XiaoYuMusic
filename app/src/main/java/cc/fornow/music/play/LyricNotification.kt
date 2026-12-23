@@ -107,10 +107,14 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
         // 系统通知里光秃秃的，锁屏也不显示专辑图
         if (track != null) {
             coverBitmap(ctx, track)?.let { b.setLargeIcon(it) }
-            runCatching {
-                val accent = cc.fornow.music.util.Skin.accentFor(ctx, track)
+            // 主线程绝不能在这里解码封面：缓存命中就用，没命中先用默认色，
+            // 并把计算丢到后台（歌词每换一行都会重建通知）
+            val accent = cc.fornow.music.util.Skin.peek(track)
+            if (accent != null) {
                 b.setColor(accent)
                 b.setColorized(true)
+            } else {
+                cc.fornow.music.util.Skin.prefetch(ctx, track)
             }
         }
         return b.build()

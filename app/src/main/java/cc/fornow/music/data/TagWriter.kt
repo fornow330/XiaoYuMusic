@@ -151,7 +151,10 @@ object TagWriter {
         val size = if (major == 2 || major >= 4) sync else plain
         var end = 10 + size
         if (flags and 0x10 != 0) end += 10          // footer present
-        if (end <= 0 || end >= b.size) return b
+        // 只有标签、没有音频数据（end 正好到文件尾）时，把整个文件当 payload 会让新标签
+        // 后面再接一份旧标签，老播放器读到的是旧歌名，看起来像"写入没生效"
+        if (end == b.size) return ByteArray(0)
+        if (end <= 0 || end > b.size) return b
         return stripId3v1(b.copyOfRange(end, b.size))
     }
 

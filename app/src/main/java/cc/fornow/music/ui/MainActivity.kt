@@ -102,14 +102,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 通知栏/锁屏点了「喜欢」时，列表星标和迷你播放条要立刻跟上
-        cc.fornow.music.data.Collect.onFavoriteChanged = { path ->
-            runOnUiThread {
-                lastFavPath = path
-                // 批量收藏（多选几百首）时逐首刷整表会卡：合并成 200ms 一次
-                favRefresh.removeCallbacks(favRefreshRunnable)
-                favRefresh.postDelayed(favRefreshRunnable, 200)
-            }
-        }
+        cc.fornow.music.data.Collect.onFavoriteChanged = favCallback
 
         miniPlayer.setOnClickListener { openPlayer() }
         miniCover.setOnClickListener { openPlayer() }
@@ -182,6 +175,15 @@ class MainActivity : AppCompatActivity() {
 
     private val favRefresh = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastFavPath: String? = null
+    /** 存成字段：注销时按引用比较，别把重建后新实例刚挂上的回调清掉 */
+    private val favCallback: (String) -> Unit = { path ->
+        runOnUiThread {
+            lastFavPath = path
+            // 批量收藏（多选几百首）时逐首刷整表会卡：合并成 200ms 一次
+            favRefresh.removeCallbacks(favRefreshRunnable)
+            favRefresh.postDelayed(favRefreshRunnable, 200)
+        }
+    }
     private val favRefreshRunnable = Runnable {
         notifySongsChanged()
         if (PlayerHub.current(this@MainActivity)?.path == lastFavPath) updateMini()
@@ -189,8 +191,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         favRefresh.removeCallbacks(favRefreshRunnable)
-        // 回调闭包抓着 Activity，不注销的话旋转/退出后旧界面会被回调到
-        cc.fornow.music.data.Collect.onFavoriteChanged = null
+        // 回调闭包抓着 Activity，不注销的话旋转/退出后旧界面会被回调到。
+        // 只注销"自己挂的那一个"：新实例先 onCreate 挂好、旧实例后 onDestroy 的情况下，
+        // 无条件置空会把新界面的回调清掉，收藏星标就再也不刷新了
+        if (cc.fornow.music.data.Collect.onFavoriteChanged === favCallback) {
+            cc.fornow.music.data.Collect.onFavoriteChanged = null
+        }
         super.onDestroy()
     }
 

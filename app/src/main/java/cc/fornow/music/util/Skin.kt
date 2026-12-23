@@ -7,7 +7,7 @@ import android.graphics.Color
 import android.net.Uri
 import cc.fornow.music.data.Track
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.launch
 
 /**
  * 从封面取主色做皮肤色。
@@ -19,17 +19,44 @@ object Skin {
     /** 默认强调色，和主题里的 accent 一致 */
     const val DEFAULT = 0xFFB6A2FF.toInt()
 
-    private val cache = ConcurrentHashMap<String, Int>()
+    /** LRU，最多留 256 个。以前是"超过 2000 就整表 clear"，大库补全后会反复清空，
+     *  刚算过的歌又要重新解码一遍，通知/播放页来回闪 */
+    private val cache = object : LinkedHashMap<String, Int>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean =
+            size > 256
+    }
+    /** 已经在后台算过的键，避免每次重建通知都重复排队 */
+    private val pending = java.util.Collections.synchronizedSet(HashSet<String>())
 
     fun accentFor(ctx: Context, track: Track?): Int {
         if (track == null) return DEFAULT
         val key = keyOf(track)
-        cache[key]?.let { return it }
+        synchronized(cache) { cache[key] }?.let { return it }
         val color = compute(ctx, track)
-        // 键里带封面路径，每次补全都会生成新路径；几千首歌跑几轮下来这表只增不减
-        if (cache.size > 2000) cache.clear()
-        cache[key] = color
+        synchronized(cache) { cache[key] = color }
         return color
+    }
+
+    /** 只查缓存，绝不做解码：通知栏重建时在主线程调它，不能读文件 */
+    fun peek(track: Track?): Int? {
+        if (track == null) return null
+        return synchronized(cache) { cache[keyOf(track)] }
+    }
+
+    /** 后台算一次主色并放进缓存（算完不回调，界面下次刷新自然拿到） */
+    fun prefetch(ctx: Context, track: Track?) {
+        if (track == null) return
+        val key = keyOf(track)
+        synchronized(cache) { if (cache.containsKey(key)) return }
+        if (!pending.add(key)) return
+        cc.fornow.music.App.scope.launch {
+            try {
+                val c = compute(ctx, track)
+                synchronized(cache) { cache[key] = c }
+            } finally {
+                pending.remove(key)
+            }
+        }
     }
 
     private fun keyOf(t: Track): String = t.path + "|" + t.meta?.coverPath.orEmpty() + "|" + t.albumId
