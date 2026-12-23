@@ -53,6 +53,14 @@ object DesktopLyrics {
         if (!canDraw(ctx)) return false
         val c = ctx.applicationContext
         appCtx = c
+        // 上一次收起时留下的解析结果/取色键必须清掉：不清的话同一首歌重新打开时
+        // applyColor 会因为 key 没变直接 return，文字一直是白色，看起来像"主色不灵了"
+        linesKey = null
+        lines = emptyList()
+        lastText = null
+        colorKey = null
+        lastScreenW = 0
+        lastScreenH = 0
         val manager = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         val tv = TextView(c).apply {
@@ -163,6 +171,7 @@ object DesktopLyrics {
         linesKey = null
         lines = emptyList()
         lastText = null
+        colorKey = null
         lastScreenW = 0
         lastScreenH = 0
         if (v != null && m != null) runCatching { m.removeView(v) }
@@ -221,7 +230,8 @@ object DesktopLyrics {
             "♪ ${track.displayTitle} - ${track.displayArtist}"
         } else {
             // 偏移为正 = 歌词提前，于是用「位置 - 偏移」去比对时间轴
-            val pos = PlayerHub.player(ctx).currentPosition - (track.meta?.lyrOffsetMs ?: 0)
+            // 只用已存在的播放器：浮窗在跑时这里必然有播放器，但不要为了读位置创建它
+            val pos = (PlayerHub.exoOrNull?.currentPosition ?: 0L) - (track.meta?.lyrOffsetMs ?: 0)
             val idx = Lyrics.indexAt(lines, pos)
             // 还没到第一句时显示「♪ 前奏」：以前这里退成第一句歌词，一开播就把第一句
             // 一直挂着，用户会以为歌词不滚（通知栏那边是「♪ 前奏」，两处也对不上）

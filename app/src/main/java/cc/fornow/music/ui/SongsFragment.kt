@@ -194,9 +194,13 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
 
     private fun refreshSongInfo() {
         if (!isAdded) return
-        Library.refreshMeta()
-        applyData()
-        Dialogs.toast(requireContext(), "歌曲信息已刷新：${Library.tracks.size} 首")
+        // 重读补全记录 + 整表按当前排序重排，几千首时放主线程会明显卡一下
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) { Library.refreshMeta() }
+            if (!isAdded) return@launch
+            applyData()
+            Dialogs.toast(requireContext(), "歌曲信息已刷新：${Library.tracks.size} 首")
+        }
     }
 
     private fun scan() {
@@ -413,8 +417,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             autoRunning = false
             withContext(Dispatchers.IO) { MetaStore.flush() }
             if (changed.get() && isAdded) {
-                Library.refreshMeta()
-                applyFilter()
+                // refreshMeta 会整表重排，别在主线程做
+                withContext(Dispatchers.IO) { Library.refreshMeta() }
+                if (isAdded) applyFilter()
             }
         }
     }

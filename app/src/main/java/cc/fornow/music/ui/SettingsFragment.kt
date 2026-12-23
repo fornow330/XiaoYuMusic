@@ -505,8 +505,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                             }
                         }
                     }
-                    withContext(Dispatchers.IO) { MetaStore.flush() }
-                    Library.refreshMeta()
+                    withContext(Dispatchers.IO) {
+                        MetaStore.flush()
+                        // 重读补全结果 + 按当前排序重排 + 重算文件夹，几千首时不能压在主线程
+                        Library.refreshMeta()
+                    }
                 }
                 // 3 路并发：瓶颈在网络查询，串行跑几百首太慢
                 coroutineScope {
@@ -541,10 +544,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 enrichDlg = null
                 enrichJob = null
                 // 中途停止/切页签时协程是"取消"结束的，后面的 refreshMeta() 会被跳过，
-                // 已经补好的那几十首标题封面在列表里就还是旧的。这里兜一次（幂等、很轻）
-                runCatching { Library.refreshMeta() }
+                // 已经补好的那几十首标题封面在列表里就还是旧的。这里兜一次（幂等）
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    runCatching { Library.refreshMeta() }
+                }
             }
-            Library.refreshMeta()
+            withContext(Dispatchers.IO) { Library.refreshMeta() }
             if (isAdded) {
                 updateLibInfo()
                 val done = doneC.get()

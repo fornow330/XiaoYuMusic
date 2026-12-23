@@ -45,8 +45,17 @@ object Library {
     @Synchronized
     fun scan(ctx: Context, settings: Settings): Boolean {
         val all = queryAll(ctx)
-        permissionDenied = all == null
-        val list = all ?: emptyList()
+        if (all == null) {
+            // 没权限/查询抛异常时直接返回：以前这里会把 allTracks、tracks、folders
+            // 全刷成空列表，用户临时关一次权限再回来，歌曲页、收藏页、文件夹页就全空了
+            // （收藏和歌单本身还在，但列表显示成"没有歌曲"，看着像数据丢了）
+            permissionDenied = true
+            scannedOnce = true
+            Log.w(TAG, "scan: query failed, keep previous ${allTracks.size} tracks")
+            return false
+        }
+        permissionDenied = false
+        val list = all
         val metas = MetaStore.all()
         list.forEach { it.meta = metas[it.path] }
         allTracks = list

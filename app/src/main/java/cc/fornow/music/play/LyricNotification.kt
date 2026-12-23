@@ -243,7 +243,7 @@ object LyricTicker {
             return if (track.meta?.lyrics.isNullOrBlank()) "♪ 暂无歌词"
             else "♪ ${track.displayTitle}"
         }
-        val pos = PlayerHub.player(ctx).currentPosition - (track.meta?.lyrOffsetMs ?: 0)
+        val pos = (PlayerHub.exoOrNull?.currentPosition ?: 0L) - (track.meta?.lyrOffsetMs ?: 0)
         val idx = Lyrics.indexAt(lines, pos)
         return when {
             idx < 0 -> "♪ 前奏"
