@@ -540,6 +540,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 runCatching { dlg.dismiss() }
                 enrichDlg = null
                 enrichJob = null
+                // 中途停止/切页签时协程是"取消"结束的，后面的 refreshMeta() 会被跳过，
+                // 已经补好的那几十首标题封面在列表里就还是旧的。这里兜一次（幂等、很轻）
+                runCatching { Library.refreshMeta() }
             }
             Library.refreshMeta()
             if (isAdded) {

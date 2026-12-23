@@ -13,14 +13,17 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <!-- Android 10 以下把标签写回 MP3 文件需要它；10 及以上走 MediaStore 写请求 -->
+    <!-- Android 10 及以下把标签写回 MP3 文件需要它；11 及以上走 MediaStore 写请求。
+         以前写的是 maxSdkVersion=28，但代码在 SDK<30 时都会申请这个权限，
+         结果 Android 10 上权限根本没声明，申请必然被拒、写回永远失败 -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
+        android:maxSdkVersion="29" />
 
     <application
         android:name=".App"
         android:allowBackup="true"
+        android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

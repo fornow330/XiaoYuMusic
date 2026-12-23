@@ -103,12 +103,16 @@ object MetaFetcher {
         val first = if (cjk) lyricsNetEase(title, artist) else lrcLib(title, artist, album, durationSec)
         // 关键：先拿到的可能只有纯文本（没时间轴），那就不能再直接返回，
         // 否则滚动歌词/桌面歌词永远"没有歌词"。再用另一个源试一次时间轴版本。
-        if (!first?.synced.isNullOrBlank()) return@withContext first
+        // 第一源拿到时间轴也要先过滤占位：网易云对无版权/纯音乐会给
+        // 「[00:00.00] 纯音乐，请欣赏」这种带时间轴的假歌词，直接返回就会滚一行假词，
+        // 而且把后面的源全跳过了
+        val firstOk = first.dropPlaceholder()
+        if (!firstOk?.synced.isNullOrBlank()) return@withContext firstOk
         val second = if (cjk) lrcLib(title, artist, album, durationSec) else lyricsNetEase(title, artist)
         val synced = second?.synced?.ifBlank { null }
         val r = when {
-            synced != null -> Lyrics(second.plain?.ifBlank { null } ?: first?.plain, synced)
-            first != null -> first
+            synced != null -> Lyrics(second.plain?.ifBlank { null } ?: firstOk?.plain, synced)
+            firstOk != null -> firstOk
             else -> second
         }
         // 「纯音乐，请欣赏」这类占位文本带不带时间轴都不算歌词，否则播放页会滚一行假歌词

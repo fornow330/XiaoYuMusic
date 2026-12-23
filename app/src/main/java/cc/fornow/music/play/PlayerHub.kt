@@ -231,18 +231,11 @@ object PlayerHub {
         val m = queue.toMutableList()
         m.add(to, m.removeAt(from))
         if (p.shuffleModeEnabled) {
-            // 随机播放时时间线顺序是打乱的，moveMediaItem(from, to) 里的下标指的是
-            // "打乱后的第几个"，直接搬会搬错歌，内存队列和播放器就对不上了。
-            // 这种情况重建整条时间线，并把播放位置落回同一首歌。
-            val ctx = appCtx ?: return false
-            val curId = p.currentMediaItem?.mediaId
-            val pos = p.currentPosition
-            queue = m
-            val items = m.map { toMediaItem(ctx, it) }
-            val idx = items.indexOfFirst { it.mediaId == curId }.coerceAtLeast(0)
-            runCatching { p.setMediaItems(items, idx, pos) }
-            runCatching { p.prepare() }
-            return true
+            // 随机播放时时间线顺序是打乱的，moveMediaItem 的下标指的是"打乱后的第几个"，
+            // 直接搬会搬错歌。以前这里是重建整条时间线（setMediaItems + prepare），
+            // 结果一拖动当前曲就重新缓冲、播放被打断。改成先关掉随机：关闭后时间线
+            // 立刻恢复成队列顺序，再按同一下标移动就对得上，播放也不会中断
+            p.shuffleModeEnabled = false
         }
         if (runCatching { p.moveMediaItem(from, to) }.isFailure) return false
         queue = m
