@@ -254,7 +254,12 @@ object PlayerHub {
         val p = exo ?: return false
         if (index !in queue.indices) return false
         if (queue.size <= 1) return false
-        if (runCatching { p.removeMediaItem(index) }.isFailure) return false
+        // 随机播放时时间线顺序和队列顺序不是一回事：按队列下标直接删会删掉另一首
+        // （和 moveInQueue 是同一类问题，之前只修了拖动排序）
+        val target = if (p.shuffleModeEnabled) {
+            timelineIndexOf(p, queue[index].path).takeIf { it >= 0 } ?: return false
+        } else index
+        if (runCatching { p.removeMediaItem(target) }.isFailure) return false
         val m = queue.toMutableList()
         m.removeAt(index)
         queue = m

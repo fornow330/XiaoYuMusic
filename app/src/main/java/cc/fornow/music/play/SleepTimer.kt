@@ -61,6 +61,9 @@ object SleepTimer {
         handler.removeCallbacks(fire)
         val c = appCtx ?: return
         PlayerHub.pause()
+        // 必须真正停掉交叉淡入淡出：只把音量设回 1，Fade 的 120ms ticker 下一轮
+        // 又会在"曲尾淡出"区间把音量摁回 0，用户第二天点播放是没声音的
+        Fade.stop()
         PlayerHub.exoOrNull?.volume = 1f
         Dialogs.toast(c, "睡眠定时结束，已暂停播放")
     }
@@ -83,10 +86,13 @@ object SleepTimer {
     }
 
     fun cancel() {
+        val wasFading = isFading
         deadline = 0L
         isFading = false
         handler.removeCallbacks(fadeTick)
         handler.removeCallbacks(fire)
+        // 渐弱被中途取消：音量要交回交叉淡入淡出，按当前播放位置重算
+        if (wasFading) Fade.refresh()
         PlayerHub.exoOrNull?.volume = 1f
     }
 }

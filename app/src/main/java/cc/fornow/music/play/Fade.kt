@@ -27,7 +27,8 @@ object Fade {
             }
             // 睡眠定时正在渐弱时让位：两个音量控制器抢同一个人会把音量弹回去
             if (SleepTimer.isFading) {
-                handler.postDelayed(this, 300)
+                // 让位期间暂停了就别再空转：恢复播放时 onIsPlayingChanged 会重新起表
+                if (p.isPlaying) handler.postDelayed(this, 300) else running = false
                 return
             }
             val fadeMs = App.settings.crossfadeSec * 1000L

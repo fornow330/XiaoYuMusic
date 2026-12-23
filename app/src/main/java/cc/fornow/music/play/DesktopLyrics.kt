@@ -223,8 +223,12 @@ object DesktopLyrics {
             // 偏移为正 = 歌词提前，于是用「位置 - 偏移」去比对时间轴
             val pos = PlayerHub.player(ctx).currentPosition - (track.meta?.lyrOffsetMs ?: 0)
             val idx = Lyrics.indexAt(lines, pos)
-            val line = if (idx >= 0) lines[idx].text else lines.firstOrNull()?.text.orEmpty()
-            line.ifBlank { "♪ ${track.displayTitle}" }
+            // 还没到第一句时显示「♪ 前奏」：以前这里退成第一句歌词，一开播就把第一句
+            // 一直挂着，用户会以为歌词不滚（通知栏那边是「♪ 前奏」，两处也对不上）
+            when {
+                idx < 0 -> "♪ 前奏"
+                else -> lines[idx].text.ifBlank { "♪ 间奏" }
+            }
         }
         if (text != lastText) {
             lastText = text
