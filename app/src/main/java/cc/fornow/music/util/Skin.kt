@@ -32,12 +32,8 @@ object Skin {
         if (track == null) return DEFAULT
         val key = keyOf(track)
         synchronized(cache) { cache[key] }?.let { return it }
+        // 提取内嵌封面已在 compute 里排好了（accentFor / prefetch 都走 compute），这里只管缓存
         val color = compute(ctx, track)
-        // 没有封面可算多半是 Android 10+ 的本地歌：顺手排一次内嵌封面提取，
-        // 下一次换歌/重建通知就能拿到图和主色，不用等用户先去列表里滑一遍
-        if (color == DEFAULT && track.meta?.coverPath.isNullOrBlank()) {
-            Covers.ensureAsync(ctx, track)
-        }
         synchronized(cache) { cache[key] = color }
         return color
     }
@@ -67,7 +63,13 @@ object Skin {
     private fun keyOf(t: Track): String = t.path + "|" + t.meta?.coverPath.orEmpty() + "|" + t.albumId
 
     private fun compute(ctx: Context, track: Track): Int {
-        val bmp = loadBitmap(ctx, track) ?: return DEFAULT
+        val bmp = loadBitmap(ctx, track) ?: run {
+            // 走到这里是"真的没有封面可算"（Android 10+ 的本地歌还没抽出内嵌封面）：
+            // 排一次提取，下次重建通知/换歌就算得出主色。原来只有 accentFor 会排，
+            // prefetch（通知栏最先走的那条）永远拿不到
+            if (track.meta?.coverPath.isNullOrBlank()) Covers.ensureAsync(ctx, track)
+            return DEFAULT
+        }
         return try {
             dominant(bmp) ?: DEFAULT
         } catch (e: Exception) {

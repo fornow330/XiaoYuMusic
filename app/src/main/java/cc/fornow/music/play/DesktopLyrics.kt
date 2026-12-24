@@ -191,9 +191,10 @@ object DesktopLyrics {
     private val ticker = object : Runnable {
         override fun run() {
             val c = appCtx ?: return
-            update(c)
-            // 没在播也继续挂着（暂停时停在那一句），别自己消失
-            handler.postDelayed(this, 500)
+            // 这里一旦抛异常，下面那句 postDelayed 就不会执行，ticker 链断掉，
+            // 浮窗从此永远停在某一句——异常吞掉也要把下一次排上
+            runCatching { update(c) }
+            if (view != null) handler.postDelayed(this, 500)
         }
     }
 

@@ -105,8 +105,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // 正在播放就继续；已暂停还从最近任务划掉，就收掉通知和服务
-        if (!PlayerHub.isPlayingNow()) stopSelf()
+        // 正在播放就继续；已暂停还从最近任务划掉，就收掉通知和服务。
+        // 用 isActiveNow 而不是 isPlayingNow：缓冲中 isPlaying 还是 false，
+        // 划掉任务的瞬间正在缓冲，服务会被收掉、音乐直接断
+        if (!PlayerHub.isActiveNow()) stopSelf()
     }
 
     override fun onDestroy() {
