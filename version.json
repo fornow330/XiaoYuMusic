@@ -1,10 +1,10 @@
 {
-  "versionCode": 53,
-  "versionName": "0.5.20",
+  "versionCode": 54,
+  "versionName": "0.5.21",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "补全元数据存储 all() 改为版本化快照，点收藏/刷新不再整表复制几千条",
-    "抓完歌词立刻落盘（之前只走 400ms 合并写，抓完马上切歌可能白抓）",
-    "「用本地线索」换掉歌名/歌手时清掉旧歌词与偏移，避免播放页滚另一首歌的词"
+    "修复 Android 10+ 本地歌封面/皮肤主色一直取不到：albumart 表已被系统移除，改从音频文件抽内嵌封面",
+    "抽到的内嵌封面按歌缓存并在启动时按数量封顶回收，不会无限占空间",
+    "播放页歌词打开时，返回键/返回手势先收起歌词页，不再直接退出播放页"
   ]
 }

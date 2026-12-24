@@ -33,6 +33,11 @@ object Skin {
         val key = keyOf(track)
         synchronized(cache) { cache[key] }?.let { return it }
         val color = compute(ctx, track)
+        // 没有封面可算多半是 Android 10+ 的本地歌：顺手排一次内嵌封面提取，
+        // 下一次换歌/重建通知就能拿到图和主色，不用等用户先去列表里滑一遍
+        if (color == DEFAULT && track.meta?.coverPath.isNullOrBlank()) {
+            Covers.ensureAsync(ctx, track)
+        }
         synchronized(cache) { cache[key] = color }
         return color
     }

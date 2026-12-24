@@ -1,13 +1,150 @@
 package cc.fornow.music.util
 
+import android.content.ContentUris
+import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Size
 import android.widget.ImageView
 import cc.fornow.music.R
 import cc.fornow.music.data.Track
 import coil.load
 import java.io.File
+import java.util.concurrent.Executors
 
 object Covers {
+
+    /**
+     * Android 10 起 MediaProvider 把 albumart 子表删掉了，
+     * `content://media/external/audio/albumart/<albumId>` 在 10+ 上必然拿不到图。
+     * 也就是没联网补全过的本地歌，封面和皮肤主色一直是默认图——这正是"好多歌封面取不到"的根。
+     * 现在 10+ 改用 ContentResolver.loadThumbnail 从音频文件本身抽内嵌封面，
+     * 抽到的压成 jpg 放私有目录，Coil 按文件加载（还能吃到它自己的磁盘缓存）。
+     */
+    private const val BUSY = 1
+    private const val FAIL = 2
+
+    private var dir: File? = null
+    private val lock = Any()
+
+    /** 1=提取中，2=已试过没抽到（别反复读文件） */
+    private val state = HashMap<String, Int>()
+    private val waiters = HashMap<String, MutableList<(File?) -> Unit>>()
+    private val memCache = object : LinkedHashMap<String, File>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, File>?): Boolean =
+            size > 200
+    }
+    private val exec = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "cover-embed").apply { isDaemon = true }
+    }
+
+    fun init(ctx: Context) {
+        dir = File(ctx.filesDir, "covers").apply { runCatching { mkdirs() } }
+        // 抽出来的内嵌封面是按歌累积的，删歌后没人回收就会一直涨。
+        // 启动时在后台按数量封顶（留最新的 1000 张），不必反查每首歌还在不在
+        runCatching { exec.execute { sweep() } }
+    }
+
+    private fun sweep() {
+        val d = dir ?: return
+        val files = d.listFiles { f -> f.name.startsWith("auto_") && f.name.endsWith(".jpg") } ?: return
+        if (files.size <= 1200) return
+        val waste = files.sortedBy { it.lastModified() }.take(files.size - 1000)
+        val gone = waste.mapTo(HashSet()) { it.absolutePath }
+        synchronized(memCache) {
+            val it = memCache.entries.iterator()
+            while (it.hasNext()) if (it.next().value.absolutePath in gone) it.remove()
+        }
+        gone.forEach { p -> runCatching { File(p).delete() } }
+    }
+
+    private fun autoPath(track: Track): File? {
+        val d = dir ?: return null
+        return File(d, "auto_" + md5(track.path) + ".jpg")
+    }
+
+    /** 只查内存和文件是否存在，绝不读标签：列表 onBind 会高频调它 */
+    fun cached(track: Track): File? {
+        synchronized(memCache) { memCache[track.path] }?.let { if (it.exists()) return it }
+        val f = autoPath(track) ?: return null
+        if (f.exists() && f.length() > 512) {
+            synchronized(memCache) { memCache[track.path] = f }
+            return f
+        }
+        return null
+    }
+
+    /** 后台抽一次内嵌封面，抽到就回调（回调在后台线程，调用方自己 post 回主线程） */
+    fun ensureAsync(ctx: Context, track: Track, onReady: ((File?) -> Unit)? = null) {
+        if (Build.VERSION.SDK_INT < 29 || track.id <= 0) {
+            onReady?.invoke(null)
+            return
+        }
+        cached(track)?.let { onReady?.invoke(it); return }
+        val key = track.path
+        val act = synchronized(lock) {
+            when (state[key]) {
+                FAIL -> -1
+                BUSY -> {
+                    if (onReady != null) waiters.getOrPut(key) { mutableListOf() }.add(onReady)
+                    0
+                }
+                else -> {
+                    state[key] = BUSY
+                    if (onReady != null) waiters.getOrPut(key) { mutableListOf() }.add(onReady)
+                    1
+                }
+            }
+        }
+        if (act == -1) { onReady?.invoke(null); return }
+        if (act == 0) return
+        val app = ctx.applicationContext
+        exec.execute {
+            val f = runCatching { extract(app, track) }.getOrNull()
+            val cbs = synchronized(lock) {
+                state[key] = if (f != null) 0 else FAIL
+                waiters.remove(key)
+            } ?: emptyList()
+            cbs.forEach { cb -> runCatching { cb(f) } }
+        }
+    }
+
+    private fun extract(ctx: Context, track: Track): File? {
+        val uri = ContentUris.withAppendedId(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id
+        )
+        val bmp: Bitmap = try {
+            ctx.contentResolver.loadThumbnail(uri, Size(512, 512), null)
+        } catch (e: Exception) {
+            return null
+        }
+        // 没有内嵌封面的文件，系统只会给一张小尺寸的类型图标，不能当封面存下来
+        if (bmp.width < 120 || bmp.height < 120) {
+            bmp.recycle()
+            return null
+        }
+        val out = autoPath(track)
+        if (out == null) {
+            bmp.recycle()
+            return null
+        }
+        val tmp = File(out.parentFile, out.name + ".tmp")
+        return try {
+            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            if (out.exists()) out.delete()
+            if (tmp.renameTo(out)) {
+                synchronized(memCache) { memCache[track.path] = out }
+                out
+            } else null
+        } catch (e: Exception) {
+            null
+        } finally {
+            bmp.recycle()
+            runCatching { if (tmp.exists()) tmp.delete() }
+        }
+    }
 
     private fun albumArtUri(albumId: Long): Uri? {
         if (albumId <= 0) return null
@@ -22,21 +159,41 @@ object Covers {
             // 这种文件会让 Coil 报错后显示默认图，反而盖住了本来可用的专辑内嵌封面
             if (f.exists() && f.length() > 512) return f
         }
+        if (Build.VERSION.SDK_INT >= 29) return cached(track)
         return albumArtUri(track.albumId)
     }
 }
 
 fun ImageView.loadCover(track: Track?) {
-    val src = track?.let { Covers.source(it) }
-    if (src == null) {
-        setImageDrawable(null)
+    if (track == null) {
+        tag = null
         this.load(R.drawable.bg_cover)
         return
     }
-    this.load(src) {
-        crossfade(180)
-        placeholder(R.drawable.bg_cover)
-        error(R.drawable.bg_cover)
-        fallback(R.drawable.bg_cover)
+    // 列表会复用 ImageView：异步封面回来时先比对 tag，别把上一首的图贴到这一行
+    tag = track.path
+    val src = Covers.source(track)
+    if (src != null) {
+        this.load(src) {
+            crossfade(180)
+            placeholder(R.drawable.bg_cover)
+            error(R.drawable.bg_cover)
+            fallback(R.drawable.bg_cover)
+        }
+        return
+    }
+    this.load(R.drawable.bg_cover)
+    if (Build.VERSION.SDK_INT < 29) return
+    val want = track.path
+    Covers.ensureAsync(context.applicationContext, track) { f ->
+        if (f != null) post {
+            if (tag == want && f.exists()) {
+                load(f) {
+                    crossfade(180)
+                    error(R.drawable.bg_cover)
+                    fallback(R.drawable.bg_cover)
+                }
+            }
+        }
     }
 }

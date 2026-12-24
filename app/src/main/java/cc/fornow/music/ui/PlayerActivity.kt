@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.addCallback
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
@@ -156,6 +157,16 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         setContentView(R.layout.activity_player)
+
+        // 歌词页盖在播放页上面时，返回键应该先收起歌词页，而不是直接退出播放页。
+        // 上面那个 btnLyricsBack 只管按钮，物理/手势返回以前会直接 finish()
+        onBackPressedDispatcher.addCallback(this) {
+            if (inited && lyricsPage.visibility == View.VISIBLE) {
+                closeLyricsPage()
+            } else {
+                finish()
+            }
+        }
 
         cover = findViewById(R.id.cover)
         title = findViewById(R.id.title)

@@ -26,5 +26,6 @@ class App : Application() {
         settings = Settings(this)
         MetaStore.init(this)
         Collect.init(this)
+        cc.fornow.music.util.Covers.init(this)
     }
 }
