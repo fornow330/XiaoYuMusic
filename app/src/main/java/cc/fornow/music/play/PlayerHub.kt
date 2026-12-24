@@ -230,14 +230,21 @@ object PlayerHub {
         if (from !in queue.indices || to !in queue.indices || from == to) return false
         val m = queue.toMutableList()
         m.add(to, m.removeAt(from))
-        if (p.shuffleModeEnabled) {
+        val wasShuffle = p.shuffleModeEnabled
+        if (wasShuffle) {
             // 随机播放时时间线顺序是打乱的，moveMediaItem 的下标指的是"打乱后的第几个"，
             // 直接搬会搬错歌。以前这里是重建整条时间线（setMediaItems + prepare），
             // 结果一拖动当前曲就重新缓冲、播放被打断。改成先关掉随机：关闭后时间线
             // 立刻恢复成队列顺序，再按同一下标移动就对得上，播放也不会中断
             p.shuffleModeEnabled = false
         }
-        if (runCatching { p.moveMediaItem(from, to) }.isFailure) return false
+        val ok = runCatching { p.moveMediaItem(from, to) }.isSuccess
+        // 移完要把随机模式恢复回去：以前这里一关了之，用户只是在队列里拖一下位置，
+        // 随机播放就被静默关掉了，播放页和迷你条的随机按钮状态也跟着变，看着像被自己动过
+        if (wasShuffle && !p.shuffleModeEnabled) {
+            runCatching { p.shuffleModeEnabled = true }
+        }
+        if (!ok) return false
         queue = m
         return true
     }

@@ -112,7 +112,9 @@ class MainActivity : AppCompatActivity() {
         // 旋转屏幕后回到原来的页签。
         // 注意：BottomNavigationView 默认就选中了第一项，把 selectedItemId 设成同一个值
         // 不会触发 OnItemSelectedListener，所以必须显式 showTab 一次，否则启动白屏。
-        val startTab = savedInstanceState?.getInt(KEY_TAB, 0) ?: 0
+        // 页面在"还没定过页签"时被系统重建（分屏切换、多窗口首次启动）会存下 -1，
+        // 恢复后 showTab(-1) 会和初始 currentTab 相等直接 return，界面一片空白
+        val startTab = (savedInstanceState?.getInt(KEY_TAB, 0) ?: 0).coerceIn(0, 2)
         bottomNav.selectedItemId = when (startTab) {
             1 -> R.id.nav_folders
             2 -> R.id.nav_settings

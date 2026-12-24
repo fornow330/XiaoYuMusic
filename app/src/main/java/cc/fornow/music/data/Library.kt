@@ -193,7 +193,10 @@ object Library {
         }
         val list = ArrayList<FolderEntry>(map.size)
         for ((folder, items) in map) {
-            if (folder.isBlank() || !folder.contains('/')) continue
+            // 存储根目录（/storage/emulated/0、/storage/1234-ABCD）本身不是"文件夹"：
+            // 直接放在根上的几首歌以前会冒出一个名字叫「0」或「1234-ABCD」的条目，
+            // 点进去还只能看到根目录那一层。真正的子目录都在 4 个以上分隔符
+            if (folder.isBlank() || folder.count { it == '/' } <= 3) continue
             list.add(
                 FolderEntry(
                     path = folder,
