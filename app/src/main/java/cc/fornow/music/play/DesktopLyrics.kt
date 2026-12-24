@@ -225,7 +225,7 @@ object DesktopLyrics {
         // 键直接用歌词原文：以前用 hashCode 拼键，两份不同歌词撞哈希时
         // 这里会继续用上一首的解析结果，浮窗就滚着别人的词（偏移也在 pos 里单独算，
         // 放进键里只会让每次校准都白重解析一遍）
-        val raw = track.meta?.lyrics
+        val raw = track.lyricsRaw
         if (raw != linesKey) {
             linesKey = raw
             lines = Lyrics.parseCached(raw)

@@ -292,8 +292,7 @@ object Library {
                     path = pathForVolume(vol, rel, name)
                 }
                 if (path.isBlank()) continue
-                result.add(
-                    Track(
+                val tr = Track(
                         id = id,
                         uri = Uri.withAppendedPath(
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()
@@ -309,8 +308,10 @@ object Library {
                         size = if (iSize >= 0) cursor.getLong(iSize) else 0L,
                         dateAdded = if (iDate >= 0) cursor.getLong(iDate) else 0L,
                         mime = if (iMime >= 0) cursor.getString(iMime) ?: "" else ""
-                    )
                 )
+                // 顺手记下这支歌的同名 .lrc（只是几次 stat，几千首也就几十毫秒）
+                tr.lrcPath = LocalLrc.find(path)
+                result.add(tr)
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "no permission", e)

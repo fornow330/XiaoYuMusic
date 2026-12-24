@@ -1,10 +1,10 @@
 {
-  "versionCode": 57,
-  "versionName": "0.5.24",
+  "versionCode": 58,
+  "versionName": "0.5.25",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "桌面歌词的刷新循环加异常保护，某一句歌词解析出错不再导致浮窗永久停更",
-    "缓冲中划掉最近任务不再把播放服务收掉（音乐不会突然断）",
-    "通知栏歌词/封面的主色预取也会触发内嵌封面提取，只在通知里看也能出图和配色"
+    "本地 .lrc 歌词：同目录同名 .lrc（含 lyrics/ 子目录）自动认，联网抓不到的歌不再显示「暂无歌词」；UTF-8 与 GBK 都能读",
+    "新增 ReplayGain 回放增益：设置页开关，读文件写好的增益值拉平响度，关掉即恢复原始音量",
+    "新增备份/恢复：设置页「导出备份」「从备份恢复」，一个 JSON 带走设置、收藏、歌单和全部补全信息"
   ]
 }

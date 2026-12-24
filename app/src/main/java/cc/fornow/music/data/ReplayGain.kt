@@ -1,0 +1,133 @@
+package cc.fornow.music.data
+
+import java.io.File
+import java.io.RandomAccessFile
+import kotlin.math.abs
+import kotlin.math.pow
+
+/**
+ * ReplayGain 回放增益。
+ *
+ * 不同专辑、不同来源抓下来的歌响度差得离谱，随机播放时"这首很轻、下一首炸耳"。
+ * 这里读文件里已经写好的增益值（ID3v2 的 TXXX:REPLAYGAIN_TRACK_GAIN，
+ * 形如 `-7.32 dB`），换算成线性系数乘到音量上。
+ * 读不到就算 1.0（不调整），设置里可以整个关掉。
+ */
+object ReplayGain {
+
+    private val cache = object : LinkedHashMap<String, Float>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?): Boolean =
+            size > 200
+    }
+
+    /** 当前文件应乘的音量系数（1.0 = 原样） */
+    fun factorOf(path: String): Float {
+        synchronized(cache) { cache[path] }?.let { return it }
+        val db = runCatching { readGainDb(path) }.getOrNull()
+        val factor = when {
+            db == null -> 1f
+            // +12dB 以上基本是写错了/整轨增益，硬压一下免得真炸喇叭
+            abs(db) < 0.5f -> 1f
+            else -> 10.0.pow(db.coerceIn(-24f, 12f) / 20.0).toFloat().coerceIn(0.1f, 3f)
+        }
+        synchronized(cache) { cache[path] = factor }
+        return factor
+    }
+
+    fun clear() {
+        synchronized(cache) { cache.clear() }
+    }
+
+    /** 只认 ID3v2.3/2.4 的 TXXX 帧；其它格式（FLAC/M4A）暂时当作没有增益 */
+    private fun readGainDb(path: String): Float? {
+        val f = File(path)
+        if (!f.isFile || f.length() < 128) return null
+        RandomAccessFile(f, "r").use { raf ->
+            val head = ByteArray(10)
+            if (raf.read(head) != 10) return null
+            if (head[0] != 'I'.code.toByte() || head[1] != 'D'.code.toByte() ||
+                head[2] != '3'.code.toByte()
+            ) return null
+            val major = head[3].toInt() and 0xff
+            if (major != 3 && major != 4) return null
+            val size = ((head[6].toInt() and 0x7f) shl 21) or
+                ((head[7].toInt() and 0x7f) shl 14) or
+                ((head[8].toInt() and 0x7f) shl 7) or
+                (head[9].toInt() and 0x7f)
+            if (size <= 0) return null
+            // 一个 ID3 标签不会超过 1MB，异常值直接放弃
+            val body = ByteArray(minOf(size, 1 shl 20))
+            val got = raf.read(body)
+            if (got <= 0) return null
+            val data = if (got == body.size) body else body.copyOf(got)
+
+            var i = 0
+            while (i + 10 <= data.size) {
+                val id = String(data, i, 4, Charsets.ISO_8859_1)
+                if (id[0] == '\u0000') break
+                val fsz = if (major == 4) {
+                    ((data[i + 4].toInt() and 0x7f) shl 21) or
+                        ((data[i + 5].toInt() and 0x7f) shl 14) or
+                        ((data[i + 6].toInt() and 0x7f) shl 7) or
+                        (data[i + 7].toInt() and 0x7f)
+                } else {
+                    ((data[i + 4].toInt() and 0xff) shl 24) or
+                        ((data[i + 5].toInt() and 0xff) shl 16) or
+                        ((data[i + 6].toInt() and 0xff) shl 8) or
+                        (data[i + 7].toInt() and 0xff)
+                }
+                if (fsz < 0) return null
+                val start = i + 10
+                val end = minOf(start + fsz, data.size)
+                if (id == "TXXX" && end > start) {
+                    parseUserText(data, start, end)?.let { (desc, value) ->
+                        if (desc.trim().equals("replaygain_track_gain", ignoreCase = true)) {
+                            val n = GAIN_RE.find(value)?.groupValues?.get(1)?.toFloatOrNull()
+                            if (n != null) return n
+                        }
+                    }
+                }
+                i = start + fsz
+            }
+        }
+        return null
+    }
+
+    private val GAIN_RE = Regex("""([+-]?\d+(?:\.\d+)?)""")
+
+    /** TXXX 帧体：编码 1 字节 + 描述 + 0 + 值 */
+    private fun parseUserText(b: ByteArray, start: Int, end: Int): Pair<String, String>? {
+        val enc = b[start].toInt() and 0xff
+        val wide = enc == 1 || enc == 2
+        val from = start + 1
+        var i = from
+        var term = -1
+        while (i < end - 1) {
+            if (wide) {
+                if (b[i].toInt() == 0 && b[i + 1].toInt() == 0) {
+                    term = i
+                    break
+                }
+                i += 2
+            } else {
+                if (b[i].toInt() == 0) {
+                    term = i
+                    break
+                }
+                i++
+            }
+        }
+        if (term < 0) return null
+        val cs = when (enc) {
+            0 -> Charsets.ISO_8859_1
+            3 -> Charsets.UTF_8
+            1, 2 -> Charsets.UTF_16
+            else -> return null
+        }
+        val desc = runCatching { String(b, from, term - from, cs) }.getOrNull() ?: return null
+        val vStart = term + if (wide) 2 else 1
+        if (vStart >= end) return null
+        val value = runCatching { String(b, vStart, end - vStart, cs) }.getOrNull() ?: return null
+        return desc to value
+    }
+}

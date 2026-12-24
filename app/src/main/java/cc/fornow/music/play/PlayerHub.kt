@@ -26,6 +26,30 @@ object PlayerHub {
     /** 只读句柄：淡入淡出/音量这类每 100ms 都要碰的调用，不要为它把播放器创建出来 */
     val exoOrNull: ExoPlayer? get() = exo
 
+    /**
+     * 当前曲目的回放增益系数（1.0 = 不调整）。
+     * 交叉淡入淡出和睡眠定时都在改音量，它们必须以这里为基准去乘，
+     * 否则淡入淡出收尾把音量写回 1f，会把 ReplayGain 一秒钟内抹掉。
+     */
+    @Volatile
+    var rgGain: Float = 1f
+        private set
+
+    /** 统一音量入口：factor 是"淡入淡出/渐弱"的相对量，rgGain 是曲子固有增益 */
+    fun applyVolume(factor: Float) {
+        exo?.volume = (factor * rgGain).coerceIn(0f, 1f)
+    }
+
+    fun refreshGain() {
+        val c = appCtx
+        val t = if (c != null) runCatching { current(c) }.getOrNull() else null
+        rgGain = if (t != null && App.settings.replayGain) {
+            cc.fornow.music.data.ReplayGain.factorOf(t.path)
+        } else {
+            1f
+        }
+    }
+
     /** 界面监听的登记表：播放器晚于 Activity 创建，建好后再统一挂上去 */
     private val uiListeners = java.util.concurrent.CopyOnWriteArrayList<Player.Listener>()
     private val attached = java.util.Collections.synchronizedSet(HashSet<Player.Listener>())
@@ -53,6 +77,8 @@ object PlayerHub {
     fun player(context: Context): ExoPlayer {
         var p = exo
         if (p == null) {
+            // 增益/切歌回调里要按 context 反查当前曲目，这里先把 ctx 记下来
+            appCtx = context.applicationContext
             p = ExoPlayer.Builder(context.applicationContext)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -79,6 +105,8 @@ object PlayerHub {
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    // 增益是逐曲的，切歌必须先算好再让淡入淡出按新基准走
+                    refreshGain()
                     Fade.refresh()
                 }
             })
@@ -152,6 +180,9 @@ object PlayerHub {
         p.setMediaItems(items, idx, 0L)
         p.prepare()
         p.playWhenReady = true
+        // 同一个 mediaId 重新 set 不一定触发 transition，这里补一次，保证一开播音量就对
+        refreshGain()
+        Fade.refresh()
         startService(context)
     }
 

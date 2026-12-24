@@ -1,0 +1,189 @@
+package cc.fornow.music.data
+
+import android.content.Context
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * 备份与恢复。
+ *
+ * 备份的只是"应用内数据"：设置、收藏、歌单、补全信息（标题/歌手/封面路径/歌词/校准）。
+ * 不含音频文件本身，换机后把歌拷过去、路径一致就能接着用。
+ * 格式是单个 JSON，导出到 cache 目录后走系统分享（FileProvider）。
+ */
+object Backup {
+
+    private const val APP = "XiaoYuMusic"
+    private const val FORMAT = 1
+
+    data class Result(val ok: Boolean, val msg: String)
+
+    fun buildJson(ctx: Context): String {
+        val s = Settings(ctx)
+        val root = JSONObject()
+        root.put("app", APP)
+        root.put("format", FORMAT)
+        root.put("time", System.currentTimeMillis())
+
+        val st = JSONObject()
+        st.put("minDurationSec", s.minDurationSec)
+        st.put("excludeKeywords", s.excludeKeywords)
+        st.put("excludeRegex", s.excludeRegex)
+        st.put("includeRegex", s.includeRegex)
+        st.put("onlySelected", s.onlySelectedFolders)
+        st.put("autoEnrich", s.autoEnrich)
+        st.put("sortMode", s.sortMode)
+        st.put("excludedFolders", JSONArray(s.excludedFolders.toList()))
+        st.put("includedFolders", JSONArray(s.includedFolders.toList()))
+        st.put("hiddenPaths", JSONArray(s.hiddenPaths.toList()))
+        st.put("desktopLyrics", s.desktopLyrics)
+        st.put("playbackSpeed", s.playbackSpeed.toDouble())
+        st.put("crossfadeSec", s.crossfadeSec)
+        st.put("eqEnabled", s.eqEnabled)
+        st.put("eqBands", JSONArray(s.eqBands))
+        st.put("bassBoost", s.bassBoost)
+        st.put("overlayFont", s.overlayFontSize)
+        st.put("overlayAccent", s.overlayAccent)
+        st.put("notifyLyric", s.notifyLyric)
+        st.put("replayGain", s.replayGain)
+        root.put("settings", st)
+
+        root.put("favorites", JSONArray(Collect.favoritePaths()))
+        val pl = JSONObject()
+        Collect.playlistNames().forEach { name ->
+            val arr = JSONArray()
+            Collect.playlistPaths(name).forEach { arr.put(it) }
+            pl.put(name, arr)
+        }
+        root.put("playlists", pl)
+
+        val meta = JSONObject()
+        MetaStore.all().forEach { (path, m) -> meta.put(path, m.toJson()) }
+        root.put("meta", meta)
+        return root.toString()
+    }
+
+    /** 导出到 cache/export/，返回文件（分享用） */
+    fun exportFile(ctx: Context): File {
+        val dir = File(ctx.cacheDir, "export")
+        if (!dir.isDirectory) dir.mkdirs()
+        // 只留最近一份，别让 cache 里攒一堆
+        dir.listFiles()?.forEach { runCatching { it.delete() } }
+        val f = File(dir, "小羽音乐-备份-${stamp()}.json")
+        f.writeText(buildJson(ctx))
+        return f
+    }
+
+    /** 导出并弹出系统分享，让用户存到网盘/发给自己 */
+    fun share(activity: androidx.appcompat.app.AppCompatActivity) {
+        activity.lifecycleScope.launch {
+            val file = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { exportFile(activity) }
+            } catch (e: Exception) {
+                cc.fornow.music.ui.Dialogs.toast(activity, "导出失败：${e.message ?: "无法写入缓存目录"}")
+                return@launch
+            }
+            try {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    activity, "${activity.packageName}.fileprovider", file
+                )
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "小羽音乐备份")
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activity.startActivity(android.content.Intent.createChooser(send, "保存备份文件"))
+            } catch (e: Exception) {
+                cc.fornow.music.ui.Dialogs.toast(
+                    activity, "没有接收应用，文件已生成：${file.absolutePath}"
+                )
+            }
+        }
+    }
+
+    /** 从备份 JSON 恢复；返回是否成功 */
+    fun restore(ctx: Context, text: String): Result {
+        val root = runCatching { JSONObject(text) }.getOrNull()
+            ?: return Result(false, "不是有效的备份文件")
+        if (root.optString("app") != APP) return Result(false, "这个文件不是小羽音乐的备份")
+        val s = Settings(ctx)
+
+        root.optJSONObject("settings")?.let { st ->
+            runCatching {
+                if (st.has("minDurationSec")) s.minDurationSec = st.optInt("minDurationSec", 40)
+                if (st.has("excludeKeywords")) s.excludeKeywords = st.optString("excludeKeywords", Settings.DEFAULT_KEYWORDS)
+                if (st.has("excludeRegex")) s.excludeRegex = st.optString("excludeRegex", "")
+                if (st.has("includeRegex")) s.includeRegex = st.optString("includeRegex", "")
+                if (st.has("onlySelected")) s.onlySelectedFolders = st.optBoolean("onlySelected", false)
+                if (st.has("autoEnrich")) s.autoEnrich = st.optBoolean("autoEnrich", false)
+                if (st.has("sortMode")) s.sortMode = st.optInt("sortMode", 0)
+                if (st.has("excludedFolders")) s.excludedFolders = strSet(st.optJSONArray("excludedFolders"))
+                if (st.has("includedFolders")) s.includedFolders = strSet(st.optJSONArray("includedFolders"))
+                if (st.has("hiddenPaths")) s.hiddenPaths = strSet(st.optJSONArray("hiddenPaths"))
+                if (st.has("desktopLyrics")) s.desktopLyrics = st.optBoolean("desktopLyrics", false)
+                if (st.has("playbackSpeed")) s.playbackSpeed = st.optDouble("playbackSpeed", 1.0).toFloat().coerceIn(0.5f, 2f)
+                if (st.has("crossfadeSec")) s.crossfadeSec = st.optInt("crossfadeSec", 0)
+                if (st.has("eqEnabled")) s.eqEnabled = st.optBoolean("eqEnabled", false)
+                if (st.has("eqBands")) s.eqBands = intList(st.optJSONArray("eqBands"))
+                if (st.has("bassBoost")) s.bassBoost = st.optInt("bassBoost", 0)
+                if (st.has("overlayFont")) s.overlayFontSize = st.optInt("overlayFont", 16)
+                if (st.has("overlayAccent")) s.overlayAccent = st.optBoolean("overlayAccent", false)
+                if (st.has("notifyLyric")) s.notifyLyric = st.optBoolean("notifyLyric", false)
+                if (st.has("replayGain")) s.replayGain = st.optBoolean("replayGain", false)
+            }
+        }
+
+        val favs = strList(root.optJSONArray("favorites"))
+        val pls = LinkedHashMap<String, List<String>>()
+        root.optJSONObject("playlists")?.let { obj ->
+            obj.keys().forEach { name -> pls[name] = strList(obj.optJSONArray(name)) }
+        }
+        Collect.restoreFrom(favs, pls)
+
+        val meta = LinkedHashMap<String, MetaOverride>()
+        root.optJSONObject("meta")?.let { obj ->
+            obj.keys().forEach { path ->
+                val o = obj.optJSONObject(path) ?: return@forEach
+                runCatching { meta[path] = MetaOverride.fromJson(o) }
+            }
+        }
+        if (meta.isNotEmpty() || root.has("meta")) MetaStore.replaceAll(meta)
+        MetaStore.flush()
+        Library.refreshMeta()
+        Library.rebuild(s)
+        return Result(
+            true,
+            "已恢复：设置、收藏 ${favs.size} 首、歌单 ${pls.size} 个、补全 ${meta.size} 首"
+        )
+    }
+
+    private fun strList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            arr.optString(i).takeIf { it.isNotBlank() }?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun intList(arr: JSONArray?): List<Int> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<Int>(arr.length())
+        for (i in 0 until arr.length()) out.add(arr.optInt(i, 50))
+        return out
+    }
+
+    private fun strSet(arr: JSONArray?): MutableSet<String> = strList(arr).toMutableSet()
+
+    private fun stamp(): String {
+        val c = java.util.Calendar.getInstance()
+        fun p(v: Int) = if (v < 10) "0$v" else "$v"
+        return "${c.get(java.util.Calendar.YEAR)}${p(c.get(java.util.Calendar.MONTH) + 1)}" +
+            "${p(c.get(java.util.Calendar.DAY_OF_MONTH))}-" +
+            "${p(c.get(java.util.Calendar.HOUR_OF_DAY))}${p(c.get(java.util.Calendar.MINUTE))}"
+    }
+}

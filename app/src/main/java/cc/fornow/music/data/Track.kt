@@ -65,6 +65,17 @@ data class Track(
     @Volatile
     var meta: MetaOverride? = null
 
+    /** 扫描时探到的同名 .lrc 路径（同目录或 lyrics/ 子目录），没有就是 null */
+    @Volatile
+    var lrcPath: String? = null
+
+    /**
+     * 真正拿来显示/解析的歌词原文：联网抓到的优先，其次本地 .lrc。
+     * 以前只有 meta.lyrics 一个来源，本地带歌词文件的歌也显示"暂无歌词"。
+     */
+    val lyricsRaw: String?
+        get() = meta?.lyrics?.takeIf { it.isNotBlank() } ?: LocalLrc.rawFor(lrcPath)
+
     val folder: String
         get() {
             val i = path.lastIndexOf('/')

@@ -146,10 +146,29 @@ object Collect {
     @Synchronized
     fun favoritePaths(): List<String> = favorites.toList()
 
+    /** 备份恢复：整体替换收藏与歌单（保持备份文件里的顺序） */
+    @Synchronized
+    fun restoreFrom(favs: List<String>, pl: Map<String, List<String>>) {
+        favorites.clear()
+        favs.filter { it.isNotBlank() }.forEach { favorites.add(it) }
+        playlists.clear()
+        pl.forEach { (name, list) ->
+            val n = name.trim()
+            if (n.isBlank()) return@forEach
+            playlists[n] = list.filter { it.isNotBlank() }.toMutableList()
+        }
+        scheduleSave()
+        flush()
+    }
+
     // ---------------- 播放列表 ----------------
 
     @Synchronized
     fun playlistNames(): List<String> = playlists.keys.toList()
+
+    /** 歌单里的原始路径（不经曲库过滤：文件暂时不在也照样备份下来） */
+    @Synchronized
+    fun playlistPaths(name: String): List<String> = playlists[name]?.toList() ?: emptyList()
 
     @Synchronized
     fun createPlaylist(name: String): Boolean {

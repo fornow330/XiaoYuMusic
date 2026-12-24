@@ -46,7 +46,7 @@ object SleepTimer {
                 return
             }
             isFading = true
-            PlayerHub.exoOrNull?.volume = (left.toFloat() / fadeMs).coerceIn(0f, 1f)
+            PlayerHub.applyVolume((left.toFloat() / fadeMs).coerceIn(0f, 1f))
             handler.postDelayed(this, TICK_MS)
         }
     }
@@ -64,7 +64,7 @@ object SleepTimer {
         // 必须真正停掉交叉淡入淡出：只把音量设回 1，Fade 的 120ms ticker 下一轮
         // 又会在"曲尾淡出"区间把音量摁回 0，用户第二天点播放是没声音的
         Fade.stop()
-        PlayerHub.exoOrNull?.volume = 1f
+        PlayerHub.applyVolume(1f)
         Dialogs.toast(c, "睡眠定时结束，已暂停播放")
     }
 
@@ -94,7 +94,7 @@ object SleepTimer {
         // 渐弱被中途取消：先把音量复位，再交给交叉淡入淡出按当前位置重算。
         // 顺序反了的话 Fade 刚算好的增益会被这一行立刻覆盖成满音量，
         // 恰好在"取消渐弱"最不该爆音的这一刻把音量拉满
-        PlayerHub.exoOrNull?.volume = 1f
+        PlayerHub.applyVolume(1f)
         if (wasFading) Fade.refresh()
     }
 }

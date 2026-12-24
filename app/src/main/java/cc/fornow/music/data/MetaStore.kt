@@ -104,6 +104,18 @@ object MetaStore {
 
     fun size(): Int = synchronized(lock) { map.size }
 
+    /** 备份恢复：整表替换，8 片全部标脏后一次性重写 */
+    fun replaceAll(items: Map<String, MetaOverride>) {
+        synchronized(lock) {
+            map.clear()
+            map.putAll(items)
+            version++
+            dirty.clear()
+            for (i in 0 until SHARDS) dirty.add(i)
+        }
+        scheduleSave()
+    }
+
     private var saveScheduled = false
 
     /**

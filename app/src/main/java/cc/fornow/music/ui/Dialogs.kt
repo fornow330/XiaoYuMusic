@@ -577,7 +577,7 @@ object Dialogs {
     // ---------------- 歌词 ----------------
 
     fun showLyrics(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
-        val raw = track.meta?.lyrics
+        val raw = track.lyricsRaw
         if (raw.isNullOrBlank()) {
             MaterialAlertDialogBuilder(activity)
                 .setTitle("还没有歌词")

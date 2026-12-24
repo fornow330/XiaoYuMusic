@@ -556,7 +556,7 @@ class PlayerActivity : AppCompatActivity() {
     private var builtKey: String? = null
 
     private fun buildLyrics(t: Track) {
-        val rawNow = t.meta?.lyrics
+        val rawNow = t.lyricsRaw
         // 划开/划回歌词页、补全后刷新界面都会走到这里。一首 300 行的歌词要 new 300 个
         // TextView，每次都重建的话划开有明显停顿；内容没变就复用已建好的行，
         // 只把标题和高亮刷新一下（校准偏移变了也会走到这里，高亮会按新偏移重算）
@@ -571,7 +571,7 @@ class PlayerActivity : AppCompatActivity() {
         lyricViews.clear()
         lyricIndex = -1
         lyricsTitle.text = t.displayTitle
-        val raw = t.meta?.lyrics
+        val raw = t.lyricsRaw
         if (raw.isNullOrBlank()) {
             lyricLines = emptyList()
             lyricsHint.text = "点下方按钮联网找一次歌词（多源检索）"

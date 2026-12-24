@@ -1,0 +1,85 @@
+package cc.fornow.music.data
+
+import java.io.File
+import java.nio.charset.Charset
+
+/**
+ * 本地 .lrc 歌词。
+ *
+ * 很多人往手机里拷歌时，歌词就是同目录下同名的 .lrc；联网抓不到的那些歌
+ * （小众、翻唱、现场版）本地往往本来就有词。查找顺序：
+ * 同目录 `歌名.lrc` → 同目录 `歌名.LRC` → 子目录 lyrics/ lrc/ 下的同名文件。
+ * 读出来的内容不写进补全记录，只在播放时按需取（带 mtime 缓存）。
+ */
+object LocalLrc {
+
+    /** 键 = lrc 路径；值 = 解码后的全文（null = 读过但是空的/读不了） */
+    private val cache = object : LinkedHashMap<String, String?>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String?>?): Boolean =
+            size > 24
+    }
+    private val stamp = HashMap<String, Long>()
+    /** 最近一次做 mtime 校验的时间：歌词每 800ms 被问一次，不必每次都 stat */
+    private val checkedAt = HashMap<String, Long>()
+
+    /** 给一首歌找它的 .lrc（找不到返回 null）。只做几次 stat，不列目录 */
+    fun find(audioPath: String): String? {
+        val f = File(audioPath)
+        val dir = f.parentFile ?: return null
+        val base = f.nameWithoutExtension
+        for (name in arrayOf("$base.lrc", "$base.LRC")) {
+            val c = File(dir, name)
+            if (c.isFile) return c.absolutePath
+        }
+        for (sub in arrayOf("lyrics", "Lyrics", "lrc", "Lrc")) {
+            val d = File(dir, sub)
+            if (!d.isDirectory) continue
+            for (name in arrayOf("$base.lrc", "$base.LRC")) {
+                val c = File(d, name)
+                if (c.isFile) return c.absolutePath
+            }
+        }
+        return null
+    }
+
+    fun rawFor(path: String?): String? {
+        if (path.isNullOrBlank()) return null
+        val file = File(path)
+        if (!file.isFile) return null
+        val now = System.currentTimeMillis()
+        synchronized(cache) {
+            val fresh = checkedAt[path] ?: 0L
+            if (cache.containsKey(path) && now - fresh < 5000L) return cache[path]
+        }
+        val mtime = file.lastModified()
+        synchronized(cache) {
+            if (cache.containsKey(path) && stamp[path] == mtime) {
+                checkedAt[path] = now
+                return cache[path]
+            }
+        }
+        val text = runCatching { decode(file.readBytes()) }
+            .getOrNull()
+            ?.replace("\r\n", "\n")
+            ?.takeIf { it.isNotBlank() }
+        synchronized(cache) {
+            cache[path] = text
+            stamp[path] = mtime
+            checkedAt[path] = now
+        }
+        return text
+    }
+
+    private fun decode(bytes: ByteArray): String {
+        // UTF-8 BOM
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
+        ) {
+            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        }
+        val utf8 = String(bytes, Charsets.UTF_8)
+        // 严格 UTF-8 解不开才会出现替换字符；国内 .lrc 大半是 GBK/GB18030
+        if (utf8.indexOf('\uFFFD') < 0) return utf8
+        return runCatching { String(bytes, Charset.forName("GB18030")) }.getOrDefault(utf8)
+    }
+}

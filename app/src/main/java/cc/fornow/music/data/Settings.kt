@@ -93,6 +93,11 @@ class Settings(context: Context) {
         get() = sp.getBoolean(KEY_NOTIFY_LYRIC, false)
         set(v) = sp.edit().putBoolean(KEY_NOTIFY_LYRIC, v).apply()
 
+    /** ReplayGain 回放增益：读文件里写好的增益值把响度拉平（默认关闭，交给用户决定） */
+    var replayGain: Boolean
+        get() = sp.getBoolean(KEY_REPLAY_GAIN, false)
+        set(v) = sp.edit().putBoolean(KEY_REPLAY_GAIN, v).apply()
+
     var lastScanAt: Long
         get() = sp.getLong(KEY_LAST_SCAN, 0L)
         set(v) = sp.edit().putLong(KEY_LAST_SCAN, v).apply()
@@ -109,6 +114,7 @@ class Settings(context: Context) {
         private const val KEY_INCLUDED_FOLDERS = "included_folders"
         private const val KEY_HIDDEN_PATHS = "hidden_paths"
         private const val KEY_LAST_SCAN = "last_scan"
+        private const val KEY_REPLAY_GAIN = "replay_gain"
         private const val KEY_DESKTOP_LYRICS = "desktop_lyrics"
         private const val KEY_SPEED = "playback_speed"
         private const val KEY_CROSSFADE = "crossfade_sec"

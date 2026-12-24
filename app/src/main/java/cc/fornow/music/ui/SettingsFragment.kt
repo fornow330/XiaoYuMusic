@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -14,6 +15,7 @@ import cc.fornow.music.BuildConfig
 import cc.fornow.music.R
 import cc.fornow.music.data.Collect
 import cc.fornow.music.data.Enricher
+import cc.fornow.music.data.Backup
 import cc.fornow.music.data.M3u
 import cc.fornow.music.data.Library
 import cc.fornow.music.data.MetaStore
@@ -37,6 +39,34 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private lateinit var collectInfo: TextView
     private lateinit var overlayInfo: TextView
     private lateinit var soundInfo: TextView
+
+    /** 选一份备份 JSON 回来 */
+    private val pickBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val act = activity as? AppCompatActivity ?: return@registerForActivityResult
+        act.lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    act.contentResolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) }
+                }.getOrNull()
+            }
+            if (text.isNullOrBlank()) {
+                Dialogs.toast(act, "读不了这个文件，确认选的是导出的备份 JSON")
+                return@launch
+            }
+            val r = withContext(Dispatchers.IO) {
+                runCatching { Backup.restore(act, text) }
+                    .getOrElse { Backup.Result(false, "恢复失败：${it.message}") }
+            }
+            Dialogs.toast(act, r.msg)
+            if (r.ok) {
+                // 设置/收藏/歌单/补全全都换了一批，界面和曲库都要重读
+                runCatching { refreshInfo() }
+                cc.fornow.music.play.Fade.refresh()
+                cc.fornow.music.play.PlayerHub.refreshGain()
+            }
+        }
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -113,6 +143,16 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.btnSpeed).setOnClickListener { Dialogs.playbackSpeed(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnEq).setOnClickListener { EqPanel.show(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnCrossfade).setOnClickListener { cycleCrossfade() }
+        view.findViewById<View>(R.id.btnReplayGain).setOnClickListener { toggleReplayGain() }
+        view.findViewById<View>(R.id.btnBackup).setOnClickListener {
+            runCatching { Backup.share(requireActivity() as AppCompatActivity) }
+                .onFailure { Dialogs.toast(requireContext(), "导出失败：${it.message}") }
+        }
+        view.findViewById<View>(R.id.btnRestore).setOnClickListener {
+            runCatching {
+                pickBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            }.onFailure { Dialogs.toast(requireContext(), "打不开文件选择器：${it.message}") }
+        }
         overlayInfo = view.findViewById(R.id.overlayInfo)
         soundInfo = view.findViewById(R.id.soundInfo)
         view.findViewById<View>(R.id.btnOverlayFont).setOnClickListener { cycleOverlayFont() }
@@ -310,6 +350,23 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
     }
 
+    private fun toggleReplayGain() {
+        val s = App.settings
+        s.replayGain = !s.replayGain
+        // 立刻生效：重算当前曲目的增益，再让淡入淡出按新基准重排
+        cc.fornow.music.play.PlayerHub.refreshGain()
+        cc.fornow.music.play.Fade.refresh()
+        runCatching {
+            requireView().findViewById<TextView>(R.id.btnReplayGain).text =
+                if (s.replayGain) "回放增益：开" else "回放增益：关"
+        }
+        Dialogs.toast(
+            requireContext(),
+            if (s.replayGain) "已开启：按文件里写好的增益值拉平响度（没有增益信息的歌不受影响）"
+            else "已关闭：恢复原始音量"
+        )
+    }
+
     private fun cycleCrossfade() {
         val s = App.settings
         val order = intArrayOf(0, 3, 5, 8)
@@ -382,6 +439,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             runCatching {
                 requireView().findViewById<TextView>(R.id.btnCrossfade).text =
                     if (s2.crossfadeSec == 0) "淡入淡出：关" else "淡入淡出：${s2.crossfadeSec}s"
+                requireView().findViewById<TextView>(R.id.btnReplayGain).text =
+                    if (s2.replayGain) "回放增益：开" else "回放增益：关"
             }
             // 设置里是"开"不等于浮窗真的在屏幕上：缺悬浮窗权限或服务没跑时都不显示，
             // 一律写"已开启"会骗人

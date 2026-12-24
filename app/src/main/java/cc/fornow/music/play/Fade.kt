@@ -40,7 +40,8 @@ object Fade {
             }
             val fadeMs = App.settings.crossfadeSec * 1000L
             if (fadeMs <= 0L) {
-                p.volume = 1f
+                // 关闭淡入淡出时也要守住 ReplayGain 基准，不能直接写 1f
+                PlayerHub.applyVolume(1f)
                 running = false
                 return
             }
@@ -54,7 +55,7 @@ object Fade {
                 // 起手不要从绝对 0 开始，否则会有一小段"没声音"的错觉
                 gain = minOf(gain, (pos.toFloat() / fadeMs).coerceIn(0.04f, 1f))
             }
-            p.volume = gain
+            PlayerHub.applyVolume(gain)
             // 暂停/缓冲时不要继续空转，否则一暂停就永远每 120ms 醒一次
             if (running && p.isPlaying) handler.postDelayed(this, 120) else running = false
         }
@@ -73,7 +74,8 @@ object Fade {
     fun stop() {
         running = false
         handler.removeCallbacks(tick)
-        PlayerHub.exoOrNull?.volume = 1f
+        // 收尾回到"纯 ReplayGain"基准，而不是绝对 1f
+        PlayerHub.applyVolume(1f)
     }
 
     /** 播放/暂停/切歌后重新起表；暂停时停在当前增益，不硬拉回 1 */
