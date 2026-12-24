@@ -31,6 +31,13 @@ object Fade {
                 if (p.isPlaying) handler.postDelayed(this, 300) else running = false
                 return
             }
+            // 没在播放就不写音量：onMediaItemTransition 在暂停状态下也会 refresh，
+            // 首帧算出来 pos≈0 的增益是 0.04，等于把用户暂停时的音量改成 4%。
+            // 停在上一帧的增益即可，恢复播放时 onIsPlayingChanged 会重新起表
+            if (!p.isPlaying) {
+                running = false
+                return
+            }
             val fadeMs = App.settings.crossfadeSec * 1000L
             if (fadeMs <= 0L) {
                 p.volume = 1f

@@ -91,8 +91,10 @@ object SleepTimer {
         isFading = false
         handler.removeCallbacks(fadeTick)
         handler.removeCallbacks(fire)
-        // 渐弱被中途取消：音量要交回交叉淡入淡出，按当前播放位置重算
-        if (wasFading) Fade.refresh()
+        // 渐弱被中途取消：先把音量复位，再交给交叉淡入淡出按当前位置重算。
+        // 顺序反了的话 Fade 刚算好的增益会被这一行立刻覆盖成满音量，
+        // 恰好在"取消渐弱"最不该爆音的这一刻把音量拉满
         PlayerHub.exoOrNull?.volume = 1f
+        if (wasFading) Fade.refresh()
     }
 }
