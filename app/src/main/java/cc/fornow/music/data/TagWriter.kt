@@ -95,10 +95,11 @@ object TagWriter {
         // 歌名不能用 displayTitle 兜底：那是"meta 没有就退到文件名"，
         // 一旦写进文件，文件名（常常是「02 - 某某 (320k)」）就成了永久的歌名。
         // 这里没有真歌名就不写 TIT2，旧标签里原来的歌名因此得以保留。
+        // 只写补全/手动填过的歌名：track.title 来自 MediaStore，没打标签的文件里它
+        // 就是文件名去掉扩展名（"02 - 某某 (320k)"），兜底进去等于把文件名永久刻成歌名
         text(
             "TIT2",
             track.meta?.title?.takeIf { !cc.fornow.music.util.isUnknown(it) }
-                ?: track.title.takeIf { !cc.fornow.music.util.isUnknown(it) }
         )
         text("TPE1", track.meta?.artist?.takeIf { !cc.fornow.music.util.isUnknown(it) } ?: track.artist.takeIf { !cc.fornow.music.util.isUnknown(it) })
         text("TALB", track.meta?.album?.takeIf { !cc.fornow.music.util.isUnknown(it) } ?: track.album.takeIf { !cc.fornow.music.util.isUnknown(it) })

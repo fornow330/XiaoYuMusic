@@ -92,8 +92,8 @@ object Library {
     @Synchronized
     fun refreshMeta() {
         val metas = MetaStore.all()
+        // tracks 里的对象本来就是 allTracks 的子集（同一批实例），只刷一遍就够
         allTracks.forEach { it.meta = metas[it.path] }
-        tracks.forEach { it.meta = metas[it.path] }
         // 文件夹页的「x/y 首可用」是按当前过滤算的，隐藏/恢复/改规则后也走这里，
         // 不重算的话文件夹页会一直停在旧数字
         runCatching { folders = buildFolders(allTracks, Filter(App.settings)) }
@@ -112,7 +112,12 @@ object Library {
         onDone: () -> Unit = {}
     ) {
         scope.launch {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { refreshMeta() }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                refreshMeta()
+                // 手动修改信息 / 歌词校准 / 识别歌名都走这条路。MetaStore 的合并写有 400ms
+                // 窗口，用户改完立刻退后台或被划掉进程，改动就没了——这里补一次落盘
+                MetaStore.flush()
+            }
             onDone()
         }
     }

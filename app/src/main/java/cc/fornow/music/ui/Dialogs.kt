@@ -347,7 +347,6 @@ object Dialogs {
             // 这里和真正落盘的规则保持一致：没有真歌名就不写歌名，
             // 不能把「displayTitle 兜底出来的文件名」写进摘要，否则会让人以为歌名会被改成文件名
             val wTitle = has.title?.takeIf { !isUnknown(it) }
-                ?: track.title.takeIf { !isUnknown(it) }
             if (wTitle.isNullOrBlank()) append("歌名：（不改，保留文件里原有的）").append('\n')
             else append("歌名：").append(wTitle).append('\n')
             if (!isUnknown(track.displayArtist)) append("艺术家：").append(track.displayArtist).append('\n')
