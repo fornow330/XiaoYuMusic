@@ -37,6 +37,7 @@ object MetaStore {
     private fun shardOf(path: String): Int = (path.hashCode() and 0x7fffffff) % SHARDS
 
     private fun load() {
+        version++
         map.clear()
         shards.forEachIndexed { i, f ->
             if (!f.exists() || f.length() <= 2) return@forEachIndexed
@@ -85,7 +86,21 @@ object MetaStore {
 
     fun get(path: String): MetaOverride? = synchronized(lock) { map[path] }
 
-    fun all(): Map<String, MetaOverride> = synchronized(lock) { LinkedHashMap(map) }
+    /**
+     * 内容版本号：map 有任何改动就 +1。all() 以前每次都整表复制一遍，几千条的情况
+     * 下「点个收藏 → refreshMeta → all()」就是一次无谓的全量拷贝；内容没变直接复用上一份
+     * 快照（返回的 Map 一直只读，值对象也从不原地改）。
+     */
+    private var version = 0L
+    private var snapVersion = -1L
+    private var snap: Map<String, MetaOverride> = emptyMap()
+
+    fun all(): Map<String, MetaOverride> = synchronized(lock) {
+        if (snapVersion == version) return snap
+        snap = LinkedHashMap(map)
+        snapVersion = version
+        snap
+    }
 
     fun size(): Int = synchronized(lock) { map.size }
 
@@ -99,6 +114,7 @@ object MetaStore {
         synchronized(lock) {
             map[path] = value
             dirty.add(shardOf(path))
+            version++
         }
         scheduleSave()
     }
@@ -123,6 +139,7 @@ object MetaStore {
 
     fun remove(path: String) {
         synchronized(lock) {
+            version++
             if (map.remove(path) != null) {
                 dirty.add(shardOf(path))
                 // 和 put 一致走合并写：这个方法会被主线程（手动编辑清空）调到，
@@ -149,6 +166,7 @@ object MetaStore {
                 !alive.contains(p) && aliveVolumes.contains(volumeOf(p))
             }
             if (dead.isEmpty()) return 0
+            version++
             dead.forEach {
                 // 记录删了，它下载的封面也别留在私有目录里，不然越清越大
                 map.remove(it)?.coverPath?.let { cp -> runCatching { File(cp).delete() } }
@@ -169,6 +187,7 @@ object MetaStore {
 
     fun clear() {
         synchronized(lock) {
+            version++
             map.clear()
             dirty.clear()
             for (i in 0 until SHARDS) dirty.add(i)

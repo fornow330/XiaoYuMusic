@@ -641,7 +641,12 @@ object Dialogs {
             o.lyrOffsetMs = 0
             MetaStore.put(track.path, o)
             track.meta = o
-            withContext(Dispatchers.IO) { Library.refreshMeta() }
+            // 和 Enricher.fetchLyrics 保持一致：立刻落盘。只走合并写的话，
+            // 用户抓完歌词马上切歌/退后台把进程划掉，这份歌词就白抓了
+            withContext(Dispatchers.IO) {
+                MetaStore.flush()
+                Library.refreshMeta()
+            }
             onChanged()
             showLyrics(activity, track, onChanged)
         }
@@ -706,6 +711,14 @@ object Dialogs {
                     .setPositiveButton("用本地线索") { _, _ ->
                         val g = local.first()
                         val o = track.meta?.copy() ?: MetaOverride()
+                        // 歌名/歌手被换掉了，之前那份歌词是对着另一首歌抓的，
+                        // 留着它，播放页就会滚一首完全不相干的词
+                        val changed = (g.title.isNotBlank() && g.title != o.title) ||
+                            (g.artist.isNotBlank() && g.artist != o.artist)
+                        if (changed) {
+                            o.lyrics = null
+                            o.lyrOffsetMs = 0
+                        }
                         o.title = g.title
                         if (g.artist.isNotBlank()) o.artist = g.artist
                         o.source = "识别"
