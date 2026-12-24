@@ -145,9 +145,10 @@ object PlayerHub {
         val p = player(context)
         val items = tracks.map { toMediaItem(context, it) }
         val idx = startIndex.coerceIn(0, items.size - 1)
-        // 随机模式是播放器级状态，会一直留着：普通点歌必须复位，
-        // 否则在文件夹页「随机播放」过一次以后，之后每次点歌都是乱序，界面上还看不出来
-        if (p.shuffleModeEnabled != shuffle) p.shuffleModeEnabled = shuffle
+        // 随机是播放器级状态，而且播放页/迷你条上的随机按钮本来就是读它的，
+        // 开没开一眼就能看见。以前点一首歌会把它静默复位成顺序播放——用户刚在播放页
+        // 点亮的随机，回列表点首歌就没了；只有明确要求随机（文件夹页）时才强制打开
+        if (shuffle && !p.shuffleModeEnabled) p.shuffleModeEnabled = true
         p.setMediaItems(items, idx, 0L)
         p.prepare()
         p.playWhenReady = true
@@ -193,7 +194,13 @@ object PlayerHub {
                 p.seekTo(0L)
             } else {
                 val cur = p.currentMediaItemIndex
-                p.seekTo(if (cur + 1 < n) cur + 1 else 0, 0L)
+                val target = if (p.shuffleModeEnabled) {
+                    // 随机模式下按列表 +1 就不是随机了：随便挑一首别的
+                    var r = (0 until n).random()
+                    if (r == cur) r = (cur + 1) % n
+                    r
+                } else if (cur + 1 < n) cur + 1 else 0
+                p.seekTo(target, 0L)
             }
             return
         }
@@ -216,7 +223,12 @@ object PlayerHub {
                 p.seekTo(0L)
             } else {
                 val cur = p.currentMediaItemIndex
-                p.seekTo(if (cur - 1 >= 0) cur - 1 else n - 1, 0L)
+                val target = if (p.shuffleModeEnabled) {
+                    var r = (0 until n).random()
+                    if (r == cur) r = (cur - 1 + n) % n
+                    r
+                } else if (cur - 1 >= 0) cur - 1 else n - 1
+                p.seekTo(target, 0L)
             }
             return
         }

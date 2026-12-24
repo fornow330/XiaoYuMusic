@@ -69,6 +69,8 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
             // 有权限但一个音频都没扫到，就别再让人去「授予权限」了，那不是说错了吗
             Library.permissionDenied ->
                 hint.text = "读不到系统媒体库。先到「歌曲」页点一下授予「音乐和音频」权限，再回来点下面的「重新扫描媒体库」。"
+            !Library.scannedOnce ->
+                hint.text = "还没有扫描过本地音频。点下面的「重新扫描媒体库」开始第一次扫描。"
             Library.allTracks.isEmpty() ->
                 hint.text = "扫描已完成，但手机媒体库里没有可识别的音频文件。可以点下面的「重新扫描媒体库」再试一次。"
             Library.folders.isEmpty() ->
@@ -101,9 +103,13 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1, 2 -> {
-                    // 随机播放要在建队列时就带上随机模式，播起来之后再打开不会重置当前顺序
+                    // 随机播放要在建队列时就带上随机模式，播起来之后再打开不会重置当前顺序。
+                    // 注意 ExoPlayer 的 shuffle 只决定"下一首是谁"，startIndex 仍是原列表下标，
+                    // 传 0 的话每次都从那首开始 —— 随机播放要自己挑一个起点才对
+                    val shuffle = item.itemId == 2
+                    val start = if (shuffle) tracks.indices.random() else 0
                     cc.fornow.music.play.PlayerHub.play(
-                        requireContext(), tracks, 0, shuffle = item.itemId == 2
+                        requireContext(), tracks, start, shuffle = shuffle
                     )
                     (activity as? MainActivity)?.openPlayer()
                 }

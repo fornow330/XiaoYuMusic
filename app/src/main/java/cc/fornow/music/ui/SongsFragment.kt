@@ -391,7 +391,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 Library.allTracks.isEmpty() ->
                     "还没有扫描到音频\n去「文件夹」页点「重新扫描媒体库」，或先授予「音乐和音频」权限"
                 App.settings.hiddenPaths.isNotEmpty() ->
-                    "所有歌曲都被单独隐藏了\n去「设置 → 隐藏的歌曲 → 全部恢复」"
+                    "当前没有可显示的歌曲\n有 ${App.settings.hiddenPaths.size} 首被单独隐藏了，去「设置 → 隐藏的歌曲」可以恢复"
                 else ->
                     "当前过滤规则下没有歌曲\n去「设置」里把最短时长调低，或放宽排除关键词和文件夹规则"
             }
