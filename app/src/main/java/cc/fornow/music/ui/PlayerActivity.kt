@@ -541,7 +541,21 @@ class PlayerActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** 已建好的歌词对应哪一份内容：同一首同一份歌词不重复建视图 */
+    private var builtKey: String? = null
+
     private fun buildLyrics(t: Track) {
+        val rawNow = t.meta?.lyrics
+        // 划开/划回歌词页、补全后刷新界面都会走到这里。一首 300 行的歌词要 new 300 个
+        // TextView，每次都重建的话划开有明显停顿；内容没变就复用已建好的行，
+        // 只把标题和高亮刷新一下（校准偏移变了也会走到这里，高亮会按新偏移重算）
+        val key = t.path + "|" + (rawNow?.length ?: -1) + "|" + (rawNow?.hashCode() ?: 0)
+        if (key == builtKey && lyricViews.isNotEmpty()) {
+            lyricsTitle.text = t.displayTitle
+            updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
+            return
+        }
+        builtKey = key
         lyricsBox.removeAllViews()
         lyricViews.clear()
         lyricIndex = -1

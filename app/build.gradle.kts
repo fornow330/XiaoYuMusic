@@ -11,8 +11,8 @@ android {
         applicationId = "cc.fornow.music"
         minSdk = 24
         targetSdk = 34
-        versionCode = 51
-        versionName = "0.5.18"
+        versionCode = 52
+        versionName = "0.5.19"
         vectorDrawables.useSupportLibrary = true
     }
 

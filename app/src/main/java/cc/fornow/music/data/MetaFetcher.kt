@@ -523,11 +523,16 @@ object MetaFetcher {
 
         if (qDuration > 0 && duration > 0) {
             val d = abs(duration - qDuration.toInt())
+            // 时长差以前只是"不加分"，差 3 分钟也只给 0 分：同名不同版本（现场版/加长版）
+            // 或干脆是另一首同名歌，靠歌名+歌手就能拿 86 分压过一切，把别人的专辑、
+            // 年份、封面补到这首歌上。差到一分钟以上已经基本不是同一版，必须扣分
             s += when {
                 d <= 2 -> 16
                 d <= 6 -> 8
                 d <= 15 -> 2
-                else -> 0
+                d <= 40 -> 0
+                d <= 90 -> -12
+                else -> -30
             }
         }
         return s
