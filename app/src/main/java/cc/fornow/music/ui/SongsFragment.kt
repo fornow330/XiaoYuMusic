@@ -436,7 +436,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             // 之后自动补全再也不会启动（页面是 show/hide 复用，不会重建 Fragment）
             try {
                 coroutineScope {
-                    repeat(3) {
+                    repeat(4) {
                         launch(Dispatchers.IO) {
                             // 只读这个 volatile 标记：isAdded 是 Fragment 的主线程状态，
                             // 在 IO 线程里读既不准也不该读

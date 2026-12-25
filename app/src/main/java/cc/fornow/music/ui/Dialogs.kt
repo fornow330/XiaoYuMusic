@@ -761,8 +761,10 @@ object Dialogs {
     }
 
     fun enrich(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
-        val dlg = progress(activity, "正在联网搜索「${track.displayTitle}」…")
+        val dlg = progress(activity, "正在搜索「${track.displayTitle}」…")
         activity.lifecycleScope.launch {
+            // 文件名线索先落地：本地解析几乎不耗时，联网前列表里就已经有像样的歌名歌手
+            withContext(Dispatchers.IO) { runCatching { cc.fornow.music.data.Identifier.applyFileNameHint(track) } }
             val r = withProgress(dlg) {
                 MetaFetcher.search(
                     track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
@@ -773,7 +775,26 @@ object Dialogs {
                 toast(activity, "联网搜索失败：${r.exceptionOrNull()?.message ?: "网络异常"}，稍后再试")
                 return@launch
             }
-            val list = r.getOrNull() ?: emptyList()
+            // 本地候选排在最前面：文件名里解析出来的歌名歌手，零等待就能选，
+            // 联网查不到的那些歌（小众/翻唱/现场）也不至于完全没得补
+            val fn = cc.fornow.music.data.Identifier.fileNameInfo(track)
+            val list = ArrayList<MetaFetcher.Candidate>()
+            if (fn != null && fn.title.isNotBlank()) {
+                list.add(
+                    MetaFetcher.Candidate(
+                        title = fn.title,
+                        artist = fn.artist,
+                        album = "",
+                        year = fn.year,
+                        genre = "",
+                        artworkUrl = null,
+                        source = "文件名",
+                        durationSec = (track.duration / 1000).toInt(),
+                        score = 0
+                    )
+                )
+            }
+            list.addAll(r.getOrNull().orEmpty())
             if (list.isEmpty()) {
                 toast(activity, "没有搜到匹配结果，可以试试手动修改信息后再补全")
                 return@launch

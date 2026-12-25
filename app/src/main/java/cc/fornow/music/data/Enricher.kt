@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import cc.fornow.music.util.md5
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -13,34 +15,57 @@ import java.io.File
 object Enricher {
     private const val TAG = "Enricher"
 
-    /** 自动挑一个最像的，分数不够就换更干净的歌名再试一轮 */
+    /** 一组查询条件，penalty = 这条备选路线允许的分数折扣 */
+    private data class Query(
+        val title: String,
+        val artist: String,
+        val album: String,
+        val penalty: Int
+    )
+
+    /**
+     * 自动挑一个最像的。
+     *
+     * 以前是"原样查一轮，不够分再拿干净歌名查一轮，还不够再拆歌手查一轮"，
+     * 每轮都要等满整个预算，几百首补全时就是成倍的时间。现在把最多两组查询同时发出去，
+     * 谁先给出够分的结果就用谁。
+     */
     suspend fun autoEnrich(ctx: Context, track: Track, minScore: Int = 45): Boolean {
         // 用户自己填过/选过的别被网络结果盖掉
         if (track.meta?.source == "手动") return false
+        // 文件名本身就是线索：先把「歌手 - 歌名」「(2011)」这类解析出来落库，
+        // 一来列表立刻有像样的歌名（不用等网络），二来下面的查询词比整串文件名干净得多
+        withContext(Dispatchers.IO) { runCatching { Identifier.applyFileNameHint(track) } }
         val dur = track.duration / 1000
         val title = track.displayTitle
         val artist = track.displayArtist
 
-        fun pick(list: List<MetaFetcher.Candidate>, need: Int): MetaFetcher.Candidate? =
-            list.maxByOrNull { it.score }?.takeIf { it.score >= need }
-
-        var best = pick(MetaFetcher.search(title, artist, track.displayAlbum, dur), minScore)
-
-        // 文件名里常带 [320k]、(Live)、feat.xxx 之类噪声，去掉再查一次
-        if (best == null) {
-            val clean = cleanTitle(title)
-            if (clean.isNotBlank() && clean != title) {
-                best = pick(MetaFetcher.search(clean, artist, "", dur), minScore - 10)
+        val queries = ArrayList<Query>(2)
+        queries.add(Query(title, artist, track.displayAlbum, 0))
+        val clean = cleanTitle(title)
+        if (clean.isNotBlank() && clean != title) {
+            // 文件名里常带 [320k]、(Live)、feat.xxx 之类噪声，去掉更容易命中
+            queries.add(Query(clean, artist, "", 10))
+        } else {
+            val parts = title.split(" - ", " – ", "—").map { it.trim() }.filter { it.isNotBlank() }
+            if (parts.size >= 2 && parts.last() != title) {
+                queries.add(Query(parts.last(), parts.first(), "", 10))
             }
         }
-        // 标题本身就是「歌手 - 歌名」，或者歌手字段是未知，拆开再查一次
-        if (best == null) {
-            val parts = title.split(" - ", " – ", "-").map { it.trim() }.filter { it.isNotBlank() }
-            if (parts.size >= 2) {
-                best = pick(
-                    MetaFetcher.search(parts.last(), parts.first(), "", dur),
-                    minScore - 10
-                )
+
+        val results = coroutineScope {
+            queries.map { q ->
+                async(Dispatchers.IO) { q to MetaFetcher.search(q.title, q.artist, q.album, dur) }
+            }.map { it.await() }
+        }
+        var best: MetaFetcher.Candidate? = null
+        var bestScore = Int.MIN_VALUE
+        for ((q, list) in results) {
+            val c = list.maxByOrNull { it.score } ?: continue
+            if (c.score < minScore - q.penalty) continue
+            if (c.score > bestScore) {
+                bestScore = c.score
+                best = c
             }
         }
         val b = best ?: return false
@@ -70,7 +95,13 @@ object Enricher {
         true
     }
 
-    suspend fun apply(ctx: Context, track: Track, c: MetaFetcher.Candidate): Boolean =
+    /**
+     * 把选定的候选落到本地。
+     *
+     * 封面下载和歌词抓取互不依赖，这里并行跑：以前是先下封面（1-3 秒）再抓歌词（1-3 秒）
+     * 串成一条直线，用户点完要等五六秒；并行后取两者的最大值。
+     */
+    suspend fun apply(ctx: Context, track: Track, c: MetaFetcher.Candidate): Boolean = coroutineScope {
         withContext(Dispatchers.IO) {
             try {
                 val old = track.meta?.copy() ?: MetaOverride()
@@ -82,28 +113,34 @@ object Enricher {
                     genre = c.genre.ifBlank { old.genre },
                     source = c.source
                 )
-                if (!c.artworkUrl.isNullOrBlank()) {
-                    val dir = File(ctx.filesDir, "covers").apply { mkdirs() }
-                    // 文件名带时间戳：Coil 按路径做磁盘缓存，同名覆盖会一直显示旧封面
-                    val dest = File(dir, md5(track.path) + "_" + System.currentTimeMillis() + ".jpg")
-                    if (MetaFetcher.download(c.artworkUrl, dest)) {
-                        val oldPath = o.coverPath
-                        o.coverPath = dest.absolutePath
-                        if (!oldPath.isNullOrBlank() && oldPath != dest.absolutePath) {
-                            runCatching { File(oldPath).delete() }
-                        }
-                    } else {
-                        runCatching { dest.delete() }
-                    }
-                }
                 // 换成了另一个歌名/歌手的候选，旧歌词就是对不上的，清掉重抓
                 val changedSong = (c.title.isNotBlank() && c.title != old.title) ||
                     (c.artist.isNotBlank() && c.artist != old.artist)
                 val backupLyrics = old.lyrics
                 val backupOffset = old.lyrOffsetMs
                 if (changedSong) o.lyrics = null
-                if (o.lyrics.isNullOrBlank()) {
-                    val lyr = MetaFetcher.lyrics(c.title, c.artist, c.album, track.duration / 1000)
+
+                val coverJob = c.artworkUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                    async(Dispatchers.IO) { fetchCover(ctx, track, url) }
+                }
+                val lyricJob = if (o.lyrics.isNullOrBlank()) {
+                    async(Dispatchers.IO) {
+                        MetaFetcher.lyrics(c.title, c.artist, c.album, track.duration / 1000)
+                    }
+                } else {
+                    null
+                }
+
+                coverJob?.await()?.let { newCover ->
+                    val oldPath = o.coverPath
+                    o.coverPath = newCover
+                    if (!oldPath.isNullOrBlank() && oldPath != newCover) {
+                        runCatching { File(oldPath).delete() }
+                    }
+                }
+
+                if (lyricJob != null) {
+                    val lyr = lyricJob.await()
                     val text = lyr?.synced?.ifBlank { null } ?: lyr?.plain
                     if (!text.isNullOrBlank()) {
                         o.lyrics = text
@@ -123,4 +160,18 @@ object Enricher {
                 false
             }
         }
+    }
+
+    /** 下封面到私有目录，成功返回路径 */
+    private suspend fun fetchCover(ctx: Context, track: Track, url: String): String? {
+        val dir = File(ctx.filesDir, "covers").apply { mkdirs() }
+        // 文件名带时间戳：Coil 按路径做磁盘缓存，同名覆盖会一直显示旧封面
+        val dest = File(dir, md5(track.path) + "_" + System.currentTimeMillis() + ".jpg")
+        return if (MetaFetcher.download(url, dest)) {
+            dest.absolutePath
+        } else {
+            runCatching { dest.delete() }
+            null
+        }
+    }
 }

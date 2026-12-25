@@ -573,9 +573,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                         Library.refreshMeta()
                     }
                 }
-                // 3 路并发：瓶颈在网络查询，串行跑几百首太慢
+                // 4 路并发：单首内部已经是多源并行，这里再压一压总时长
                 coroutineScope {
-                    repeat(3) {
+                    repeat(4) {
                         launch(Dispatchers.IO) {
                             // 连续查不到就退避：源站限流时死命重试只会更慢，还会被封 IP
                             var failStreak = 0

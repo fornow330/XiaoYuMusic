@@ -2,6 +2,9 @@ package cc.fornow.music.data
 
 import android.util.Log
 import cc.fornow.music.util.isUnknown
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.Locale
@@ -55,12 +58,19 @@ object Identifier {
             guesses.add(g)
             swapped(g)?.let { if (guesses.none { x -> x.title == it.title && x.artist == it.artist }) guesses.add(it) }
         }
+        // 几种猜法一起核对：以前是一条一条查，四条猜法串起来就要四个网络往返
+        val results = coroutineScope {
+            guesses.take(4).map { g ->
+                async(Dispatchers.IO) {
+                    g to runCatching {
+                        MetaFetcher.search(g.title, g.artist, "", track.duration / 1000)
+                    }.getOrNull().orEmpty()
+                }
+            }.map { it.await() }
+        }
         var best: MetaFetcher.Candidate? = null
         var bestGuess: Guess? = null
-        for (g in guesses.take(4)) {
-            val list = runCatching {
-                MetaFetcher.search(g.title, g.artist, "", track.duration / 1000)
-            }.getOrNull() ?: continue
+        for ((g, list) in results) {
             val c = list.maxByOrNull { it.score } ?: continue
             if (c.score < 45) continue
             if (best == null || c.score > best.score) {
@@ -300,6 +310,141 @@ object Identifier {
             return Guess(title = b, artist = a, from = "文件名")
         }
         return Guess(title = cleaned, artist = "", from = "文件名")
+    }
+
+    // ---------------- 文件名当歌曲信息 ----------------
+
+    /** 从文件名里解析出的可用信息（年份也认，专辑名不可靠就不猜） */
+    data class FnInfo(val title: String, val artist: String, val year: Int)
+
+    /**
+     * 把文件名当"弱线索"解析成歌名/歌手/年份。
+     * 认识这些常见形态：
+     * - `01. 周杰伦 - 晴天.mp3` / `1-02 晴天 - 周杰伦.flac`
+     * - `晴天[320k].mp3` / `晴天 (2011).mp3` / `【歌手】晴天.mp3`
+     * - 下载站用下划线代替空格：`周杰伦_晴天.mp3`
+     * 只做文本处理，不读文件，几乎零成本，可以在主线程之外随手调用。
+     */
+    fun fileNameInfo(track: Track): FnInfo? {
+        val raw = track.fileName.substringBeforeLast('.').trim()
+        if (raw.isBlank()) return null
+        var s = raw
+        // 年份：(2011) / [1999] / （2011）
+        var year = 0
+        Regex("""[（(\[]((?:19|20)\d{2})[）)\]]""").find(s)?.let {
+            year = it.groupValues[1].toInt()
+            s = s.removeRange(it.range)
+        }
+        // 音质/格式标记
+        s = s.replace(
+            Regex(
+                """(?i)\s*[（(\[]\s*(?:320k|256k|192k|128k|flac|ape|wav|hires?|hi-res|lossless|dsd|mp3|aac|m4a|ogg)\s*[）)\]]"""
+            ),
+            ""
+        )
+        // 剩下的括号补充说明（Live/Remix/翻唱）用空格顶替
+        s = s.replace(Regex("""[（(\[【][^）)\]】]*[）)\]】]"""), " ")
+        s = s.replace(Regex("""\s+"""), " ").trim()
+        if (s.isBlank() || isUnknown(s)) return null
+        // 先把「02 - 」「01. 」这种编号前缀削掉，否则「02 - 五月天 - 温柔」会被拆成
+        // 歌手="02"、歌名="五月天 - 温柔"
+        s = trimNoise(s, false)
+        // 「歌手 - 歌名」优先（下载站最常见的命名）
+        for (sep in arrayOf(" - ", " – ", " — ")) {
+            val i = s.indexOf(sep)
+            if (i <= 0) continue
+            val a = trimNoise(s.substring(0, i), true)
+            // 歌名一侧不做"数字+空格"清理：`Jay-Z - 99 Problems` 的 99 是歌名的一部分
+            val b = trimNoise(s.substring(i + sep.length), false)
+            if (a.isNotBlank() && b.isNotBlank()) return FnInfo(title = b, artist = a, year = year)
+        }
+        // 下载站也常用下划线代替「 - 」：周杰伦_晴天
+        val u = s.indexOf('_')
+        if (u > 0 && u < s.length - 1) {
+            val a = trimNoise(s.substring(0, u), true)
+            val b = trimNoise(s.substring(u + 1), false)
+            if (a.isNotBlank() && b.isNotBlank()) return FnInfo(title = b, artist = a, year = year)
+        }
+        s = s.replace('_', ' ')
+        // 单破折号只拆一次，两侧都要有内容（"Hi-Five" 这种会被拆错，联网核对会兜住）
+        val i = s.indexOf('-')
+        if (i > 0 && i < s.length - 1) {
+            val a = trimNoise(s.substring(0, i), true)
+            val b = trimNoise(s.substring(i + 1), false)
+            if (a.isNotBlank() && b.isNotBlank() && a.length > 1 && b.length > 1) {
+                return FnInfo(title = b, artist = a, year = year)
+            }
+        }
+        // 没有分隔符：整串就是歌名，只削掉明确的音轨号，不动"7 Years""500 Miles"
+        return FnInfo(title = trimNoise(s, false), artist = "", year = year)
+    }
+
+    /**
+     * 削掉文件名里的编号噪声。
+     * aggressive = 已经确定这是「歌手 - 歌名」结构，才敢把"02 "这种纯数字前缀也当音轨号；
+     * 否则 "7 Years"、"500 Miles" 会被削成半截歌名。
+     */
+    private fun trimNoise(x: String, aggressive: Boolean): String {
+        var t = x
+        t = t.replace(Regex("""^\s*[\[(（【]\s*\d{1,3}\s*[\])）】]\s*"""), "")
+        t = t.replace(Regex("""^\s*\d{1,3}\s*[.、_\-]\s*"""), "")
+        if (aggressive) t = t.replace(Regex("""^\s*\d{1,2}\s+"""), "")
+        return t.trim()
+    }
+
+    /**
+     * 把文件名线索落进补全记录（只填空缺，不覆盖已有值和用户手动填的）。
+     * 联网全挂的时候，列表里也能看到像样的歌名歌手，而不是一串
+     * `01. xx - xx (320k)`。
+     */
+    fun applyFileNameHint(track: Track) {
+        var info = fileNameInfo(track) ?: return
+        val old = track.meta?.copy() ?: MetaOverride()
+
+        // 文件名写法的方向不可靠：「歌名 - 歌手」也很常见。
+        // 用媒体库自带的字段交叉验证——解析出的"歌名"要是正好等于已知歌手，就说明拆反了
+        val knownArtist = track.artist.takeIf { !isUnknown(it) && it.isNotBlank() }
+        val knownTitle = track.title.takeIf { !isUnknown(it) && it.isNotBlank() }
+        val baseName = track.fileName.substringBeforeLast('.')
+        if (info.artist.isNotBlank()) {
+            val titleLooksLikeArtist = sameText(info.title, knownArtist)
+            val artistLooksLikeTitle = knownTitle != null && !sameText(knownTitle, baseName) &&
+                sameText(info.artist, knownTitle)
+            if (titleLooksLikeArtist || artistLooksLikeTitle) {
+                info = FnInfo(title = info.artist, artist = info.title, year = info.year)
+            }
+        }
+        if (old.source == "手动") return
+        val base = track.fileName.substringBeforeLast('.')
+        var changed = false
+        // 只有"现在的歌名等于文件名/未知/空"时才用解析结果替换，
+        // 文件标签里写好的真歌名不能被文件名盖掉
+        val titleIsWeak = old.title.isNullOrBlank() || isUnknown(old.title) ||
+            sameText(old.title, base) || sameText(old.title, track.title)
+        if (titleIsWeak && info.title.isNotBlank() && !sameText(info.title, old.title ?: "")) {
+            old.title = info.title
+            changed = true
+        }
+        if (info.artist.isNotBlank() && (old.artist.isNullOrBlank() || isUnknown(old.artist))) {
+            old.artist = info.artist
+            changed = true
+        }
+        if (old.year <= 0 && info.year > 0) {
+            old.year = info.year
+            changed = true
+        }
+        // 没改动就不要凭空塞一个空 meta：Track.enriched 是按 meta != null 判的，
+        // 塞进去会让界面把"什么都没补到"的歌显示成已补全
+        if (!changed) return
+        if (old.source.isNullOrBlank()) old.source = "文件名"
+        MetaStore.put(track.path, old)
+        track.meta = old
+    }
+
+    private fun sameText(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        fun n(x: String) = x.lowercase(Locale.ROOT).replace(Regex("""[\s\-_.,;:!?·'"~|/\\+&]"""), "")
+        return n(a) == n(b)
     }
 
     /** 分隔符拆反了的情况：把结果对调再查一次 */

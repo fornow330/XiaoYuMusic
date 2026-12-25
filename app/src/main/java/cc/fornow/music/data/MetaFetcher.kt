@@ -3,8 +3,14 @@ package cc.fornow.music.data
 import android.util.Log
 import cc.fornow.music.util.isUnknown
 import cc.fornow.music.util.stripLrc
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,9 +38,19 @@ object MetaFetcher {
     private val MB_UA = "XiaoYuMusic/${cc.fornow.music.BuildConfig.VERSION_NAME} " +
         "(contact: fornow330@users.noreply.github.com)"
     /** 网易云公开接口对 UA/Referer 挑剔，伪装成桌面网页更稳 */
+    private const val WEB_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/120.0 Safari/537.36"
+
     private const val NET_EASE_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/120.0 Safari/537.36"
+
+    /** 并行竞速总预算：所有源一起跑，到这个时间还没"足够好"的结果就用手上最好的 */
+    private const val TOTAL_BUDGET_MS = 4500L
+
+    /** 早退阈值：歌名 + 歌手都完全对上（60 + 26）就认定命中，不等其它源 */
+    private const val EARLY_OK = 86
 
     data class Candidate(
         val title: String,
@@ -50,73 +66,113 @@ object MetaFetcher {
 
     data class Lyrics(val plain: String?, val synced: String?)
 
-    @Suppress("UNUSED_PARAMETER")
+    /**
+     * 并行竞速搜索。
+     *
+     * 以前是"iTunes 跑完不够分再问 Deezer，再不够再问网易云…"，最坏串成四五次网络往返，
+     * 单首就要十几秒。现在所有源同时发出去，谁先给出"歌名+歌手都对上"的高分结果就立刻用，
+     * 4.5 秒还没等到更好的就用已收到里分最高的。慢源、挂掉的源都不再拖累整体。
+     */
     suspend fun search(
         title: String,
         artist: String,
         album: String,
         durationSec: Long
-    ): List<Candidate> = withContext(Dispatchers.IO) {
+    ): List<Candidate> {
         // 歌名是空的就没法打分，任何结果都会因为"包含空串"拿到高分，宁可不查
-        if (title.isBlank()) return@withContext emptyList()
-        val out = ArrayList<Candidate>()
+        if (title.isBlank()) return emptyList()
+        val ch = Channel<List<Candidate>>(Channel.UNLIMITED)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        fun fire(name: String, block: () -> List<Candidate>) {
+            scope.launch {
+                val r = try {
+                    block()
+                } catch (e: Exception) {
+                    Log.w(TAG, "$name fail", e)
+                    emptyList()
+                }
+                runCatching { ch.send(r) }
+            }
+        }
+
+        fire("itunes") { fromItunes(title, artist, durationSec) }
+        fire("deezer") { fromDeezer(title, artist, durationSec) }
+        fire("netease") { fromNetEase(title, artist, durationSec) }
+        fire("kugou") { fromKugou(title, artist, durationSec) }
+        fire("musicbrainz") { fromMusicBrainz(title, artist, durationSec) }
+        fire("lrclib") { fromLrcLib(title, artist, album, durationSec) }
+
+        val acc = ArrayList<Candidate>()
+        val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
         try {
-            out += fromItunes(title, artist, durationSec)
-        } catch (e: Exception) {
-            Log.w(TAG, "itunes fail", e)
-        }
-        if ((out.maxOfOrNull { it.score } ?: 0) < 70) {
-            try {
-                out += fromDeezer(title, artist, durationSec)
-            } catch (e: Exception) {
-                Log.w(TAG, "deezer fail", e)
+            while (true) {
+                val left = deadline - System.currentTimeMillis()
+                if (left <= 0) break
+                val got = withTimeoutOrNull(left) { ch.receiveCatching().getOrNull() } ?: break
+                if (got.isEmpty()) continue
+                acc += got
+                if ((acc.maxOfOrNull { it.score } ?: 0) >= EARLY_OK) break
             }
+        } finally {
+            // 独立作用域：这里 cancel 掉就不再等慢源，也不会拖住调用方
+            scope.cancel()
+            ch.close()
         }
-        // iTunes 只给了低分结果（常见于中文标题的英文歌）时，也别放弃 MusicBrainz 兜底
-        if ((out.maxOfOrNull { it.score } ?: 0) < 55) {
-            try {
-                out += fromNetEase(title, artist, durationSec)
-            } catch (e: Exception) {
-                Log.w(TAG, "netease search fail", e)
-            }
-        }
-        if ((out.maxOfOrNull { it.score } ?: 0) < 45) {
-            try {
-                out += fromMusicBrainz(title, artist, durationSec)
-            } catch (e: Exception) {
-                Log.w(TAG, "musicbrainz fail", e)
-            }
-        }
-        out.distinctBy { it.title + "|" + it.artist }
+        return acc.distinctBy { it.title + "|" + it.artist }
             .sortedByDescending { it.score }
-            .take(10)
+            .take(12)
     }
 
+    /**
+     * 并行竞速抓歌词。
+     *
+     * lrclib / 网易云 / 酷狗 三家同时问：谁先返回"带时间轴且不是占位文本"的就用谁；
+     * 只拿到纯文本的先记着当兜底，继续等时间轴版本。总预算同样 4.5 秒。
+     */
     suspend fun lyrics(
         title: String,
         artist: String,
         album: String,
         durationSec: Long
-    ): Lyrics? = withContext(Dispatchers.IO) {
-        // 华语歌 lrclib 覆盖差，先问网易云；非中文先问 lrclib
-        val cjk = title.any { it.code in 0x3400..0x9FFF }
-        val first = if (cjk) lyricsNetEase(title, artist) else lrcLib(title, artist, album, durationSec)
-        // 关键：先拿到的可能只有纯文本（没时间轴），那就不能再直接返回，
-        // 否则滚动歌词/桌面歌词永远"没有歌词"。再用另一个源试一次时间轴版本。
-        // 第一源拿到时间轴也要先过滤占位：网易云对无版权/纯音乐会给
-        // 「[00:00.00] 纯音乐，请欣赏」这种带时间轴的假歌词，直接返回就会滚一行假词，
-        // 而且把后面的源全跳过了
-        val firstOk = first.dropPlaceholder()
-        if (!firstOk?.synced.isNullOrBlank()) return@withContext firstOk
-        val second = if (cjk) lrcLib(title, artist, album, durationSec) else lyricsNetEase(title, artist)
-        val synced = second?.synced?.ifBlank { null }
-        val r = when {
-            synced != null -> Lyrics(second.plain?.ifBlank { null } ?: firstOk?.plain, synced)
-            firstOk != null -> firstOk
-            else -> second
+    ): Lyrics? {
+        if (title.isBlank()) return null
+        val ch = Channel<Lyrics>(Channel.UNLIMITED)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        fun fire(name: String, block: () -> Lyrics?) {
+            scope.launch {
+                val r = try {
+                    block()
+                } catch (e: Exception) {
+                    Log.w(TAG, "$name lyrics fail", e)
+                    null
+                }
+                if (r != null) runCatching { ch.send(r) }
+            }
         }
-        // 「纯音乐，请欣赏」这类占位文本带不带时间轴都不算歌词，否则播放页会滚一行假歌词
-        r.dropPlaceholder()
+
+        fire("lrclib") { lrcLib(title, artist, album, durationSec) }
+        fire("netease") { lyricsNetEase(title, artist) }
+        fire("kugou") { lyricsKugou(title, artist, durationSec) }
+
+        var fallback: Lyrics? = null
+        val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
+        try {
+            while (true) {
+                val left = deadline - System.currentTimeMillis()
+                if (left <= 0) break
+                val got = withTimeoutOrNull(left) { ch.receiveCatching().getOrNull() } ?: continue
+                // 「纯音乐，请欣赏」这类占位文本带不带时间轴都不算歌词
+                val c = got.dropPlaceholder() ?: continue
+                if (!c.synced.isNullOrBlank()) return c
+                if (fallback == null) fallback = c
+            }
+        } finally {
+            scope.cancel()
+            ch.close()
+        }
+        return fallback
     }
 
     private val PLACEHOLDER = listOf(
@@ -491,6 +547,139 @@ object MetaFetcher {
         return result
     }
 
+    // ---------- 酷狗（华语覆盖最好，歌词直接给官方推荐 lrc） ----------
+
+    private data class KgSong(
+        val name: String,
+        val singer: String,
+        val album: String,
+        val hash: String,
+        val durSec: Int
+    )
+
+    private fun kugouSearch(title: String, artist: String): List<KgSong> {
+        val q = listOf(title, artist)
+            .filter { it.isNotBlank() && !isUnknown(it) }
+            .joinToString(" ")
+            .trim()
+        if (q.isBlank()) return emptyList()
+        val body = httpGet(
+            "https://songsearch.kugou.com/song_search_v2?keyword=${urlEnc(q)}" +
+                "&page=1&pagesize=8&platform=WebFilter&userid=-1&clientver=2000",
+            WEB_UA, "https://www.kugou.com/"
+        ) ?: return emptyList()
+        val lists = runCatching { JSONObject(body).optJSONObject("data")?.optJSONArray("lists") }
+            .getOrNull() ?: return emptyList()
+        val out = ArrayList<KgSong>()
+        for (i in 0 until lists.length()) {
+            val o = lists.optJSONObject(i) ?: continue
+            val name = o.optString("SongName")
+            if (name.isBlank()) continue
+            val hash = o.optString("FileHash").ifBlank { o.optString("HQFileHash") }
+            if (hash.isBlank()) continue
+            out.add(
+                KgSong(
+                    name = name,
+                    singer = o.optString("SingerName"),
+                    album = o.optString("AlbumName"),
+                    hash = hash,
+                    durSec = o.optInt("Duration", 0)
+                )
+            )
+        }
+        return out
+    }
+
+    private fun fromKugou(title: String, artist: String, durationSec: Long): List<Candidate> =
+        kugouSearch(title, artist).map { k ->
+            Candidate(
+                title = k.name,
+                artist = k.singer,
+                album = k.album,
+                year = 0,
+                genre = "",
+                // 搜索接口没有稳定的封面字段，封面交给其它源
+                artworkUrl = null,
+                source = "酷狗",
+                durationSec = k.durSec,
+                score = score(title, artist, durationSec, k.name, k.singer, k.durSec)
+            )
+        }.distinctBy { it.title + "|" + it.artist }
+
+    private fun lyricsKugou(title: String, artist: String, durationSec: Long): Lyrics? {
+        val songs = kugouSearch(title, artist)
+        if (songs.isEmpty()) return null
+        // 用同一套打分挑最像的那首，别把翻唱/live 版的词贴到原唱上
+        val best = songs.maxByOrNull { k ->
+            score(title, artist, durationSec, k.name, k.singer, k.durSec)
+        } ?: return null
+        if (score(title, artist, durationSec, best.name, best.singer, best.durSec) < 45) return null
+        val kw = urlEnc(best.name + " - " + best.singer)
+        val kbody = httpGet(
+            "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=$kw" +
+                "&duration=${best.durSec * 1000}&hash=${best.hash}",
+            WEB_UA, "https://www.kugou.com/"
+        ) ?: return null
+        val cand = runCatching { JSONObject(kbody).optJSONArray("candidates")?.optJSONObject(0) }
+            .getOrNull() ?: return null
+        val id = cand.optString("id")
+        val key = cand.optString("accesskey")
+        if (id.isBlank() || key.isBlank()) return null
+        val dl = httpGet(
+            "https://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$key&fmt=lrc&charset=utf8",
+            WEB_UA
+        ) ?: return null
+        val b64 = runCatching { JSONObject(dl).optString("content") }.getOrNull()
+        if (b64.isNullOrBlank()) return null
+        val text = runCatching {
+            String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8)
+        }.getOrNull() ?: return null
+        // 没有时间轴的不算 synced，宁可让别的源给
+        if (!text.contains("[")) return null
+        return Lyrics(plain = stripLrc(text), synced = text)
+    }
+
+    // ---------- LRCLIB 当元数据源（歌名/歌手/专辑/时长都有） ----------
+
+    @Suppress("UNUSED_PARAMETER")
+    private fun fromLrcLib(
+        title: String,
+        artist: String,
+        album: String,
+        durationSec: Long
+    ): List<Candidate> {
+        val q = listOf(title, artist)
+            .filter { it.isNotBlank() && !isUnknown(it) }
+            .joinToString(" ")
+        if (q.isBlank()) return emptyList()
+        val body = httpGet("https://lrclib.net/api/search?q=${urlEnc(q)}") ?: return emptyList()
+        val arr = runCatching { JSONArray(body) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<Candidate>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val t = o.optString("trackName")
+            if (t.isBlank()) continue
+            val a = o.optString("artistName")
+            val al = o.optString("albumName")
+            // 这个接口的 duration 是秒，可能带小数
+            val dur = o.optDouble("duration", 0.0).toInt()
+            out.add(
+                Candidate(
+                    title = t,
+                    artist = a,
+                    album = al,
+                    year = 0,
+                    genre = "",
+                    artworkUrl = null,
+                    source = "LRCLIB",
+                    durationSec = dur,
+                    score = score(title, artist, durationSec, t, a, dur)
+                )
+            )
+        }
+        return out.distinctBy { it.title + "|" + it.artist }
+    }
+
     // ---------- helpers ----------
 
     private fun score(
@@ -550,8 +739,8 @@ object MetaFetcher {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 12000
+                connectTimeout = 6000
+                readTimeout = 9000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", ua)
