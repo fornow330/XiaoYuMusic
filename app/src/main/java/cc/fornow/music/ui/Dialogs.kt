@@ -476,11 +476,14 @@ object Dialogs {
         }
         sb.append("路径：").append('\n').append(track.path)
 
+        val d = activity.resources.displayMetrics.density
         val tv = TextView(activity).apply {
             text = sb.toString()
             setTextIsSelectable(true)
             setLineSpacing(8f, 1f)
-            setPadding(48, 32, 48, 0)
+            // 原来是裸 px：密度 3 的屏上等于 16dp/10dp，密度 1 的老机器上只有 48px 里的一半都不到，
+            // 正文几乎贴边。统一按 dp 走
+            setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), 0)
             setTextColor(0xFFF1F1F4.toInt())
             textSize = 13f
         }

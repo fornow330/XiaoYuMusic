@@ -112,8 +112,10 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
             coverBitmap(ctx, track)?.let { b.setLargeIcon(it) }
             val accent = cc.fornow.music.util.Skin.peek(track)
             if (accent != null) {
+                // 只设 accent 色，不要 setColorized(true)：那是给纯自定义 RemoteViews 用的，
+                // 挂在 MediaStyle 上时 MIUI/EMUI 会把整条通知刷成一块纯色，
+                // 标题和歌词行跟着变成同色系，正文直接看不清
                 b.setColor(accent)
-                b.setColorized(true)
             } else {
                 cc.fornow.music.util.Skin.prefetch(ctx, track)
             }

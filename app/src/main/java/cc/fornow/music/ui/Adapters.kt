@@ -28,6 +28,9 @@ class TrackAdapter(
 ) : RecyclerView.Adapter<TrackAdapter.VH>() {
 
     private val items = ArrayList<Track>()
+    /** path -> 行号。playingPath 每次播放状态变化（播放/暂停/缓冲/切歌）都要重绑两行，
+     *  以前是两次 items.indexOfFirst 全表遍历，几千首时每次暂停都要扫上万次字符串比较 */
+    private val indexOf = HashMap<String, Int>()
     private var selectionMode = false
     private val selected = HashSet<String>()
 
@@ -54,8 +57,8 @@ class TrackAdapter(
             field = value
             // 只重绑"原来是/现在是"这两行；以前整表 notifyDataSetChanged，
             // 几千首时每次播放状态变化都要重绑一屏甚至整表
-            val a = if (old == null) -1 else items.indexOfFirst { it.path == old }
-            val b = if (value == null) -1 else items.indexOfFirst { it.path == value }
+            val a = if (old == null) -1 else (indexOf[old] ?: -1)
+            val b = if (value == null) -1 else (indexOf[value] ?: -1)
             if (a >= 0) notifyItemChanged(a)
             if (b >= 0 && b != a) notifyItemChanged(b)
         }
@@ -76,6 +79,8 @@ class TrackAdapter(
         }, true)
         items.clear()
         items.addAll(list)
+        indexOf.clear()
+        items.forEachIndexed { i, t -> indexOf[t.path] = i }
         diff.dispatchUpdatesTo(this)
         // boundInfo 只增不减：换歌单/搜索多次后旧路径的字符串会一直挂着，几千首时白占内存
         if (boundInfo.size > list.size * 2 + 64) {

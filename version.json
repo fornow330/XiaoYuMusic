@@ -1,10 +1,10 @@
 {
-  "versionCode": 64,
-  "versionName": "0.5.31",
+  "versionCode": 65,
+  "versionName": "0.5.32",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修封面缓存不校验文件长度：写坏的空/半张 jpg 一旦进缓存就永久命中，封面再也出不来",
-    "内嵌封面压缩失败不再落一个空文件（判 compress 返回值与字节数）",
-    "缩略图文件名与 md5 加缓存/改查表拼 hex，列表快速滑动不再每行重算 MD5"
+    "播放状态变化不再遍历整张列表找行号（path→行号映射），几千首时暂停/切歌更跟手",
+    "「歌曲信息」弹窗的内边距改成 dp，小屏上正文不再贴边",
+    "去掉通知栏 setColorized：部分 ROM 会把整条通知染成纯色，标题和歌词看不清"
   ]
 }

@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.31
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.31
+极简安卓本地音乐播放器。当前版本 v0.5.32
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.32
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -858,6 +858,12 @@ P
 - `Covers.extract()` 判 `Bitmap.compress` 返回值与临时文件大小，压缩失败不再 rename 出一个空 jpg
 - `Covers.autoPath()` 加 path→文件名缓存，列表 onBind 不再对每行重算 MD5
 - `md5()` 改用查表拼 hex 替代 32 次 `String.format`，滚动时的封面路径计算开销下降
+
+## v0.5.32（2026-12-25）
+
+- `TrackAdapter` 维护 path→行号映射，`playingPath` 变化不再两次 `indexOfFirst` 扫全表（播放/暂停/缓冲/收藏刷新都会触发）
+- 「歌曲信息」弹窗内边距由裸 px 改为 dp
+- 通知栏去掉 `setColorized(true)`，只在 MediaStyle 上设 accent 色，避免部分 ROM 把整条通知刷成纯色导致正文看不清
 
 ## 已知限制
 
