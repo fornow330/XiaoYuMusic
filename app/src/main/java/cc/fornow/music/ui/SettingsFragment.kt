@@ -61,7 +61,16 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             Dialogs.toast(act, r.msg)
             if (r.ok) {
                 // 设置/收藏/歌单/补全全都换了一批，界面和曲库都要重读
+                runCatching { reloadSettingsUi() }
                 runCatching { refreshInfo() }
+                // 补全记录是磁盘上的，曲库里每个 Track.meta 还指着恢复前的快照。
+                // 不重绑的话歌曲列表/播放页显示的还是旧歌名、旧封面、旧歌词，
+                // 用户只会觉得"备份恢复没生效"，非得再重扫一次库才看到变化
+                runCatching {
+                    Library.refreshMetaAsync(act.lifecycleScope) {
+                        (activity as? MainActivity)?.refreshLibraryViews()
+                    }
+                }
                 cc.fornow.music.play.Fade.refresh()
                 cc.fornow.music.play.PlayerHub.refreshGain()
                 // 恢复的不只是"设置项里的值"：通知栏歌词、桌面歌词、均衡器都是
@@ -125,8 +134,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             append("交流群：728403008").append('\n')
             append('\n')
             append("极简本地音乐播放器。只播放本机已有的音频，不上传任何文件。")
-            append("联网仅用于：按歌名/歌手搜索准确信息（iTunes、Deezer、网易云、MusicBrainz）")
-            append("和歌词（网易云、lrclib），")
+            append("联网仅用于：按歌名/歌手搜索准确信息（iTunes、Deezer、网易云、酷狗、MusicBrainz）")
+            append("和歌词（网易云、酷狗、lrclib），")
             // 说"不改动原文件"是不对的：应用里有「写入文件标签」，那条是主动改 MP3 标签
             append("结果默认只保存在应用内，不改动原文件（只有你手动点「写入文件标签」时才会写 MP3 标签）。")
             append('\n')
@@ -279,7 +288,18 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             }
         }
         // 留空 = 不限时长（0），不要把用户清空的动作当成"回到默认 40 秒"
-        s.minDurationSec = minDuration.text.toString().toIntOrNull()?.coerceIn(0, 7200) ?: 0
+        val durRaw = minDuration.text.toString().trim()
+        if (durRaw.isEmpty()) {
+            s.minDurationSec = 0
+        } else {
+            val dur = durRaw.toIntOrNull()
+            if (dur == null) {
+                // 以前填错字直接当 0，等于把"只看 40 秒以上"悄悄放宽成"全部显示"
+                Dialogs.toast(requireContext(), "最短时长请填数字（秒），留空表示不限")
+                return false
+            }
+            s.minDurationSec = dur.coerceIn(0, 7200)
+        }
         s.excludeKeywords = excludeKeywords.text.toString().trim()
         s.excludeRegex = re
         s.includeRegex = ir
@@ -319,6 +339,26 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     fun refreshInfo() {
         if (::libInfo.isInitialized) updateLibInfo()
+    }
+
+    /**
+     * 把设置页的输入框与开关按当前设置重读一遍。
+     * 恢复备份只会改 SharedPreferences，界面控件还停在恢复前的值，
+     * 用户看到"最短时长 40 秒"其实已经是备份里的 0，随手点一下扫描又把它写回去，
+     * 备份设置等于被界面覆盖掉。
+     */
+    private fun reloadSettingsUi() {
+        if (!::minDuration.isInitialized) return
+        val s = App.settings
+        minDuration.setText(s.minDurationSec.toString())
+        excludeKeywords.setText(s.excludeKeywords)
+        excludeRegex.setText(s.excludeRegex)
+        includeRegex.setText(s.includeRegex)
+        autoEnrich.isChecked = s.autoEnrich
+        view?.findViewById<MaterialSwitch>(R.id.notifyLyric)?.isChecked = s.notifyLyric
+        view?.findViewById<MaterialSwitch>(R.id.overlayAccent)?.isChecked = s.overlayAccent
+        snapshot = formKey()
+        updateLibInfo()
     }
 
     /** 歌单列表：点一个进去可以删除（删除只是去掉歌单本身，不动文件） */
