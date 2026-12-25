@@ -324,6 +324,9 @@ class MainActivity : AppCompatActivity() {
         PlayerHub.removeUiListener(playerListener)
         // 收藏/歌单是合并写（400ms 一次），退到后台时补一次落盘，免得这窗口里被杀就丢改动
         Collect.flushNow()
+        // 补全出来的歌名/歌手/歌词/封面记录同样有 400ms 合并窗口，
+        // 以前这里只落 Collect，补完信息马上按 Home 再被回收，整批补全结果就没了
+        App.scope.launch { cc.fornow.music.data.MetaStore.flush() }
         super.onStop()
     }
 }

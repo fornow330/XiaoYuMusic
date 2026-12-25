@@ -112,7 +112,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        DesktopLyrics.hide()
+        // 只在用户已经把「桌面歌词」关掉时才收浮窗。
+        // 以前无条件 hide：暂停后从最近任务划掉，浮窗没了，设置里却还显示开着，
+        // 用户只能先关再开一次才恢复
+        if (!App.settings.desktopLyrics) DesktopLyrics.hide()
         LyricTicker.stop()
         LyricTicker.session = null
         LyricTicker.factory = null
