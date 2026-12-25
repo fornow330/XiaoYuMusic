@@ -1,10 +1,9 @@
 {
-  "versionCode": 65,
-  "versionName": "0.5.32",
+  "versionCode": 66,
+  "versionName": "0.5.33",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "播放状态变化不再遍历整张列表找行号（path→行号映射），几千首时暂停/切歌更跟手",
-    "「歌曲信息」弹窗的内边距改成 dp，小屏上正文不再贴边",
-    "去掉通知栏 setColorized：部分 ROM 会把整条通知染成纯色，标题和歌词看不清"
+    "歌词校准：没有补全记录时点「归零」不再凭空写一条空记录；归零后只剩偏移的记录会整条删掉",
+    "「查看歌词」弹窗与手动修改输入框的内边距改为 dp，小屏上不再贴边"
   ]
 }

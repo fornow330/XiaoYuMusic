@@ -205,8 +205,28 @@ object Dialogs {
     }
 
     private fun applyOffset(activity: AppCompatActivity, track: Track, v: Int, onChanged: () -> Unit) {
-        val o = track.meta?.copy() ?: MetaOverride()
+        val base = track.meta
+        // 这首歌压根没有补全记录，又选了「归零」：什么都不用做。
+        // 以前这里会 new 一个 MetaOverride 存回去 —— toJson 里 lyrOffset=0 不写，
+        // 落盘就是一个 {}，读回来是一条"全空但存在"的记录，
+        // 界面凭 meta != null 把它当成已补全，而且这条空记录自己永远显示不出来
+        if (base == null && v == 0) {
+            toast(activity, "这首歌没有歌词偏移，不用归零")
+            return
+        }
+        val o = base?.copy() ?: MetaOverride()
         o.lyrOffsetMs = v
+        val nothingElse = o.title.isNullOrBlank() && o.artist.isNullOrBlank() &&
+            o.album.isNullOrBlank() && o.year <= 0 && o.genre.isNullOrBlank() &&
+            o.coverPath.isNullOrBlank() && o.lyrics.isNullOrBlank()
+        if (v == 0 && nothingElse && base != null) {
+            // 归零之后这条记录就只剩一个 0 了，等同没有：整条删掉，别留空壳
+            MetaStore.remove(track.path)
+            track.meta = null
+            Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
+            toast(activity, "歌词已归零")
+            return
+        }
         MetaStore.put(track.path, o)
         track.meta = o
         // 整表重排在后台做，回来再通知界面
@@ -560,9 +580,10 @@ object Dialogs {
         s.trim().ifBlank { null }?.takeIf { !isUnknown(it) }
 
     private fun makeInput(ctx: Context, hint: String, value: String): EditText {
+        val d = ctx.resources.displayMetrics.density
         val wrap = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 16, 0, 0)
+            setPadding(0, (6 * d).toInt(), 0, 0)
         }
         val tv = TextView(ctx).apply {
             text = hint
@@ -604,11 +625,13 @@ object Dialogs {
                 .show()
             return
         }
+        val dl = activity.resources.displayMetrics.density
         val tv = TextView(activity).apply {
             text = plain
             setTextIsSelectable(true)
             setLineSpacing(14f, 1.05f)
-            setPadding(48, 40, 48, 40)
+            // 原来是裸 px（密度 1 的机器上只有 48px≈16dp，正文几乎贴边）
+            setPadding((16 * dl).toInt(), (14 * dl).toInt(), (16 * dl).toInt(), (14 * dl).toInt())
             setTextColor(0xFFE8E8EE.toInt())
             textSize = 14f
         }
