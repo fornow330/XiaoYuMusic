@@ -146,8 +146,11 @@ object Enricher {
                         o.lyrics = text
                         // 新歌词的时间轴和旧的不同，旧的校准偏移必须清掉，否则整首对不上
                         o.lyrOffsetMs = 0
-                    } else if (!backupLyrics.isNullOrBlank()) {
-                        // 新候选没抓到歌词：宁可留着旧的那份能看的，也别补一次把歌词补没
+                    } else if (!changedSong && !backupLyrics.isNullOrBlank()) {
+                        // 歌没换（同一个歌名的候选）时，新候选没抓到歌词就留着旧的那份，
+                        // 别补一次反而把能看的歌词补没。
+                        // 换过歌名/歌手就不能这么干了：那份旧歌词是另一首的，留着就是"歌换了词没换"，
+                        // 滚动到哪都对不上，比没有歌词更糟
                         o.lyrics = backupLyrics
                         o.lyrOffsetMs = backupOffset
                     }

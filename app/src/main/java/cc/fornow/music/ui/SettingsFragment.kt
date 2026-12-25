@@ -488,7 +488,14 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 viewLifecycleOwner.lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
                         MetaStore.clear()
-                        runCatching { java.io.File(appCtx.filesDir, "covers").deleteRecursively() }
+                        runCatching {
+                            val dir = java.io.File(appCtx.filesDir, "covers")
+                            dir.deleteRecursively()
+                            // 目录要立刻建回来：Covers 在 App.onCreate 里只 init 一次，
+                            // 目录被删掉后 autoPath() 指向不存在的父目录，抽内嵌封面会一直失败，
+                            // 表现为"清空一次补全后本地封面全没了，重启 App 才好"
+                            dir.mkdirs()
+                        }
                         Library.refreshMeta()
                     }
                     if (!isAdded) return@launch

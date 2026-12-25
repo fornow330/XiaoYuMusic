@@ -560,7 +560,9 @@ class PlayerActivity : AppCompatActivity() {
         // 划开/划回歌词页、补全后刷新界面都会走到这里。一首 300 行的歌词要 new 300 个
         // TextView，每次都重建的话划开有明显停顿；内容没变就复用已建好的行，
         // 只把标题和高亮刷新一下（校准偏移变了也会走到这里，高亮会按新偏移重算）
-        val key = t.path + "|" + (rawNow?.length ?: -1) + "|" + (rawNow?.hashCode() ?: 0)
+        // 键里直接放歌词原文而不是 hashCode：两份歌词撞哈希就会复用上一份的行视图，
+        // 表现成"换了歌词但页面上还是旧词"（Lyrics.parseCached 之前踩过同一个坑）
+        val key = t.path + "|" + (rawNow ?: "")
         if (key == builtKey && lyricViews.isNotEmpty()) {
             lyricsTitle.text = t.displayTitle
             updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
