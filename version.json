@@ -1,9 +1,10 @@
 {
-  "versionCode": 66,
-  "versionName": "0.5.33",
+  "versionCode": 67,
+  "versionName": "0.5.34",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "歌词校准：没有补全记录时点「归零」不再凭空写一条空记录；归零后只剩偏移的记录会整条删掉",
-    "「查看歌词」弹窗与手动修改输入框的内边距改为 dp，小屏上不再贴边"
+    "桌面歌词字号改完立即生效（以前要关掉再开一次）",
+    "恢复备份后按新设置重挂通知栏歌词、桌面歌词、均衡器，不再出现开关显示已开启却没效果",
+    "字体/内边距等界面细节统一按 dp，小屏上不再贴边"
   ]
 }

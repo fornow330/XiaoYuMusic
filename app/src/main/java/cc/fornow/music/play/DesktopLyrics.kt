@@ -65,7 +65,7 @@ object DesktopLyrics {
 
         val tv = TextView(c).apply {
             setTextColor(Color.WHITE)
-            textSize = cc.fornow.music.App.settings.overlayFontSize.toFloat()
+            textSize = cc.fornow.music.App.settings.overlayFontSize.toFloat().also { appliedFont = it }
             gravity = Gravity.CENTER
             maxLines = 2
             setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8))
@@ -201,8 +201,19 @@ object DesktopLyrics {
     private var lastScreenW = 0
     private var lastScreenH = 0
 
+    /** 已经贴到浮窗上的字号（sp）：设置页改字号只调 refreshNow()，不重新 show() */
+    private var appliedFont = 0f
+
     private fun update(ctx: Context) {
         val tv = view ?: return
+        // 字号只在 show() 里设过一次：以前在设置里改完字号，浮窗上的字一点没变，
+        // 必须关掉桌面歌词再开才生效。这里按变化补上（每 500ms 无条件 setTextSize
+        // 会触发重新测量，所以只在真的变了才设）
+        val wantFont = cc.fornow.music.App.settings.overlayFontSize.toFloat()
+        if (appliedFont != wantFont) {
+            appliedFont = wantFont
+            tv.textSize = wantFont
+        }
         // 横竖屏切换、分屏、改分辨率后，上次保存的坐标可能已经在屏幕外——
         // 浮窗一旦被拖出可视区就再也点不到了，所以屏幕尺寸一变就夹回来
         val dm0 = ctx.resources.displayMetrics

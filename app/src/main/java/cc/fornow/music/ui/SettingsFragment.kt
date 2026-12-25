@@ -64,6 +64,27 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 runCatching { refreshInfo() }
                 cc.fornow.music.play.Fade.refresh()
                 cc.fornow.music.play.PlayerHub.refreshGain()
+                // 恢复的不只是"设置项里的值"：通知栏歌词、桌面歌词、均衡器都是
+                // 真实的运行时状态，只写进 SharedPreferences 的话界面显示"已开启"、
+                // 实际一点效果都没有，得手动关一次再开才行。这里按恢复后的设置重挂一遍
+                runCatching { cc.fornow.music.play.PlaybackService.INSTANCE?.applyNotifMode() }
+                runCatching {
+                    val dl = cc.fornow.music.play.DesktopLyrics
+                    if (App.settings.desktopLyrics) {
+                        if (dl.canDraw(act)) dl.show(act)
+                        else {
+                            // 没悬浮窗权限就先把开关关掉，别留个"开着但看不见"的状态
+                            App.settings.desktopLyrics = false
+                            Dialogs.toast(act, "备份里的桌面歌词需要悬浮窗权限，已先关闭")
+                        }
+                    } else dl.hide()
+                }
+                runCatching {
+                    val eq = cc.fornow.music.play.Eq
+                    val wantEq = App.settings.eqEnabled || App.settings.bassBoost > 0
+                    val sid = cc.fornow.music.play.PlayerHub.exoOrNull?.audioSessionId ?: 0
+                    if (wantEq && sid != 0) eq.attach(sid) else if (!wantEq) eq.release()
+                }
             }
         }
     }
