@@ -60,14 +60,36 @@ object Covers {
         gone.forEach { p -> runCatching { File(p).delete() } }
     }
 
+    /**
+     * path -> 文件名 的缓存。
+     * cached() 在列表 onBind 里对每一行都会调一次（loadCover → source），
+     * 以前每次都重算一遍 md5：一次 MD5 要 new MessageDigest + 32 次 String.format，
+     * 快速滑动时每帧几十上百次，是"列表滑起来发涩"的一个真实来源。
+     */
+    private val nameCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > 512
+    }
+
     private fun autoPath(track: Track): File? {
         val d = dir ?: return null
-        return File(d, "auto_" + md5(track.path) + ".jpg")
+        val name = synchronized(nameCache) {
+            nameCache[track.path] ?: ("auto_" + md5(track.path) + ".jpg").also {
+                nameCache[track.path] = it
+            }
+        }
+        return File(d, name)
     }
 
     /** 只查内存和文件是否存在，绝不读标签：列表 onBind 会高频调它 */
     fun cached(track: Track): File? {
-        synchronized(memCache) { memCache[track.path] }?.let { if (it.exists()) return it }
+        synchronized(memCache) { memCache[track.path] }?.let { hit ->
+            // 只判 exists() 是不够的：compress 失败或写盘被打断会留下 0 字节/半张图，
+            // 这种文件一旦进了 memCache 就永远是"命中"，Coil 每次都解码失败，
+            // 封面永久停在默认图上，除非清数据。这里按长度验一次并踢掉坏的
+            if (hit.exists() && hit.length() > 512) return hit
+            synchronized(memCache) { memCache.remove(track.path) }
+        }
         val f = autoPath(track) ?: return null
         if (f.exists() && f.length() > 512) {
             synchronized(memCache) { memCache[track.path] = f }
@@ -132,7 +154,13 @@ object Covers {
         }
         val tmp = File(out.parentFile, out.name + ".tmp")
         return try {
-            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            val wrote = tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            // compress 返回 false（或写出 0 字节）就说明没写成功：以前不判返回值，
+            // 照样 renameTo 出一个空 jpg，之后 cached() 一直把它当封面，永远解不出来
+            if (!wrote || tmp.length() <= 512) {
+                runCatching { tmp.delete() }
+                return null
+            }
             if (out.exists()) out.delete()
             if (tmp.renameTo(out)) {
                 synchronized(memCache) { memCache[track.path] = out }

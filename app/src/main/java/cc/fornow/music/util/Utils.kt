@@ -34,12 +34,22 @@ fun fmtSize(bytes: Long): String = when {
     else -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
 }
 
+private val HEX = "0123456789abcdef".toCharArray()
+
 fun md5(s: String): String {
     return try {
         val digest = MessageDigest.getInstance("MD5")
         val bytes = digest.digest(s.toByteArray())
-        // 必须 and 0xff：Byte 直接 %02x 会按符号扩展成 ffffff80 这种
-        bytes.joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xff) }
+        // 必须 and 0xff：Byte 直接 %02x 会按符号扩展成 ffffff80 这种。
+        // 用查表拼字符而不是 String.format：format 每次都要解析格式串、建 formatter，
+        // 32 次调用在列表滚动时（封面路径按行算 md5）是实打实的开销
+        val out = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xff
+            out[i * 2] = HEX[v ushr 4]
+            out[i * 2 + 1] = HEX[v and 0x0f]
+        }
+        String(out)
     } catch (e: Exception) {
         s.hashCode().toString()
     }
