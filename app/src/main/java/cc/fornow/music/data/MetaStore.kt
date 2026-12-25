@@ -189,12 +189,22 @@ object MetaStore {
         }
     }
 
-    /** /storage/emulated/0/Music/a.mp3 -> /storage/emulated/0；用来区分不同的存储卷 */
+    /**
+     * /storage/emulated/0/Music/a.mp3 -> /storage/emulated/0；用来区分不同的存储卷。
+     * 以前"截到第二个斜杠"就收手，/storage/emulated/0 会被算成 /storage/emulated，
+     * 于是同一台设备上的多用户 / 工作资料（/storage/emulated/10）被当成同一卷，
+     * prune 会把另一个用户目录下的补全记录、收藏当成"文件已删"清掉。
+     */
     private fun volumeOf(path: String): String {
-        val i = path.indexOf('/', 1)
-        if (i < 0) return path
-        val j = path.indexOf('/', i + 1)
-        return if (j < 0) path.substring(0, i) else path.substring(0, j)
+        val parts = path.split('/')
+        return when {
+            parts.size > 3 && parts.getOrNull(1) == "storage" && parts.getOrNull(2) == "emulated" ->
+                "/" + parts.subList(1, 4).joinToString("/")
+            parts.size > 2 && parts.getOrNull(1) == "storage" ->
+                "/" + parts.subList(1, 3).joinToString("/")
+            parts.size > 1 && parts[1].isNotEmpty() -> "/" + parts[1]
+            else -> path
+        }
     }
 
     fun clear() {

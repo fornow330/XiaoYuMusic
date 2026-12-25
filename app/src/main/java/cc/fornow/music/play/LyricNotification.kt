@@ -19,6 +19,7 @@ import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
 import cc.fornow.music.R
 import cc.fornow.music.data.Lyrics
+import kotlinx.coroutines.launch
 
 /**
  * 通知栏歌词：自己实现 Media3 的 MediaNotification.Provider，把「正在唱的那一句」放到通知正文。
@@ -106,9 +107,9 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
         // 通知栏/锁屏上的封面（QQ 音乐、网易云都是这张大图）：以前只有文字，
         // 系统通知里光秃秃的，锁屏也不显示专辑图
         if (track != null) {
+            // 主线程绝不在这里读文件/解码封面：歌词每换一行都会重建通知。
+            // 命中缓存就直接贴大图，没命中先不贴，后台解完再刷新一次通知补上
             coverBitmap(ctx, track)?.let { b.setLargeIcon(it) }
-            // 主线程绝不能在这里解码封面：缓存命中就用，没命中先用默认色，
-            // 并把计算丢到后台（歌词每换一行都会重建通知）
             val accent = cc.fornow.music.util.Skin.peek(track)
             if (accent != null) {
                 b.setColor(accent)
@@ -120,40 +121,56 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
         return b.build()
     }
 
-    /** 封面解码：按 512px 上限采样，且同一首歌只解一次（歌词每换一行都会重建通知） */
+    /**
+     * 封面大图：主线程只查内存缓存，绝不在这里读文件/解码。
+     * 以前是"缓存没命中就当场 decodeFile"，而通知每 800ms 就重建一次，
+     * 换歌第一行歌词时会在主线程解一张 512px 图（读盘 + 解码），能明显顿一下。
+     * 现在未命中就丢给后台解一次，解完刷新通知，下一次重建自然贴上。
+     */
     private fun coverBitmap(ctx: Context, track: cc.fornow.music.data.Track): Bitmap? {
         val src = cc.fornow.music.util.Covers.source(track) ?: return null
         val key = src.toString()
         synchronized(coverLock) {
             if (key == coverKey) return coverCache
         }
-        val bmp = runCatching {
-            when (src) {
-                is java.io.File -> {
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(src.absolutePath, opts)
-                    if (opts.outWidth <= 0) return null
-                    var scale = 1
-                    while (opts.outWidth / scale > 512) scale *= 2
-                    BitmapFactory.decodeFile(
-                        src.absolutePath,
-                        BitmapFactory.Options().apply { inSampleSize = scale }
-                    )
+        if (!coverPending.add(key)) return null
+        val app = ctx.applicationContext
+        cc.fornow.music.App.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val bmp = decodeCover(app, src)
+                synchronized(coverLock) {
+                    coverKey = key
+                    coverCache = bmp
                 }
-                is android.net.Uri -> ctx.contentResolver.openInputStream(src)?.use { input ->
-                    BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = 2 })
-                }
-                else -> null
+                // 解完立刻让通知重建一次，封面不用等下一行歌词才出现
+                host.refreshNotification()
+            } finally {
+                coverPending.remove(key)
             }
-        }.getOrNull()
-        synchronized(coverLock) {
-            coverKey = key
-            coverCache = bmp
         }
-        return bmp
+        return null
     }
 
-
+    /** 按 512px 上限采样解码；只在后台线程调用 */
+    private fun decodeCover(ctx: Context, src: Any): Bitmap? = runCatching {
+        when (src) {
+            is java.io.File -> {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(src.absolutePath, opts)
+                if (opts.outWidth <= 0) return@runCatching null
+                var scale = 1
+                while (opts.outWidth / scale > 512) scale *= 2
+                BitmapFactory.decodeFile(
+                    src.absolutePath,
+                    BitmapFactory.Options().apply { inSampleSize = scale }
+                )
+            }
+            is android.net.Uri -> ctx.contentResolver.openInputStream(src)?.use { input ->
+                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = 2 })
+            }
+            else -> null
+        }
+    }.getOrNull()
 
     private fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -174,6 +191,8 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
         private val coverLock = Any()
         private var coverKey: String? = null
         private var coverCache: Bitmap? = null
+        /** 已经排队在后台解的封面键，避免每 800ms 重复排队 */
+        private val coverPending = java.util.Collections.synchronizedSet(HashSet<String>())
     }
 }
 

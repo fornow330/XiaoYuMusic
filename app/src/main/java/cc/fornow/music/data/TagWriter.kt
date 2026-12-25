@@ -208,11 +208,14 @@ object TagWriter {
         var p = from
         val limit = minOf(to, b.size)
         while (p + 10 <= limit) {
-            // 帧 ID 必须是 4 个非 0 的 ASCII 可打印字符，否则说明已经走到填充区
+            // 帧 ID 必须是 4 个「大写字母或数字」，否则说明已经走到填充区。
+            // 以前只认 A-Z，遇到 TSO2/TSOC/TSOP/WFED 这类带数字的合法帧就直接 break，
+            // 排在它们后面的帧（APIC 封面、USLT 歌词、TCOM 作曲）全部被丢掉——
+            // 写回标签后封面/歌词/作曲凭空消失，看着就像"写标签把歌搞坏了"
             var ok = true
             for (i in 0 until 4) {
                 val c = b[p + i].toInt() and 0xFF
-                if (c == 0 || c < 0x41 || c > 0x5A) { ok = false; break }
+                if (c == 0 || c < 0x30 || (c > 0x39 && c < 0x41) || c > 0x5A) { ok = false; break }
             }
             if (!ok) break
             val id = String(b, p, 4, Charsets.ISO_8859_1)
