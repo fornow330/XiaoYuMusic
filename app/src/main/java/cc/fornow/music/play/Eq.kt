@@ -128,8 +128,11 @@ object Eq {
             App.settings.eqEnabled = false
             return false
         }
-        App.settings.eqEnabled = true
-        return runCatching { e.enabled = true }.isSuccess
+        // 先让效果器真的开起来，成功了才写设置。以前是先写设置再尝试，
+        // 赋值抛异常时设置已经是 true，界面/设置页都显示"已开启"，实际一点效果没有
+        val ok = runCatching { e.enabled = true }.isSuccess
+        App.settings.eqEnabled = ok
+        return ok
     }
 
     /**
@@ -146,11 +149,17 @@ object Eq {
             App.settings.bassBoost = 0
             return false
         }
-        App.settings.bassBoost = v
-        return runCatching {
+        // 同上：v == 0 时是"关闭"，关不掉也无所谓，所以只有开启才要求真的成功
+        val ok = runCatching {
             bass?.enabled = v > 0
             bass?.setStrength(v.toShort())
         }.isSuccess
+        if (v > 0 && !ok) {
+            App.settings.bassBoost = 0
+            return false
+        }
+        App.settings.bassBoost = v
+        return ok
     }
 
     /** 预设按「段序号占比」生成曲线，这样 5 段、10 段机器上形状一致 */

@@ -82,8 +82,14 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 runCatching {
                     val eq = cc.fornow.music.play.Eq
                     val wantEq = App.settings.eqEnabled || App.settings.bassBoost > 0
-                    val sid = cc.fornow.music.play.PlayerHub.exoOrNull?.audioSessionId ?: 0
-                    if (wantEq && sid != 0) eq.attach(sid) else if (!wantEq) eq.release()
+                    if (wantEq) {
+                        val sid = cc.fornow.music.play.PlayerHub.exoOrNull?.audioSessionId ?: 0
+                        if (sid > 0) eq.attach(sid)
+                        // attach 命中"同一个音频会话"时会直接早退，不会重推电平，
+                        // 而恢复备份时恰恰就是这种情况（播放器一直在、会话没变）。
+                        // 必须显式 applyAll 一次，把恢复出来的 eqBands/bassBoost 真正推上去
+                        eq.applyAll()
+                    } else eq.release()
                 }
             }
         }
