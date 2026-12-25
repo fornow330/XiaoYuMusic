@@ -153,6 +153,8 @@ object Backup {
         }
         if (meta.isNotEmpty() || root.has("meta")) MetaStore.replaceAll(meta)
         MetaStore.flush()
+        // 换了一整套记录，回放增益的缓存也可能对应旧文件，清掉重算
+        ReplayGain.clear()
         Library.refreshMeta()
         Library.rebuild(s)
         return Result(

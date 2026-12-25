@@ -520,7 +520,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         // 「手动」填过的歌要排除：autoEnrich 会直接跳过它们，留在列表里就是每轮白跑、进度还涨
         val todo = Library.tracks.filter {
             it.meta?.source != "手动" &&
-                (it.meta?.coverPath.isNullOrBlank() || it.meta?.lyrics.isNullOrBlank())
+                // 本地就有同名 .lrc 的歌不算"缺歌词"：以前它们每轮都被拉去联网抓一遍，
+                // 抓不到又留着，白耗几百次请求（lrcPath 是扫描时探好的，这里零 IO）
+                (
+                    it.meta?.coverPath.isNullOrBlank() ||
+                        (it.meta?.lyrics.isNullOrBlank() && it.lrcPath == null)
+                    )
         }
         if (todo.isEmpty()) {
             Dialogs.toast(requireContext(), "封面和歌词都已齐全")

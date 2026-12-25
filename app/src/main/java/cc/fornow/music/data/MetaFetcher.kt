@@ -52,6 +52,27 @@ object MetaFetcher {
     /** 早退阈值：歌名 + 歌手都完全对上（60 + 26）就认定命中，不等其它源 */
     private const val EARLY_OK = 86
 
+    /**
+     * 同一次补全里，搜索和抓歌词都会问酷狗/LRCLIB："补全"先搜元数据，紧接着又抓歌词，
+     * 两边的第一步其实是同一个搜索请求。这里按「源|歌名|歌手」记 20 秒，
+     * 省一半请求，也少一次被源站限流的机会。
+     */
+    private val memo = object : LinkedHashMap<String, Pair<Long, Any>>(16, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Long, Any>>?): Boolean =
+            size > 64
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> memoValue(key: String, ttlMs: Long = 20_000L, block: () -> T?): T? {
+        val now = System.currentTimeMillis()
+        synchronized(memo) {
+            memo[key]?.let { (t, v) -> if (now - t < ttlMs) return v as T }
+        }
+        val v = block() ?: return null
+        synchronized(memo) { memo[key] = now to v }
+        return v
+    }
+
     data class Candidate(
         val title: String,
         val artist: String,
@@ -105,6 +126,9 @@ object MetaFetcher {
 
         val acc = ArrayList<Candidate>()
         val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
+        // 歌手未知时最高只能拿「歌名全对 60 + 时长接近 16」= 76，用 86 的阈值就永远等不到早退，
+        // 每首都白等满 4.5 秒——"补全慢"有一大半是这么来的
+        val earlyOk = if (artist.isBlank() || isUnknown(artist)) 76 else EARLY_OK
         try {
             while (true) {
                 val left = deadline - System.currentTimeMillis()
@@ -112,7 +136,7 @@ object MetaFetcher {
                 val got = withTimeoutOrNull(left) { ch.receiveCatching().getOrNull() } ?: break
                 if (got.isEmpty()) continue
                 acc += got
-                if ((acc.maxOfOrNull { it.score } ?: 0) >= EARLY_OK) break
+                if ((acc.maxOfOrNull { it.score } ?: 0) >= earlyOk) break
             }
         } finally {
             // 独立作用域：这里 cancel 掉就不再等慢源，也不会拖住调用方
@@ -557,7 +581,10 @@ object MetaFetcher {
         val durSec: Int
     )
 
-    private fun kugouSearch(title: String, artist: String): List<KgSong> {
+    private fun kugouSearch(title: String, artist: String): List<KgSong> =
+        memoValue("kg|$title|$artist") { kugouSearch0(title, artist) } ?: emptyList()
+
+    private fun kugouSearch0(title: String, artist: String): List<KgSong> {
         val q = listOf(title, artist)
             .filter { it.isNotBlank() && !isUnknown(it) }
             .joinToString(" ")
@@ -652,6 +679,15 @@ object MetaFetcher {
             .filter { it.isNotBlank() && !isUnknown(it) }
             .joinToString(" ")
         if (q.isBlank()) return emptyList()
+        return memoValue("lrs|$q") { lrcLibSearch(q, title, artist, durationSec) } ?: emptyList()
+    }
+
+    private fun lrcLibSearch(
+        q: String,
+        title: String,
+        artist: String,
+        durationSec: Long
+    ): List<Candidate> {
         val body = httpGet("https://lrclib.net/api/search?q=${urlEnc(q)}") ?: return emptyList()
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: return emptyList()
         val out = ArrayList<Candidate>()

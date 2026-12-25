@@ -420,7 +420,11 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         // 结果真正缺信息的歌一首都没补到
         val todo = shown.filter {
             it.meta?.source != "手动" &&
-                (it.meta?.coverPath.isNullOrBlank() || it.meta?.lyrics.isNullOrBlank()) &&
+                // 本地已有 .lrc 的歌不算缺歌词，别每轮都去联网白抓一遍
+                (
+                    it.meta?.coverPath.isNullOrBlank() ||
+                        (it.meta?.lyrics.isNullOrBlank() && it.lrcPath == null)
+                    ) &&
                 !autoTried.contains(it.path)
         }.take(24)
         if (todo.isEmpty()) return
