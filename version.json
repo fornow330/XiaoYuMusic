@@ -1,10 +1,10 @@
 {
-  "versionCode": 68,
-  "versionName": "0.5.35",
+  "versionCode": 69,
+  "versionName": "0.5.36",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "均衡器/低音增强：只有效果器真正开启成功才写入设置，避免界面显示“已开启”但实际无效果",
-    "恢复备份：播放器一直在、音频会话未变时，强制重推均衡器电平（此前 attach 会早退导致恢复无效）",
-    "细节文案与稳定性微调"
+    "主色提取去掉每像素四次装箱，改定长数组统计（补全几百首时明显减少 GC）",
+    "歌词解析的 offset 正则提为常量，不再每首新歌词重新编译",
+    "元数据接口加 4MB 响应上限，站点异常返回大页面时不再整段读进内存"
   ]
 }

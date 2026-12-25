@@ -10,6 +10,9 @@ object Lyrics {
 
     private val TAG_RE = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
 
+    /** 以前写在 parse() 里就地 new，每解析一首没缓存过的歌词都要重新编译一次正则 */
+    private val OFFSET_RE = Regex("\\[offset\\s*:\\s*([+-]?\\d+)]", RegexOption.IGNORE_CASE)
+
     /**
      * 解析结果缓存。
      * 桌面歌词、通知栏歌词、播放页三处各自解析同一份 LRC，一首 5KB 的歌词
@@ -36,7 +39,7 @@ object Lyrics {
         // 否则放在末尾的偏移对整首歌词都不生效
         var offsetMs = 0L
         run {
-            val m = Regex("\\[offset\\s*:\\s*([+-]?\\d+)]", RegexOption.IGNORE_CASE).find(raw)
+            val m = OFFSET_RE.find(raw)
             if (m != null) m.groupValues[1].toLongOrNull()?.let { offsetMs = it }
         }
         val out = ArrayList<Line>()

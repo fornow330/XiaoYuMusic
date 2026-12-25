@@ -784,7 +784,31 @@ object MetaFetcher {
                 if (referer != null) setRequestProperty("Referer", referer)
             }
             if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
+                // 和 httpGetBytes 一样带上限：查询接口正常只回几十 KB，
+                // 撞上站点改版/风控页会吐几百 KB HTML，readText() 会整段吃进内存
+                val max = 4L * 1024 * 1024
+                val declared = conn.contentLengthLong
+                if (declared > max) {
+                    Log.w(TAG, "too large $declared $url")
+                    null
+                } else {
+                    conn.inputStream.bufferedReader().use { r ->
+                        val sb = StringBuilder(8 * 1024)
+                        val buf = CharArray(8 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val n = r.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > max) {
+                                Log.w(TAG, "too large while reading $url")
+                                return null
+                            }
+                            sb.append(buf, 0, n)
+                        }
+                        sb.toString()
+                    }
+                }
             } else {
                 Log.w(TAG, "http ${conn.responseCode} $url")
                 null

@@ -114,30 +114,40 @@ object Skin {
         small.getPixels(pixels, 0, w, 0, 0, w, h)
         if (small !== bmp) small.recycle()
 
-        val count = HashMap<Int, Int>()
-        val sumR = HashMap<Int, Long>()
-        val sumG = HashMap<Int, Long>()
-        val sumB = HashMap<Int, Long>()
+        // 桶只有 16×16×16=4096 个，用定长数组代替 HashMap：
+        // 以前每个像素要做 4 次 HashMap 查找、8 次 Int/Long 装箱，
+        // 48×48 一张图就是九千多次装箱；补全几百首时这些垃圾全是给 GC 添活
+        val count = IntArray(4096)
+        val sumR = LongArray(4096)
+        val sumG = LongArray(4096)
+        val sumB = LongArray(4096)
+        var best = -1
+        var bestCount = 0
         for (p in pixels) {
-            val a = Color.alpha(p)
+            val a = (p ushr 24) and 0xFF
             if (a < 128) continue
-            val r = Color.red(p)
-            val g = Color.green(p)
-            val b = Color.blue(p)
+            val r = (p ushr 16) and 0xFF
+            val g = (p ushr 8) and 0xFF
+            val b = p and 0xFF
             val lum = (r * 299 + g * 587 + b * 114) / 1000
             // 太黑或太白的像素对"主色"没意义，跳过
             if (lum < 24 || lum > 236) continue
             val key = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
-            count[key] = (count[key] ?: 0) + 1
-            sumR[key] = (sumR[key] ?: 0L) + r
-            sumG[key] = (sumG[key] ?: 0L) + g
-            sumB[key] = (sumB[key] ?: 0L) + b
+            val c = count[key] + 1
+            count[key] = c
+            sumR[key] += r.toLong()
+            sumG[key] += g.toLong()
+            sumB[key] += b.toLong()
+            if (c > bestCount) {
+                bestCount = c
+                best = key
+            }
         }
-        val best = count.maxByOrNull { it.value }?.key ?: return null
-        val n = (count[best] ?: 0).coerceAtLeast(1)
-        val r = ((sumR[best] ?: 0L) / n).toInt()
-        val g = ((sumG[best] ?: 0L) / n).toInt()
-        val b = ((sumB[best] ?: 0L) / n).toInt()
+        if (best < 0) return null
+        val n = bestCount.coerceAtLeast(1)
+        val r = (sumR[best] / n).toInt()
+        val g = (sumG[best] / n).toInt()
+        val b = (sumB[best] / n).toInt()
         return readable(Color.rgb(r, g, b))
     }
 
