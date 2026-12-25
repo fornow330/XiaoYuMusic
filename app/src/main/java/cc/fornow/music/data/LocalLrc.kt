@@ -77,6 +77,14 @@ object LocalLrc {
         ) {
             return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
         }
+        // UTF-16 BOM：部分 Windows 歌词工具导出的 .lrc 是 UTF-16，
+        // 以前直接按 UTF-8 解全是替换字符，再回退 GB18030 也是乱码
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
         val utf8 = String(bytes, Charsets.UTF_8)
         // 严格 UTF-8 解不开才会出现替换字符；国内 .lrc 大半是 GBK/GB18030
         if (utf8.indexOf('\uFFFD') < 0) return utf8

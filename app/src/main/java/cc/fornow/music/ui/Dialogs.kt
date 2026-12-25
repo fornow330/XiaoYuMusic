@@ -531,9 +531,12 @@ object Dialogs {
                 o.year = (year.text.toString().trim().toIntOrNull() ?: 0).coerceIn(0, 2100)
                 o.genre = cleaned(genre.text.toString())
                 o.source = "手动"
+                // 判空要连歌词校准一起看：只做过「歌词校准」的歌（meta 里只有 lyrOffsetMs），
+                // 以前打开手动修改、什么都不改点保存，会被判成"什么都没填"整条删掉，
+                // 用户辛苦对齐的偏移就这么没了
                 val empty = o.title.isNullOrBlank() && o.artist.isNullOrBlank() &&
                     o.album.isNullOrBlank() && o.year <= 0 && o.genre.isNullOrBlank() &&
-                    o.coverPath.isNullOrBlank() && o.lyrics.isNullOrBlank()
+                    o.coverPath.isNullOrBlank() && o.lyrics.isNullOrBlank() && o.lyrOffsetMs == 0
                 if (empty) {
                     // 全空就等于"什么都没填"，别留一条空记录占着补全表
                     MetaStore.remove(track.path)

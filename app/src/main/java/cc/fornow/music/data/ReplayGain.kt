@@ -50,10 +50,21 @@ object ReplayGain {
             ) return null
             val major = head[3].toInt() and 0xff
             if (major != 3 && major != 4) return null
-            val size = ((head[6].toInt() and 0x7f) shl 21) or
-                ((head[7].toInt() and 0x7f) shl 14) or
-                ((head[8].toInt() and 0x7f) shl 7) or
-                (head[9].toInt() and 0x7f)
+            // 标签长度编码按版本分：v2.4 是 syncsafe（每字节只用低 7 位），
+            // v2.3 是普通 32 位大端。以前一律按 syncsafe 解，v2.3 标签（本 App 写回
+            // 标签用的就是 v2.3）的长度会被算小一半以上，后面的 TXXX 帧根本读不到，
+            // 结果就是"手动写回标签后回放增益反而全部失效"
+            val size = if (major >= 4) {
+                ((head[6].toInt() and 0x7f) shl 21) or
+                    ((head[7].toInt() and 0x7f) shl 14) or
+                    ((head[8].toInt() and 0x7f) shl 7) or
+                    (head[9].toInt() and 0x7f)
+            } else {
+                ((head[6].toInt() and 0xff) shl 24) or
+                    ((head[7].toInt() and 0xff) shl 16) or
+                    ((head[8].toInt() and 0xff) shl 8) or
+                    (head[9].toInt() and 0xff)
+            }
             if (size <= 0) return null
             // 一个 ID3 标签不会超过 1MB，异常值直接放弃
             val body = ByteArray(minOf(size, 1 shl 20))
