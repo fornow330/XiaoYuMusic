@@ -216,6 +216,7 @@ object Collect {
     private var indexSource: List<Track>? = null
     private var index: Map<String, Track> = emptyMap()
 
+    @Synchronized
     private fun trackIndex(): Map<String, Track> {
         val src = Library.allTracks
         if (src !== indexSource) {
@@ -226,19 +227,23 @@ object Collect {
     }
 
     /** 把路径还原成曲库里的 Track，顺序按记录顺序；找不到的（文件已删）自动跳过 */
-    @Synchronized
     fun tracksOf(name: String): List<Track> {
-        val paths = playlists[name]?.toList() ?: return emptyList()
+        // 只把「取快照」放在锁里：trackIndex() 要按 path 整库 associateBy，
+        // 挂着 @Synchronized 时这个开销会把 isFavorite（每行 onBind 都调）一起堵住，
+        // 切库那一瞬整个列表都卡着不动
+        val paths = synchronized(this) { playlists[name]?.toList() } ?: return emptyList()
         if (paths.isEmpty()) return emptyList()
         val byPath = trackIndex()
         return paths.mapNotNull { byPath[it] }
     }
 
-    @Synchronized
     fun favoriteTracks(): List<Track> {
-        if (favorites.isEmpty()) return emptyList()
+        val paths = synchronized(this) {
+            if (favorites.isEmpty()) return emptyList()
+            favorites.toList()
+        }
         val byPath = trackIndex()
-        return favorites.toList().mapNotNull { byPath[it] }
+        return paths.mapNotNull { byPath[it] }
     }
 
     /** 文件被删/移动后清掉悬空记录，设置页可以手动点一次 */
@@ -252,12 +257,24 @@ object Collect {
         // 但它们并没有被删——以前一律清理会把整个歌单和收藏清空，取消隐藏也救不回来
         val aliveVolumes = alive.mapTo(HashSet()) { volumeOf(it) }
         fun dead(path: String): Boolean = !alive.contains(path) && aliveVolumes.contains(volumeOf(path))
-        var removed = favorites.count { dead(it) }
-        favorites.removeAll { dead(it) }
+        // 一遍扫完就地removed 计数：以前 count{dead} + removeAll{dead} 把同一个路径
+        // 问了两遍，每遍都要 split 一次卷路径
+        var removed = 0
+        val fit = favorites.iterator()
+        while (fit.hasNext()) {
+            if (dead(fit.next())) {
+                fit.remove()
+                removed++
+            }
+        }
         playlists.forEach { (_, list) ->
-            val before = list.size
-            list.removeAll { dead(it) }
-            removed += before - list.size
+            val it2 = list.iterator()
+            while (it2.hasNext()) {
+                if (dead(it2.next())) {
+                    it2.remove()
+                    removed++
+                }
+            }
         }
         if (removed > 0) scheduleSave()
         return removed
@@ -270,14 +287,19 @@ object Collect {
      * 用户目录下的收藏和歌单当成"文件已删"清掉。
      */
     private fun volumeOf(path: String): String {
-        val parts = path.split('/')
-        return when {
-            parts.size > 3 && parts.getOrNull(1) == "storage" && parts.getOrNull(2) == "emulated" ->
-                "/" + parts.subList(1, 4).joinToString("/")
-            parts.size > 2 && parts.getOrNull(1) == "storage" ->
-                "/" + parts.subList(1, 3).joinToString("/")
-            parts.size > 1 && parts[1].isNotEmpty() -> "/" + parts[1]
-            else -> path
-        }
+        // 纯下标扫描，不 split/subList/join：prune 一晚上要对几千条路径各算一遍，
+        // 每次 split 都是一串临时字符串和 ArrayList
+        if (path.length < 2 || path[0] != '/') return path
+        val i1 = path.indexOf('/', 1)
+        if (i1 < 0) return path
+        val seg1 = path.substring(1, i1)
+        if (seg1 != "storage") return "/$seg1"
+        val i2 = path.indexOf('/', i1 + 1)
+        if (i2 < 0) return path
+        val seg2 = path.substring(i1 + 1, i2)
+        if (seg2 != "emulated") return "/storage/$seg2"
+        val i3 = path.indexOf('/', i2 + 1)
+        if (i3 < 0) return path
+        return path.substring(0, i3)
     }
 }

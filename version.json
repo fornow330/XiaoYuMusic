@@ -1,10 +1,10 @@
 {
-  "versionCode": 69,
-  "versionName": "0.5.36",
+  "versionCode": 70,
+  "versionName": "0.5.37",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "主色提取去掉每像素四次装箱，改定长数组统计（补全几百首时明显减少 GC）",
-    "歌词解析的 offset 正则提为常量，不再每首新歌词重新编译",
-    "元数据接口加 4MB 响应上限，站点异常返回大页面时不再整段读进内存"
+    "收藏/歌单读取不再把整库建索引压在锁里，切库瞬间歌曲列表不再卡顿",
+    "清理悬空收藏时每个路径只算一次存储卷，不再重复计算",
+    "存储卷解析改为纯下标扫描，去掉每次的临时字符串"
   ]
 }
