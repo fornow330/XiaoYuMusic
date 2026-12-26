@@ -31,6 +31,7 @@
             android:background="?attr/selectableItemBackground"
             android:padding="8dp"
             android:text="黑名单"
+            android:tag="accent_text"
             android:textColor="@color/accent"
             android:textSize="12sp" />
     </LinearLayout>

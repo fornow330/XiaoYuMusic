@@ -196,9 +196,9 @@
                     android:gravity="center"
                     android:paddingTop="4dp"
                     android:paddingBottom="6dp"
-                    android:text="左右滑动切换 封面 / 歌词 / 波形"
                     android:textColor="@color/textSub"
-                    android:textSize="10.5sp" />
+                    android:textSize="10.5sp"
+                    android:visibility="gone" />
             </LinearLayout>
         </FrameLayout>
 

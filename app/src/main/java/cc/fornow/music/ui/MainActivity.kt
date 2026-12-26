@@ -2,6 +2,7 @@ package cc.fornow.music.ui
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -121,10 +122,31 @@ class MainActivity : AppCompatActivity() {
             else -> R.id.nav_songs
         }
         showTab(startTab)
+        applyAccent()
 
         if (!hasAudioPermission(this)) {
             askPermissions()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 播放页可能刚按新封面换了主色，回到列表页在这里统一跟上
+        applyAccent()
+    }
+
+    /** 全 App 主题色：遍历打了 accent_* tag 的控件 + 底部导航的选中色 */
+    private fun applyAccent() {
+        val c = cc.fornow.music.util.Themer.accent
+        cc.fornow.music.util.Themer.tintTree(window.decorView)
+        val off = 0xFF83838E.toInt()
+        val states = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(c, off)
+        )
+        bottomNav.itemIconTintList = states
+        bottomNav.itemTextColor = states
+        bottomNav.itemRippleColor = ColorStateList.valueOf(cc.fornow.music.util.Themer.withAlpha(30))
     }
 
     private fun applyInsets() {

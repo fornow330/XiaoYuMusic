@@ -323,7 +323,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             else -> "全部"
         }
         filterBtn.setTextColor(
-            if (filterKind == 0) 0xFFF1F1F4.toInt() else 0xFFB6A2FF.toInt()
+            if (filterKind == 0) 0xFFF1F1F4.toInt() else cc.fornow.music.util.Themer.accent
         )
     }
 

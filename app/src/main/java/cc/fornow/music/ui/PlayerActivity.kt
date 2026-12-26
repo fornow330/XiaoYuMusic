@@ -83,6 +83,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var wavePage: View
     private lateinit var wave: cc.fornow.music.ui.WaveView
     private lateinit var waveHint: TextView
+    private lateinit var waveTitle: TextView
     private lateinit var pageCover: TextView
     private lateinit var pageLyrics: TextView
     private lateinit var pageWave: TextView
@@ -205,6 +206,7 @@ class PlayerActivity : AppCompatActivity() {
         wavePage = findViewById(R.id.wavePage)
         wave = findViewById(R.id.wave)
         waveHint = findViewById(R.id.waveHint)
+        waveTitle = findViewById(R.id.waveTitle)
         pageCover = findViewById(R.id.pageCover)
         pageLyrics = findViewById(R.id.pageLyrics)
         pageWave = findViewById(R.id.pageWave)
@@ -213,6 +215,15 @@ class PlayerActivity : AppCompatActivity() {
         pageWave.setOnClickListener { showPage(Page.WAVE) }
         // 没权限时点提示文字可以再要一次（弹窗被误点"拒绝"后不至于只能重进）
         waveHint.setOnClickListener { ensureWavePermissionThenStart() }
+        // 波形样式：点一下换一种，记在本地，下次打开还是上次那种
+        val sp = getSharedPreferences("xy_music", MODE_PRIVATE)
+        wave.setStyle(sp.getInt("wave_style", cc.fornow.music.ui.WaveView.STYLE_SILK))
+        wave.setOnClickListener {
+            val next = cc.fornow.music.ui.WaveView.nextStyle(wave.style)
+            wave.setStyle(next)
+            getSharedPreferences("xy_music", MODE_PRIVATE).edit().putInt("wave_style", next).apply()
+            applyWaveTitle()
+        }
         inited = true
         syncPageIndicator(Page.COVER)
         // 封面改成正方形容器后，它的 parent 不再是最外层内容布局，padding 得直接落在 playerContent 上
@@ -359,7 +370,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showWaveOverlay() {
         wave.setColor(accent)
-        currentTrack()?.let { (findViewById<TextView>(R.id.waveTitle)).text = it.displayTitle }
+        applyWaveTitle()
         if (wavePage.visibility == View.VISIBLE && wavePage.alpha >= 1f) return
         wavePage.animate().cancel()
         wavePage.alpha = 0f
@@ -367,9 +378,18 @@ class PlayerActivity : AppCompatActivity() {
         wavePage.animate().alpha(1f).setDuration(160).start()
     }
 
+    /** 波形页标题：歌名 + 当前画法，切样式时同步更新 */
+    private fun applyWaveTitle() {
+        if (!::waveTitle.isInitialized) return
+        val name = cc.fornow.music.ui.WaveView.styleName(wave.style)
+        val t = currentTrack()
+        waveTitle.text = if (t != null) "${t.displayTitle} · $name" else "拾音波形 · $name"
+    }
+
     private fun ensureWavePermissionThenStart() {
         if (!hasRecordPermission()) {
             waveHint.text = "拾音波形需要「麦克风」权限（只读本机播放的波形，不录音、不上传）\n点这里授予"
+            waveHint.visibility = View.VISIBLE
             runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD) }
             return
         }
@@ -378,7 +398,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun startVisualizer() {
         if (visualizer != null) return
-        waveHint.text = "左右滑动切换：封面 / 歌词 / 波形"
+        waveHint.visibility = View.GONE
         val sid = runCatching { PlayerHub.player(this).audioSessionId }.getOrDefault(0)
         runCatching {
             // 拿得到本播放器的 audioSession 就只读它，拿不到退回 0（输出混音）
@@ -408,9 +428,11 @@ class PlayerActivity : AppCompatActivity() {
             )
             v.enabled = true
             visualizer = v
+            waveHint.visibility = View.GONE
         }.onFailure {
             // 部分 ROM 会直接拒绝：如实提示，不要装成"已开启"
             waveHint.text = "这台设备不支持读取音频波形（${it.javaClass.simpleName}）"
+            waveHint.visibility = View.VISIBLE
         }
     }
 
@@ -434,6 +456,7 @@ class PlayerActivity : AppCompatActivity() {
             if (currentPage() == Page.WAVE) startVisualizer()
         } else {
             waveHint.text = "没有「麦克风」权限，拾音波形无法显示"
+            waveHint.visibility = View.VISIBLE
         }
     }
 
@@ -624,6 +647,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!inited) return
         val p = PlayerHub.player(this)
         val t = currentTrack()
+        if (wavePage.visibility == View.VISIBLE) applyWaveTitle()
         if (t != null) {
             title.text = t.displayTitle
             val parts = ArrayList<String>()
@@ -941,6 +965,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun applyAccent(color: Int) {
         if (!inited) return
         accent = color
+        // 全 App 主题跟着走：存下来，其他页面在各自 onResume 按这个色重染
+        cc.fornow.music.util.Themer.set(applicationContext, color)
         // 背景跟着封面主色走一层柔和光晕（从上往下淡出），深色底上提气氛，
         // 不引 Palette 之外的任何新东西，颜色直接来自已有的封面取色缓存
         val r = (color shr 16) and 0xFF

@@ -131,7 +131,7 @@ object QueueSheet {
             holder.title.text = t.displayTitle
             val playing = t.path == PlayerHub.mediaIdOf()
             holder.title.setTextColor(
-                if (playing) 0xFFB6A2FF.toInt() else 0xFFF1F1F4.toInt()
+                if (playing) cc.fornow.music.util.Themer.accent else 0xFFF1F1F4.toInt()
             )
             holder.sub.text = if (playing) "正在播放 · ${t.displayArtist}" else t.displayArtist
             holder.itemView.setOnClickListener {

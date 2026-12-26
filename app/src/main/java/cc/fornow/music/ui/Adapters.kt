@@ -18,6 +18,7 @@ import cc.fornow.music.data.FolderEntry
 import cc.fornow.music.data.Track
 import cc.fornow.music.util.fmtTime
 import cc.fornow.music.util.loadCover
+import cc.fornow.music.util.Themer
 
 /**
  * 歌曲列表。
@@ -166,7 +167,7 @@ class TrackAdapter(
         // 收藏的加个心形前缀，列表里一眼能看出来
         holder.title.text = if (fav) "♥ ${t.displayTitle}" else t.displayTitle
         holder.title.setTextColor(
-            if (t.path == playingPath) 0xFFB6A2FF.toInt() else 0xFFF1F1F4.toInt()
+            if (t.path == playingPath) Themer.accent else 0xFFF1F1F4.toInt()
         )
         holder.sub.text = t.displayArtist
         holder.cover.loadCover(t)
@@ -178,7 +179,7 @@ class TrackAdapter(
         val checked = selectionMode && selected.contains(t.path)
         holder.duration.text = if (checked) "✓" else fmtTime(t.duration)
         holder.duration.setTextColor(
-            if (checked) 0xFFB6A2FF.toInt() else 0xFF83838E.toInt()
+            if (checked) Themer.accent else 0xFF83838E.toInt()
         )
         holder.more.visibility = if (selectionMode) View.GONE else View.VISIBLE
         holder.itemView.alpha = if (checked) 0.6f else 1f
@@ -260,7 +261,7 @@ class FolderAdapter(
             else -> "已屏蔽"
         }
         holder.action.setTextColor(
-            if (f.selected) 0xFFB6A2FF.toInt() else 0xFF83838E.toInt()
+            if (f.selected) Themer.accent else 0xFF83838E.toInt()
         )
         holder.itemView.setOnClickListener {
             val i = holder.bindingAdapterPosition

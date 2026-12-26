@@ -17,6 +17,7 @@
 
         <TextView
             style="@style/SettingsHeader"
+            android:tag="accent_text"
             android:text="音乐库" />
 
         <TextView
@@ -35,17 +36,20 @@
             <TextView
                 android:id="@+id/btnScan"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:text="重新扫描" />
 
             <TextView
                 android:id="@+id/btnPermission"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginStart="10dp"
                 android:text="检查权限" />
         </LinearLayout>
 
         <TextView
             style="@style/SettingsHeader"
+            android:tag="accent_text"
             android:text="过滤规则" />
 
         <TextView
@@ -89,11 +93,13 @@
         <TextView
             android:id="@+id/btnApplyFilter"
             style="@style/SettingsButton"
+                android:tag="accent_text"
             android:layout_marginTop="12dp"
             android:text="保存并应用过滤" />
 
         <TextView
             style="@style/SettingsHeader"
+            android:tag="accent_text"
             android:text="隐藏的歌曲" />
 
         <LinearLayout
@@ -113,11 +119,13 @@
             <TextView
                 android:id="@+id/btnRestoreHidden"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:text="全部恢复" />
         </LinearLayout>
 
         <TextView
             style="@style/SettingsHeader"
+            android:tag="accent_text"
             android:text="歌曲信息补全" />
 
         <LinearLayout
@@ -162,11 +170,13 @@
             <TextView
                 android:id="@+id/btnEnrichAll"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:text="一键补全全部缺失" />
 
             <TextView
                 android:id="@+id/btnClearMeta"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginStart="10dp"
                 android:text="清除补全数据" />
         </LinearLayout>
@@ -181,6 +191,7 @@
 
         <TextView
             style="@style/SettingsHeader"
+            android:tag="accent_text"
             android:text="收藏与歌单" />
 
         <LinearLayout
@@ -200,6 +211,7 @@
             <TextView
                 android:id="@+id/btnManagePlaylist"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:text="管理歌单" />
         </LinearLayout>
 
@@ -211,6 +223,7 @@
             <TextView
                 android:id="@+id/btnPruneCollect"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginTop="8dp"
                 android:layout_gravity="start"
                 android:text="清理失效记录（收藏/歌单/补全）" />
@@ -218,6 +231,7 @@
             <TextView
                 android:id="@+id/btnExportM3u"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginTop="8dp"
                 android:layout_marginStart="8dp"
                 android:layout_gravity="start"
@@ -226,6 +240,7 @@
 
         <TextView
             style="@style/SettingsHeader"
+            android:tag="accent_text"
             android:text="播放与音效" />
 
         <LinearLayout
@@ -236,17 +251,20 @@
             <TextView
                 android:id="@+id/btnSpeed"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:text="播放速度" />
 
             <TextView
                 android:id="@+id/btnEq"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginStart="10dp"
                 android:text="均衡器" />
 
             <TextView
                 android:id="@+id/btnCrossfade"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginStart="10dp"
                 android:text="交叉淡入淡出" />
         </LinearLayout>
@@ -259,6 +277,7 @@
             <TextView
                 android:id="@+id/btnReplayGain"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginTop="8dp"
                 android:layout_gravity="start"
                 android:text="回放增益：关" />
@@ -266,6 +285,7 @@
             <TextView
                 android:id="@+id/btnBackup"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginTop="8dp"
                 android:layout_marginStart="8dp"
                 android:layout_gravity="start"
@@ -274,6 +294,7 @@
             <TextView
                 android:id="@+id/btnRestore"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_marginTop="8dp"
                 android:layout_marginStart="8dp"
                 android:layout_gravity="start"
@@ -311,6 +332,7 @@
             <TextView
                 android:id="@+id/btnOverlayFont"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:text="字号" />
         </LinearLayout>
 
@@ -379,6 +401,7 @@
 
         <TextView
             style="@style/SettingsHeader"
+            android:tag="accent_text"
             android:text="版本" />
 
         <LinearLayout
@@ -389,6 +412,7 @@
             <TextView
                 android:id="@+id/btnCheckUpdate"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:gravity="center"
@@ -397,6 +421,7 @@
             <TextView
                 android:id="@+id/btnDrive"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_width="0dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
@@ -406,6 +431,7 @@
             <TextView
                 android:id="@+id/btnSource"
                 style="@style/SettingsButton"
+                android:tag="accent_text"
                 android:layout_width="0dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
@@ -415,6 +441,7 @@
 
         <TextView
             style="@style/SettingsHeader"
+            android:tag="accent_text"
             android:text="关于" />
 
         <TextView

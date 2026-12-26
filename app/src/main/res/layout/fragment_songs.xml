@@ -68,6 +68,7 @@
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:text="标题"
+            android:tag="accent_text"
             android:textColor="@color/accent"
             android:textSize="13sp" />
     </LinearLayout>
@@ -92,6 +93,7 @@
             android:layout_weight="1"
             android:gravity="center_vertical"
             android:text="已选 0 首"
+            android:tag="accent_text"
             android:textColor="@color/accent"
             android:textSize="13sp" />
 
@@ -187,6 +189,7 @@
                 android:contentDescription="空列表"
                 android:padding="26dp"
                 android:src="@drawable/ic_music"
+                android:tag="accent_tint"
                 app:tint="@color/accent" />
 
             <TextView
