@@ -282,22 +282,9 @@ object Dialogs {
             .setTitle("把 ${tracks.size} 首加入播放列表")
             .setItems(items.toTypedArray()) { _, which ->
                 if (which == 0) {
-                    createPlaylist(activity) { name ->
-                        var added = 0
-                        tracks.forEach { if (Collect.addTo(name, it.path)) added++ }
-                        toast(activity, "已加入「$name」：$added 首")
-                        onChanged()
-                    }
+                    createPlaylist(activity) { name -> addMany(activity, name, tracks, onChanged) }
                 } else {
-                    val name = names[which - 1]
-                    var added = 0
-                    tracks.forEach { if (Collect.addTo(name, it.path)) added++ }
-                    toast(
-                        activity,
-                        if (added == 0) "这 ${tracks.size} 首都已经在「$name」里了"
-                        else "已加入「$name」：$added 首（${tracks.size - added} 首原本就在）"
-                    )
-                    onChanged()
+                    addMany(activity, names[which - 1], tracks, onChanged)
                 }
             }
             .setNegativeButton("取消", null)
@@ -340,7 +327,35 @@ object Dialogs {
     private fun addOne(activity: AppCompatActivity, name: String, track: Track, onChanged: () -> Unit) {
         Collect.addTo(name, track.path)
         toast(activity, "已加入「$name」")
+        // 歌单也是合并写（400ms 一次）：加完立刻退后台/被划掉，这条就没了
+        App.scope.launch { runCatching { Collect.flushNow() } }
         onChanged()
+    }
+
+    /**
+     * 批量加入歌单：几百首在主线程逐首 addTo + 一次落盘，放在后台做完再提示。
+     */
+    private fun addMany(
+        activity: AppCompatActivity,
+        name: String,
+        tracks: List<Track>,
+        onChanged: () -> Unit
+    ) {
+        activity.lifecycleScope.launch {
+            val added = withContext(Dispatchers.IO) {
+                var n = 0
+                tracks.forEach { if (Collect.addTo(name, it.path)) n++ }
+                runCatching { Collect.flushNow() }
+                n
+            }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            toast(
+                activity,
+                if (added == 0) "这 ${tracks.size} 首都已经在「$name」里了"
+                else "已加入「$name」：$added 首（${tracks.size - added} 首原本就在）"
+            )
+            onChanged()
+        }
     }
 
     // ---------------- 写回文件标签 ----------------

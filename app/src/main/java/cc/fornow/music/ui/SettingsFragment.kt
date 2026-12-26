@@ -477,8 +477,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         hiddenInfo.text = if (hidden == 0) "没有被单独隐藏的歌曲"
         else "已单独隐藏 $hidden 首（按文件路径记住，不受文件夹规则影响）"
         enrichInfo.text = "提示：没有歌名歌手的歌会先从文件标签和文件名里识别，再联网核对；" +
-            "其余按 iTunes → Deezer → 网易云 → MusicBrainz 依次兜底，并抓取封面与歌词；" +
-            "缺封面或缺歌词都会补，速度取决于网络。网易云接口稳定性不受本应用控制，失效会自动退回其它源。"
+            "其余同时并发查 iTunes、Deezer、网易云、酷狗、MusicBrainz、lrclib 六个源，" +
+            "谁先返回高分结果就用谁，并顺带抓封面与歌词；" +
+            "缺封面或缺歌词都会补，速度取决于网络。这些接口的稳定性不受本应用控制，失效的源会自动跳过。"
 
         if (::collectInfo.isInitialized) {
             val names = cc.fornow.music.data.Collect.playlistNames()

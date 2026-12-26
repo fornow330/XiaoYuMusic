@@ -192,9 +192,14 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private fun cycleSort() {
         val next = (App.settings.sortMode + 1) % 4
         App.settings.sortMode = next
+        // 按钮文字先改，用户马上有反馈；重排本身别放主线程
         sortBtn.text = sortLabel(next)
-        Library.resort(next)
-        applyFilter()
+        // resort 要拿 Collator 比几千首，同步做在点一下的主线程上会卡几百毫秒
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) { Library.resort(next) }
+            if (!isAdded) return@launch
+            applyFilter()
+        }
     }
 
     private fun refreshSongInfo() {
