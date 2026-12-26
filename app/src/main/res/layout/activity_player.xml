@@ -97,7 +97,7 @@
                     android:clipToOutline="true"
                     android:contentDescription="cover"
                     android:elevation="16dp"
-                    android:outlineAmbientShadowColor="#FFB6A2FF"
+                    android:outlineAmbientShadowColor="#33000000"
                     android:outlineSpotShadowColor="#FF000000"
                     android:scaleType="centerCrop"
                     app:layout_constraintBottom_toBottomOf="parent"
@@ -144,62 +144,33 @@
                             android:gravity="center_horizontal"
                             android:orientation="vertical"
                             android:paddingStart="12dp"
-                            android:paddingTop="72dp"
+                            android:paddingTop="36dp"
                             android:paddingEnd="12dp"
-                            android:paddingBottom="96dp" />
+                            android:paddingBottom="20dp" />
                     </ScrollView>
 
 
                 </FrameLayout>
 
-                <TextView
-                    android:id="@+id/lyricsHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="6dp"
-                    android:text="左右滑动切换 封面 / 歌词 / 波形"
-                    android:textColor="@color/textSub"
-                    android:textSize="10.5sp" />
-            </LinearLayout>
-
-            <!-- 波形层 -->
-            <LinearLayout
-                android:id="@+id/wavePage"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/waveTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="34dp"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:singleLine="true"
-                    android:text="拾音波形"
-                    android:textColor="@color/textSub"
-                    android:textSize="11sp" />
-
+                <!-- 歌词和拾音波形合并成一页：上面歌词滚动，下面波形跟着音乐跳 -->
                 <cc.fornow.music.ui.WaveView
                     android:id="@+id/wave"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1" />
+                    android:layout_height="128dp"
+                    android:layout_marginTop="4dp" />
 
                 <TextView
                     android:id="@+id/waveHint"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="4dp"
                     android:textColor="@color/textSub"
                     android:textSize="10.5sp"
                     android:visibility="gone" />
             </LinearLayout>
+
         </FrameLayout>
 
         <TextView
@@ -357,50 +328,6 @@
                 android:text="补全信息" />
         </LinearLayout>
 
-        <!-- 三块内容的位置指示：划到哪一块哪一块高亮，点一下也能直接切过去 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/pageCover"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="10dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="4dp"
-                android:text="封面"
-                android:textColor="@color/textSub"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/pageLyrics"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="10dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="4dp"
-                android:text="歌词"
-                android:textColor="@color/textSub"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/pageWave"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="10dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="4dp"
-                android:text="波形"
-                android:textColor="@color/textSub"
-                android:textSize="11sp" />
-        </LinearLayout>
     </LinearLayout>
 
 </FrameLayout>

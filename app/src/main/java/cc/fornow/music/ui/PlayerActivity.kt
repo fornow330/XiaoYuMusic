@@ -70,7 +70,6 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var lyricsScroll: ScrollView
     private lateinit var lyricsBox: LinearLayout
     private lateinit var lyricsTitle: TextView
-    private lateinit var lyricsHint: TextView
 
     /** 当前曲目的时间轴歌词与对应视图，空 = 没有可用时间轴 */
     private var lyricLines: List<Lyrics.Line> = emptyList()
@@ -80,13 +79,8 @@ class PlayerActivity : AppCompatActivity() {
     private var accent: Int = Skin.DEFAULT
     private lateinit var skinGlow: View
     private lateinit var coverBlur: ImageView
-    private lateinit var wavePage: View
     private lateinit var wave: cc.fornow.music.ui.WaveView
     private lateinit var waveHint: TextView
-    private lateinit var waveTitle: TextView
-    private lateinit var pageCover: TextView
-    private lateinit var pageLyrics: TextView
-    private lateinit var pageWave: TextView
 
     /** 拾音波形的数据源：只在波形页可见且拿到麦克风权限时才建立 */
     private var visualizer: android.media.audiofx.Visualizer? = null
@@ -200,19 +194,10 @@ class PlayerActivity : AppCompatActivity() {
         lyricsScroll = findViewById(R.id.lyricsScroll)
         lyricsBox = findViewById(R.id.lyricsBox)
         lyricsTitle = findViewById(R.id.lyricsTitle)
-        lyricsHint = findViewById(R.id.lyricsHint)
         skinGlow = findViewById(R.id.skinGlow)
         coverBlur = findViewById(R.id.coverBlur)
-        wavePage = findViewById(R.id.wavePage)
         wave = findViewById(R.id.wave)
         waveHint = findViewById(R.id.waveHint)
-        waveTitle = findViewById(R.id.waveTitle)
-        pageCover = findViewById(R.id.pageCover)
-        pageLyrics = findViewById(R.id.pageLyrics)
-        pageWave = findViewById(R.id.pageWave)
-        pageCover.setOnClickListener { showPage(Page.COVER) }
-        pageLyrics.setOnClickListener { showPage(Page.LYRICS) }
-        pageWave.setOnClickListener { showPage(Page.WAVE) }
         // 没权限时点提示文字可以再要一次（弹窗被误点"拒绝"后不至于只能重进）
         waveHint.setOnClickListener { ensureWavePermissionThenStart() }
         // 波形样式：点一下换一种，记在本地，下次打开还是上次那种
@@ -222,10 +207,9 @@ class PlayerActivity : AppCompatActivity() {
             val next = cc.fornow.music.ui.WaveView.nextStyle(wave.style)
             wave.setStyle(next)
             getSharedPreferences("xy_music", MODE_PRIVATE).edit().putInt("wave_style", next).apply()
-            applyWaveTitle()
+            refreshMixTitle()
         }
         inited = true
-        syncPageIndicator(Page.COVER)
         // 封面改成正方形容器后，它的 parent 不再是最外层内容布局，padding 得直接落在 playerContent 上
         val playerRoot = findViewById<View>(R.id.playerContent)
         val baseTop = playerRoot.paddingTop
@@ -298,9 +282,9 @@ class PlayerActivity : AppCompatActivity() {
         })
 
         // 旋转屏幕会重建 Activity，翻到哪一页不保存就会"转到歌词页、一横屏就弹回封面"
-        when (savedInstanceState?.getInt(KEY_PAGE, Page.COVER.ordinal) ?: Page.COVER.ordinal) {
-            Page.LYRICS.ordinal -> showPage(Page.LYRICS)
-            Page.WAVE.ordinal -> showPage(Page.WAVE)
+        // 旧版本存下的 1（歌词）/2（波形）现在都合并到同一页
+        if ((savedInstanceState?.getInt(KEY_PAGE, Page.COVER.ordinal) ?: Page.COVER.ordinal) != Page.COVER.ordinal) {
+            showPage(Page.MIX)
         }
     }
 
@@ -315,46 +299,27 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * 播放页现在是三页循环：封面（播放控制）→ 歌词 → 拾音波形 → 封面。
-     * 右滑往前翻、左滑往后翻，任意两页之间都能走通，不会再"划进去就出不来"。
+     * 就两页：封面（这块区域只放封面）、歌词＋波形（合并成一页，不显示封面）。
+     * 左右滑任意一个方向都是在这两页之间翻，不再有"三页循环"。
      */
-    private enum class Page { COVER, LYRICS, WAVE }
+    private enum class Page { COVER, MIX }
 
-    private fun currentPage(): Page = when {
-        lyricsPage.visibility == View.VISIBLE -> Page.LYRICS
-        wavePage.visibility == View.VISIBLE -> Page.WAVE
-        else -> Page.COVER
-    }
+    private fun currentPage(): Page =
+        if (lyricsPage.visibility == View.VISIBLE) Page.MIX else Page.COVER
 
     private fun showPage(p: Page) {
         if (!inited) return
         when (p) {
-            Page.LYRICS -> {
-                hideOverlay(wavePage)
-                stopVisualizer()
-                openLyricsOverlay()
-            }
-            Page.WAVE -> {
-                hideOverlay(lyricsPage)
-                showWaveOverlay()
+            Page.MIX -> {
+                wave.setColor(accent)
+                refreshMixTitle()
+                openMixOverlay()
                 ensureWavePermissionThenStart()
             }
             Page.COVER -> {
                 hideOverlay(lyricsPage)
-                hideOverlay(wavePage)
                 stopVisualizer()
             }
-        }
-        syncPageIndicator(p)
-    }
-
-    /** 底部「封面 / 歌词 / 波形」：当前那块用主色，其余灰 */
-    private fun syncPageIndicator(p: Page) {
-        val tabs = listOf(pageCover to Page.COVER, pageLyrics to Page.LYRICS, pageWave to Page.WAVE)
-        for ((tv, page) in tabs) {
-            val on = page == p
-            tv.setTextColor(if (on) accent else 0xFF83838E.toInt())
-            tv.alpha = if (on) 1f else 0.75f
         }
     }
 
@@ -368,22 +333,12 @@ class PlayerActivity : AppCompatActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
-    private fun showWaveOverlay() {
-        wave.setColor(accent)
-        applyWaveTitle()
-        if (wavePage.visibility == View.VISIBLE && wavePage.alpha >= 1f) return
-        wavePage.animate().cancel()
-        wavePage.alpha = 0f
-        wavePage.visibility = View.VISIBLE
-        wavePage.animate().alpha(1f).setDuration(160).start()
-    }
-
-    /** 波形页标题：歌名 + 当前画法，切样式时同步更新 */
-    private fun applyWaveTitle() {
-        if (!::waveTitle.isInitialized) return
+    /** 合并页标题：歌名 + 当前波形画法，切样式/切歌时同步更新 */
+    private fun refreshMixTitle() {
+        if (!::lyricsTitle.isInitialized) return
         val name = cc.fornow.music.ui.WaveView.styleName(wave.style)
         val t = currentTrack()
-        waveTitle.text = if (t != null) "${t.displayTitle} · $name" else "拾音波形 · $name"
+        lyricsTitle.text = if (t != null) "${t.displayTitle} · $name" else "歌词 · $name"
     }
 
     private fun ensureWavePermissionThenStart() {
@@ -453,7 +408,7 @@ class PlayerActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQ_RECORD) return
         if (hasRecordPermission()) {
-            if (currentPage() == Page.WAVE) startVisualizer()
+            if (currentPage() == Page.MIX) startVisualizer()
         } else {
             waveHint.text = "没有「麦克风」权限，拾音波形无法显示"
             waveHint.visibility = View.VISIBLE
@@ -476,15 +431,13 @@ class PlayerActivity : AppCompatActivity() {
                 // 三页循环：封面 → 歌词 → 波形 → 封面；右滑往前、左滑往后
                 if (dx > 0) {
                     when (currentPage()) {
-                        Page.COVER -> openLyricsPage()
-                        Page.LYRICS -> showPage(Page.WAVE)
-                        Page.WAVE -> showPage(Page.COVER)
+                        Page.COVER -> showPage(Page.MIX)
+                        Page.MIX -> showPage(Page.COVER)
                     }
                 } else {
                     when (currentPage()) {
-                        Page.COVER -> showPage(Page.WAVE)
-                        Page.LYRICS -> showPage(Page.COVER)
-                        Page.WAVE -> showPage(Page.LYRICS)
+                        Page.COVER -> showPage(Page.MIX)
+                        Page.MIX -> showPage(Page.COVER)
                     }
                 }
                 return true
@@ -647,7 +600,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!inited) return
         val p = PlayerHub.player(this)
         val t = currentTrack()
-        if (wavePage.visibility == View.VISIBLE) applyWaveTitle()
+        if (lyricsPage.visibility == View.VISIBLE) refreshMixTitle()
         if (t != null) {
             title.text = t.displayTitle
             val parts = ArrayList<String>()
@@ -709,7 +662,7 @@ class PlayerActivity : AppCompatActivity() {
         syncUi()
         restartTicker()
         // 从后台回来还停在波形页：把波形重新接上
-        if (currentPage() == Page.WAVE) ensureWavePermissionThenStart()
+        if (currentPage() == Page.MIX) ensureWavePermissionThenStart()
     }
 
     override fun onStop() {
@@ -737,9 +690,9 @@ class PlayerActivity : AppCompatActivity() {
 
     // ---------------- 滚动歌词 ----------------
 
-    private fun openLyricsPage() = showPage(Page.LYRICS)
+    private fun openLyricsPage() = showPage(Page.MIX)
 
-    private fun openLyricsOverlay() {
+    private fun openMixOverlay() {
         val t = currentTrack() ?: return
         // 已经完整显示就不用重来
         if (lyricsPage.visibility == View.VISIBLE && lyricsPage.alpha >= 1f) return
@@ -767,7 +720,7 @@ class PlayerActivity : AppCompatActivity() {
         // 表现成"换了歌词但页面上还是旧词"（Lyrics.parseCached 之前踩过同一个坑）
         val key = t.path + "|" + (rawNow ?: "")
         if (key == builtKey && lyricViews.isNotEmpty()) {
-            lyricsTitle.text = t.displayTitle
+            refreshMixTitle()
             updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
             return
         }
@@ -775,11 +728,10 @@ class PlayerActivity : AppCompatActivity() {
         lyricsBox.removeAllViews()
         lyricViews.clear()
         lyricIndex = -1
-        lyricsTitle.text = t.displayTitle
+        refreshMixTitle()
         val raw = t.lyricsRaw
         if (raw.isNullOrBlank()) {
             lyricLines = emptyList()
-            lyricsHint.text = "点下方按钮联网找一次歌词（多源检索）"
             addFetchLyricsButton(t)
             return
         }
@@ -787,12 +739,10 @@ class PlayerActivity : AppCompatActivity() {
         if (lines.isEmpty()) {
             // 只有纯文本（没有时间轴）就没法滚动，整段静态展示
             lyricLines = emptyList()
-            lyricsHint.text = "只有纯文本歌词，没有时间轴"
             addPlainText(stripLrc(raw))
             return
         }
         lyricLines = lines
-        lyricsHint.text = "点歌词跳转 · 左右滑动切换页面"
         for (l in lines) {
             val tv = TextView(this).apply {
                 text = l.text
@@ -981,6 +931,8 @@ class PlayerActivity : AppCompatActivity() {
                 android.graphics.Color.argb(0, r, g, b)
             )
         )
+        // 封面的环境光阴影也跟着主色走
+        runCatching { cover.outlineAmbientShadowColor = color }
         btnPlay.backgroundTintList = ColorStateList.valueOf(color)
         seek.progressTintList = ColorStateList.valueOf(color)
         seek.thumbTintList = ColorStateList.valueOf(color)
