@@ -535,6 +535,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             else if (added == 0) "这 ${list.size} 首都已经收藏了"
             else "已收藏 $added 首（${list.size - added} 首原本就在）"
         )
+        // 批量收藏改的是几十上百条，全在 400ms 合并窗口里，退后台就可能整批丢
+        App.scope.launch { runCatching { Collect.flushNow() } }
         applyFilter()
         // 底部迷你条的喜欢图标、设置页「收藏 N 首」都靠这个入口刷新
         (activity as? MainActivity)?.refreshLibraryViews()

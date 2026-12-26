@@ -13,6 +13,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import cc.fornow.music.App
 import cc.fornow.music.R
 import cc.fornow.music.ui.PlayerActivity
+import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
 
@@ -67,8 +68,9 @@ class PlaybackService : MediaSessionService() {
                     if (customCommand.customAction == ACTION_LIKE) {
                         PlayerHub.current(this@PlaybackService)?.let { t ->
                             cc.fornow.music.data.Collect.toggleFavorite(t.path)
-                            // 通知按钮上的喜欢状态要立刻落盘，进程被回收也不丢
-                            cc.fornow.music.data.Collect.flushNow()
+                            // 通知按钮上的喜欢状态要立刻落盘，进程被回收也不丢。
+                            // 写盘放后台：这里是主线程的通知回调，别让它卡一下
+                            App.scope.launch { runCatching { cc.fornow.music.data.Collect.flushNow() } }
                         }
                         // 按钮图标和文案跟着变
                         refreshNotification()

@@ -1,10 +1,10 @@
 {
-  "versionCode": 77,
-  "versionName": "0.5.44",
+  "versionCode": 78,
+  "versionName": "0.5.45",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修复补全说明与实际不符：漏了酷狗和 lrclib，且实际是六源并发竞速不是依次兜底",
-    "排序按钮不再卡顿：整表重排改到后台，点一下立即回文字、列表随后刷新",
-    "加入播放列表后会立刻落盘，批量加入改后台执行不再卡界面"
+    "修复「整个文件夹加入播放列表」：上千首不再卡主线程，加完立刻落盘",
+    "修复多选批量收藏后不落盘，退后台可能整批丢失",
+    "通知栏「喜欢」按钮的落盘改到后台，不再卡通知点击"
   ]
 }

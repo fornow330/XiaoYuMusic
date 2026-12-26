@@ -141,12 +141,21 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
     }
 
     private fun pushAll(name: String, tracks: List<cc.fornow.music.data.Track>) {
-        var added = 0
-        tracks.forEach { if (cc.fornow.music.data.Collect.addTo(name, it.path)) added++ }
-        Dialogs.toast(
-            requireContext(),
-            if (added == 0) "这些歌本来就都在「$name」里" else "已加入「$name」：新增 $added 首"
-        )
+        // 一个文件夹上千首，主线程逐首 addTo 会卡一下；歌单又是 400ms 合并写，
+        // 加完不退一次盘的话，马上退后台/被划掉这批就没写下去
+        viewLifecycleOwner.lifecycleScope.launch {
+            val added = withContext(Dispatchers.IO) {
+                var n = 0
+                tracks.forEach { if (cc.fornow.music.data.Collect.addTo(name, it.path)) n++ }
+                runCatching { cc.fornow.music.data.Collect.flushNow() }
+                n
+            }
+            if (!isAdded) return@launch
+            Dialogs.toast(
+                requireContext(),
+                if (added == 0) "这些歌本来就都在「$name」里" else "已加入「$name」：新增 $added 首"
+            )
+        }
     }
 
     private fun toggle(index: Int) {
