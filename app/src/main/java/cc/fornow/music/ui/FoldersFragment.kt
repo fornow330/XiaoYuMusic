@@ -32,6 +32,9 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
             onLongPress = { index, anchor -> folderMenu(index, anchor) }
         )
         list.layoutManager = LinearLayoutManager(requireContext())
+        list.setHasFixedSize(true)
+        (list.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
+            ?.supportsChangeAnimations = false
         list.adapter = adapter
 
         modeBtn.setOnClickListener { switchMode() }

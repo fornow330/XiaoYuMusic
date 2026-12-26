@@ -31,6 +31,9 @@ object QueueSheet {
         val items = ArrayList(queue)
         val rv = RecyclerView(activity).apply {
             layoutManager = LinearLayoutManager(activity)
+            setHasFixedSize(true)
+            (itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
+                ?.supportsChangeAnimations = false
             setPadding(0, 6.dp(activity), 0, 6.dp(activity))
             clipToPadding = false
         }

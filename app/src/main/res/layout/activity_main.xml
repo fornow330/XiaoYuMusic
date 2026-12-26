@@ -39,6 +39,7 @@
                 android:layout_width="38dp"
                 android:layout_height="38dp"
                 android:background="@drawable/bg_cover"
+                android:clipToOutline="true"
                 android:scaleType="centerCrop"
                 android:contentDescription="封面" />
 

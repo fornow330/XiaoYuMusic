@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.48
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.48
+极简安卓本地音乐播放器。当前版本 v0.5.49
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.49
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -954,6 +954,14 @@ P
 - 美术：`item_track` 改圆角卡片（`bg_track_item` ripple + 12dp 圆角 + surface2 底），左右各 10dp、行间 6dp 留白
 - 美术：空状态图标改 96dp 主色圆底（`bg_empty_glow`）+ accent 着色
 - 性能：`list.setHasFixedSize(true)`；`SimpleItemAnimator.supportsChangeAnimations = false`，补全信息时不再整屏交叉淡入
+
+## v0.5.49（2026-12-26）
+
+- 美术：`item_folder` / `item_queue` 套 `bg_track_item` 圆角卡片，与歌曲页统一
+- 美术：`miniCover` 加 `clipToOutline`，迷你条封面圆角生效
+- 美术：歌曲列表从 `scrollbars=none` 改为 3dp 主色半透明细滚动条（`scroll_thumb`）
+- 性能：`FoldersFragment` / `QueueSheet` 的 RecyclerView 同样 `setHasFixedSize(true)` + 关变化动画
+- 备注：官方 `fastScrollEnabled` 属 RecyclerView 1.4 实验 API，本项目 1.3.2 无此接口，未升依赖
 
 ## 已知限制
 
