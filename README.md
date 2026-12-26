@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.46
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.46
+极简安卓本地音乐播放器。当前版本 v0.5.47
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.47
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -942,6 +942,12 @@ P
 - 性能：`Library.sortTracks` 的 `Collator` 改 `ThreadLocal` 缓存，避免每次排序重建排序规则
 - 美术：列表封面加 `clipToOutline`，6dp 圆角真正生效；正在播放行左侧新增 3dp 强调色竖条
 - 美术：播放页封面改 14dp 圆角 + 裁切 + elevation 投影
+
+## v0.5.47（2026-12-26）
+
+- 美术：播放页新增 `skinGlow` 层，按封面主色（`Skin` 缓存色）画自上而下淡出的渐变光晕，切歌跟色
+- 美术：进度条轨道 2dp→4dp、圆角 2dp、底色提亮，`thumb` 换成 13dp 圆点
+- 性能：`TrackAdapter.submit` 的 `DiffUtil.calculateDiff` 移到 `Dispatchers.IO`，主线程只负责 `dispatchUpdatesTo`；加提交序号，连续搜索只应用最后一次；首次装载仍同步，避免闪白
 
 ## 已知限制
 

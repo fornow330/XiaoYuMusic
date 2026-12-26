@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -77,6 +78,7 @@ class PlayerActivity : AppCompatActivity() {
     private var lyricIndex = -1
     private var skinKey: String? = null
     private var accent: Int = Skin.DEFAULT
+    private lateinit var skinGlow: View
 
     private val handler = Handler(Looper.getMainLooper())
     private var dragging = false
@@ -189,6 +191,7 @@ class PlayerActivity : AppCompatActivity() {
         lyricsTitle = findViewById(R.id.lyricsTitle)
         lyricsHint = findViewById(R.id.lyricsHint)
         btnLyricsBack = findViewById(R.id.btnLyricsBack)
+        skinGlow = findViewById(R.id.skinGlow)
         inited = true
         val playerRoot = findViewById<View>(R.id.cover).parent as View
         val baseTop = playerRoot.paddingTop
@@ -731,6 +734,19 @@ class PlayerActivity : AppCompatActivity() {
     private fun applyAccent(color: Int) {
         if (!inited) return
         accent = color
+        // 背景跟着封面主色走一层柔和光晕（从上往下淡出），深色底上提气氛，
+        // 不引 Palette 之外的任何新东西，颜色直接来自已有的封面取色缓存
+        val r = (color shr 16) and 0xFF
+        val g = (color shr 8) and 0xFF
+        val b = color and 0xFF
+        skinGlow.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                android.graphics.Color.argb(64, r, g, b),
+                android.graphics.Color.argb(26, r, g, b),
+                android.graphics.Color.argb(0, r, g, b)
+            )
+        )
         btnPlay.backgroundTintList = ColorStateList.valueOf(color)
         seek.progressTintList = ColorStateList.valueOf(color)
         seek.thumbTintList = ColorStateList.valueOf(color)

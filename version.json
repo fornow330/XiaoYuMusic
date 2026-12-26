@@ -1,12 +1,11 @@
 {
-  "versionCode": 79,
-  "versionName": "0.5.46",
+  "versionCode": 80,
+  "versionName": "0.5.47",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "切歌不再卡：ReplayGain 增益缓存没命中时改到后台读取标签，先按原始音量起播、算完再补上，主线程不再当场读 1MB ID3",
-    "排序更快：中文排序用的 Collator 按线程缓存，扫描/重建/改排序不用每次重新加载排序规则",
-    "列表封面终于真的是圆角（原来只有底色圆角、图片是直角溢出），并给正在播放的那一行左侧加了强调色竖条",
-    "播放页封面改为 14dp 大圆角 + 裁切 + 柔和投影，观感更整",
-    "逐文件复核 Dialogs / Covers / Skin / DesktopLyrics / ReplayGain / Settings / Lyrics / PlaybackService / MainActivity / 布局 id，未发现新的确定性缺陷"
+    "播放页背景跟着封面主色做柔和光晕（上浓下淡），切歌自动换色",
+    "进度条加粗到 4dp、轨道更清楚、拖动滑块改成 13dp 圆点",
+    "列表增量刷新（DiffUtil）改到后台线程计算，几千首改排序/搜索时主线程不再算 diff 丢帧；连续输入只应用最后一次",
+    "逐文件复核 Adapters / PlayerActivity 改动后的绑定与生命周期，未见新缺陷"
   ]
 }

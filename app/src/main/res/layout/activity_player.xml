@@ -5,6 +5,13 @@
     android:layout_height="match_parent"
     android:background="@color/bg">
 
+    <!-- 随封面主色变化的顶部光晕，颜色在代码里按歌曲主色画，默认透明 -->
+    <View
+        android:id="@+id/skinGlow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -89,12 +96,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:maxHeight="2dp"
-            android:minHeight="2dp"
+            android:maxHeight="4dp"
+            android:minHeight="4dp"
             android:paddingStart="0dp"
             android:paddingEnd="0dp"
             android:progressDrawable="@drawable/seek_drawable"
-            android:thumbTint="@color/accent" />
+            android:splitTrack="false"
+            android:thumb="@drawable/seek_thumb"
+            android:thumbOffset="0dp" />
 
         <LinearLayout
             android:layout_width="match_parent"

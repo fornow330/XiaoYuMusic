@@ -8,6 +8,10 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import cc.fornow.music.App
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import cc.fornow.music.R
 import cc.fornow.music.data.Collect
 import cc.fornow.music.data.FolderEntry
@@ -63,29 +67,59 @@ class TrackAdapter(
             if (b >= 0 && b != a) notifyItemChanged(b)
         }
 
-    fun submit(list: List<Track>) {
-        val old = ArrayList(items)
-        // 收藏集合取一次：以前 areContentsTheSame 对 old/new 各调一次 isFavorite，
-        // 几千首时主线程要在 DiffUtil 里加锁上万次
-        val favs = Collect.favoritePaths().toHashSet()
-        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-            override fun getOldListSize(): Int = old.size
-            override fun getNewListSize(): Int = list.size
-            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
-                old[oldPos].path == list[newPos].path
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean {
-                val a = old[oldPos]
-                val b = list[newPos]
-                return (boundInfo[a.path] ?: infoOf(a, favs.contains(a.path))) ==
-                    infoOf(b, favs.contains(b.path))
+    /** 提交序号：后台算 diff 期间又来了新列表时，旧结果直接丢掉 */
+    private var submitSeq = 0
+
+    fun submit(list: List<Track>) {
+        val target = ArrayList(list)          // 立刻快照，调用方之后改原表也不影响
+        val old = ArrayList(items)
+        // 首次装载（或清空后重来）没有"增量"可言，同步塞进去，别让页面先闪一帧空白
+        if (old.isEmpty()) {
+            submitSeq++
+            applySnapshot(target, null)
+            return
+        }
+        val seq = ++submitSeq
+        // 收藏集合取一次：以前 areContentsTheSame 对 old/new 各调一次 isFavorite，
+        // 几千首时要在 DiffUtil 里加锁上万次
+        val favs = Collect.favoritePaths().toHashSet()
+        // boundInfo 是主线程的 HashMap，后台算 diff 只能读副本
+        val snap = HashMap(boundInfo)
+        App.scope.launch {
+            // 排队期间已经有更新的提交了，这个连 diff 都不用算
+            if (seq != submitSeq) return@launch
+            // diff 本身在几千首时要几毫秒到几十毫秒（改排序时是全表位移），
+            // 放主线程就是一次丢帧；挪到 IO，算完再回主线程只做 dispatch
+            val diff = withContext(Dispatchers.IO) {
+                DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                    override fun getOldListSize(): Int = old.size
+                    override fun getNewListSize(): Int = target.size
+                    override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                        old[oldPos].path == target[newPos].path
+
+                    override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean {
+                        val a = old[oldPos]
+                        val b = target[newPos]
+                        return (snap[a.path] ?: infoOf(a, favs.contains(a.path))) ==
+                            infoOf(b, favs.contains(b.path))
+                    }
+                }, true)
             }
-        }, true)
+            mainHandler.post {
+                if (seq != submitSeq) return@post
+                applySnapshot(target, diff)
+            }
+        }
+    }
+
+    private fun applySnapshot(target: List<Track>, diff: DiffUtil.DiffResult?) {
         items.clear()
-        items.addAll(list)
+        items.addAll(target)
         indexOf.clear()
-        items.forEachIndexed { i, t -> indexOf[t.path] = i }
-        diff.dispatchUpdatesTo(this)
+        target.forEachIndexed { i, t -> indexOf[t.path] = i }
+        if (diff != null) diff.dispatchUpdatesTo(this) else notifyDataSetChanged()
         // boundInfo 只增不减会白占内存，但收缩绝不能按"当前过滤结果"来：
         // 搜索时列表只有十几首，一收缩就把几千条绑定快照全清了；快照没了，
         // 下次比较退回"现读旧对象"，而补全是同一对象原地改 meta，现读值=新值，
