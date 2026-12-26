@@ -79,6 +79,7 @@ class PlayerActivity : AppCompatActivity() {
     private var skinKey: String? = null
     private var accent: Int = Skin.DEFAULT
     private lateinit var skinGlow: View
+    private lateinit var coverBlur: ImageView
 
     private val handler = Handler(Looper.getMainLooper())
     private var dragging = false
@@ -192,6 +193,7 @@ class PlayerActivity : AppCompatActivity() {
         lyricsHint = findViewById(R.id.lyricsHint)
         btnLyricsBack = findViewById(R.id.btnLyricsBack)
         skinGlow = findViewById(R.id.skinGlow)
+        coverBlur = findViewById(R.id.coverBlur)
         inited = true
         val playerRoot = findViewById<View>(R.id.cover).parent as View
         val baseTop = playerRoot.paddingTop
@@ -725,11 +727,44 @@ class PlayerActivity : AppCompatActivity() {
         skinKey = key
         val appCtx = applicationContext
         lifecycleScope.launch {
+            // 主色和 24×24 糊底一起在后台算，两张都是小图，不占主线程
             val c = withContext(Dispatchers.IO) { Skin.accentFor(appCtx, t) }
+            val blur = withContext(Dispatchers.IO) { tinyCover(t) }
             if (isFinishing || isDestroyed) return@launch
             applyAccent(c)
+            // 直接塞 24×24，ImageView 的 fitXY + 双线性插值负责糊开：
+            // 不引 RenderScript（已废弃）、不写卷积，代价就是一次小图解码
+            coverBlur.setImageBitmap(blur)
         }
     }
+
+    /** 取封面缩略图（24×24）：解码时先降采样，避免为了糊底把整张大图读进来 */
+    private fun tinyCover(t: Track): android.graphics.Bitmap? = runCatching {
+        val src = cc.fornow.music.util.Covers.source(t) ?: return@runCatching null
+        val raw = when (src) {
+            is java.io.File -> {
+                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(src.absolutePath, opts)
+                if (opts.outWidth <= 0) return@runCatching null
+                var scale = 1
+                while (opts.outWidth / scale > 96) scale *= 2
+                android.graphics.BitmapFactory.decodeFile(
+                    src.absolutePath,
+                    android.graphics.BitmapFactory.Options().apply { inSampleSize = scale }
+                )
+            }
+            is Uri -> contentResolver.openInputStream(src)?.use { input ->
+                android.graphics.BitmapFactory.decodeStream(
+                    input, null,
+                    android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                )
+            }
+            else -> null
+        } ?: return@runCatching null
+        val tiny = android.graphics.Bitmap.createScaledBitmap(raw, 24, 24, true)
+        if (tiny !== raw) raw.recycle()
+        tiny
+    }.getOrNull()
 
     private fun applyAccent(color: Int) {
         if (!inited) return

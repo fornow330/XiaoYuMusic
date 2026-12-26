@@ -5,6 +5,21 @@
     android:layout_height="match_parent"
     android:background="@color/bg">
 
+    <!-- 封面模糊底：代码里把封面缩到 24×24 交给这里 fitXY 放大，双线性插值自然糊开 -->
+    <ImageView
+        android:id="@+id/coverBlur"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.38"
+        android:contentDescription="封面模糊背景"
+        android:scaleType="fitXY" />
+
+    <!-- 压暗一层，保证标题/歌词在任何封面上都读得清 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#B8000000" />
+
     <!-- 随封面主色变化的顶部光晕，颜色在代码里按歌曲主色画，默认透明 -->
     <View
         android:id="@+id/skinGlow"
