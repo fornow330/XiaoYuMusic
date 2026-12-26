@@ -178,11 +178,13 @@
             android:visibility="gone">
 
             <ImageView
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:alpha="0.35"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:background="@drawable/bg_empty_glow"
+                android:contentDescription="空列表"
+                android:padding="26dp"
                 android:src="@drawable/ic_music"
-                app:tint="@color/textSub" />
+                app:tint="@color/accent" />
 
             <TextView
                 android:id="@+id/emptyText"

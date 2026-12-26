@@ -76,6 +76,11 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             onSelect = { i -> toggleSelect(i) }
         )
         list.layoutManager = LinearLayoutManager(requireContext())
+        // 行高固定（单行标题 + 单行副标题），固定尺寸能让 RecyclerView 跳过重测
+        list.setHasFixedSize(true)
+        // 关掉"内容变化"的交叉淡入：补全歌名/封面时整屏几十行一起闪，很难看，也白费重绘
+        (list.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
+            ?.supportsChangeAnimations = false
         list.adapter = adapter
 
         searchInput.addTextChangedListener(object : TextWatcher {
