@@ -311,22 +311,30 @@ object Dialogs {
             setTextColor(0xFFF1F1F4.toInt())
             setPadding(48, 24, 48, 8)
         }
-        MaterialAlertDialogBuilder(activity)
+        // 正按钮先不挂回调：setPositiveButton 的点击永远会关对话框，
+        // 名称为空或重名时就只能弹一句 toast，用户还得从头再点一遍「新建播放列表」
+        val dlg = MaterialAlertDialogBuilder(activity)
             .setTitle("新建播放列表")
             .setView(et)
-            .setPositiveButton("创建") { _, _ ->
-                val name = et.text.toString().trim()
-                when {
-                    name.isBlank() -> toast(activity, "名称不能为空")
-                    Collect.createPlaylist(name) -> {
-                        toast(activity, "已创建「$name」")
-                        onCreated(name)
-                    }
-                    else -> toast(activity, "已经有同名播放列表了")
-                }
-            }
+            .setPositiveButton("创建", null)
             .setNegativeButton("取消", null)
-            .show()
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val name = et.text.toString().trim()
+                    when {
+                        name.isBlank() -> toast(activity, "名称不能为空")
+                        Collect.createPlaylist(name) -> {
+                            toast(activity, "已创建「$name」")
+                            dlg.dismiss()
+                            onCreated(name)
+                        }
+                        else -> toast(activity, "已经有同名播放列表了，换一个名字")
+                    }
+                }
+        }
+        dlg.show()
     }
 
     private fun addOne(activity: AppCompatActivity, name: String, track: Track, onChanged: () -> Unit) {
@@ -694,6 +702,8 @@ object Dialogs {
                 runCatching { cc.fornow.music.data.Identifier.localGuess(track) }.getOrDefault(emptyList())
             }
             runCatching { dlg0.dismiss() }
+            // 读标签是异步的，回来时用户可能已经退出：这时 show() 会 BadTokenException 崩掉
+            if (activity.isFinishing || activity.isDestroyed) return@launch
             identifyWith(activity, track, local, onChanged)
         }
     }
@@ -778,9 +788,9 @@ object Dialogs {
                     activity.lifecycleScope.launch {
                         val ok = Enricher.apply(activity.applicationContext, track, c)
                         runCatching { p2.dismiss() }
-                        withContext(Dispatchers.IO) { Library.refreshMeta() }
                         toast(activity, if (ok) "已识别并保存：${c.title}" else "保存失败，请稍后再试")
-                        onChanged()
+                        // 统一入口：重读补全记录 + 重排 + 落盘，别让 400ms 合并窗口把改动吞掉
+                        Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
                     }
                 }
                 .setNeutralButton("看其他结果") { _, _ -> enrich(activity, track, onChanged) }
