@@ -1,10 +1,12 @@
 {
-  "versionCode": 78,
-  "versionName": "0.5.45",
+  "versionCode": 79,
+  "versionName": "0.5.46",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修复「整个文件夹加入播放列表」：上千首不再卡主线程，加完立刻落盘",
-    "修复多选批量收藏后不落盘，退后台可能整批丢失",
-    "通知栏「喜欢」按钮的落盘改到后台，不再卡通知点击"
+    "切歌不再卡：ReplayGain 增益缓存没命中时改到后台读取标签，先按原始音量起播、算完再补上，主线程不再当场读 1MB ID3",
+    "排序更快：中文排序用的 Collator 按线程缓存，扫描/重建/改排序不用每次重新加载排序规则",
+    "列表封面终于真的是圆角（原来只有底色圆角、图片是直角溢出），并给正在播放的那一行左侧加了强调色竖条",
+    "播放页封面改为 14dp 大圆角 + 裁切 + 柔和投影，观感更整",
+    "逐文件复核 Dialogs / Covers / Skin / DesktopLyrics / ReplayGain / Settings / Lyrics / PlaybackService / MainActivity / 布局 id，未发现新的确定性缺陷"
   ]
 }

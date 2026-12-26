@@ -122,8 +122,14 @@ object Library {
         }
     }
 
+    /**
+     * Collator 造一次要加载排序规则，几千首排序时这一下不算白花；
+     * 但它内部有状态、不能多线程同时用（扫描和改排序都在 IO 上跑），所以按线程缓存。
+     */
+    private val collators = ThreadLocal.withInitial { Collator.getInstance(Locale.CHINA) }
+
     fun sortTracks(list: List<Track>, mode: Int): List<Track> {
-        val collator = Collator.getInstance(Locale.CHINA)
+        val collator = collators.get() ?: Collator.getInstance(Locale.CHINA)
         val byTitle = Comparator<Track> { a, b -> collator.compare(a.displayTitle, b.displayTitle) }
         val byArtist = Comparator<Track> { a, b -> collator.compare(a.displayArtist, b.displayArtist) }
         val byPath = Comparator<Track> { a, b -> collator.compare(a.path, b.path) }

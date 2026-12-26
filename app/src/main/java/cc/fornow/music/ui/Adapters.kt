@@ -137,6 +137,10 @@ class TrackAdapter(
         holder.sub.text = t.displayArtist
         holder.cover.loadCover(t)
 
+        // 正在播放那一行左侧亮一条强调色竖条：只靠文字变色在长列表里不够一眼
+        holder.playingBar.visibility =
+            if (t.path == playingPath && !selectionMode) View.VISIBLE else View.INVISIBLE
+
         val checked = selectionMode && selected.contains(t.path)
         holder.duration.text = if (checked) "✓" else fmtTime(t.duration)
         holder.duration.setTextColor(
@@ -164,6 +168,7 @@ class TrackAdapter(
     }
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val playingBar: View = v.findViewById(R.id.playingBar)
         val cover: ImageView = v.findViewById(R.id.cover)
         val title: TextView = v.findViewById(R.id.title)
         val sub: TextView = v.findViewById(R.id.sub)

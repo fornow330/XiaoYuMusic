@@ -55,8 +55,12 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_cover"
+            android:background="@drawable/bg_cover_player"
+            android:clipToOutline="true"
             android:contentDescription="cover"
+            android:elevation="16dp"
+            android:outlineAmbientShadowColor="#FFB6A2FF"
+            android:outlineSpotShadowColor="#FF000000"
             android:scaleType="fitCenter" />
 
         <TextView

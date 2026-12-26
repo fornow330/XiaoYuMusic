@@ -15,6 +15,7 @@ import cc.fornow.music.data.Track
 import cc.fornow.music.util.Covers
 import cc.fornow.music.util.isUnknown
 import java.io.File
+import kotlinx.coroutines.launch
 
 /**
  * 全局唯一的播放器实例：UI 直接操作它，PlaybackService 用 MediaSession 包住它出通知/锁屏控制。
@@ -40,13 +41,34 @@ object PlayerHub {
         exo?.volume = (factor * rgGain).coerceIn(0f, 1f)
     }
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     fun refreshGain() {
         val c = appCtx
         val t = if (c != null) runCatching { current(c) }.getOrNull() else null
-        rgGain = if (t != null && App.settings.replayGain) {
-            cc.fornow.music.data.ReplayGain.factorOf(t.path)
-        } else {
-            1f
+        if (t == null || !App.settings.replayGain) {
+            rgGain = 1f
+            return
+        }
+        // 缓存命中直接设（常见情况，零 IO）
+        cc.fornow.music.data.ReplayGain.peek(t.path)?.let {
+            rgGain = it
+            return
+        }
+        // 缓存没命中：这里在主线程（切歌的 onMediaItemTransition），绝不能当场读
+        // 最多 1MB 的 ID3 标签——那一下就是换歌时的卡顿。先按原始音量起播，后台算完再补
+        rgGain = 1f
+        val path = t.path
+        App.scope.launch {
+            val f = runCatching { cc.fornow.music.data.ReplayGain.factorOf(path) }.getOrDefault(1f)
+            mainHandler.post {
+                val ctx = appCtx ?: return@post
+                // 算完可能已经切到别的歌了，只对还是这首的时候生效
+                if (runCatching { current(ctx)?.path }.getOrNull() == path) {
+                    rgGain = f
+                    Fade.refresh()
+                }
+            }
         }
     }
 

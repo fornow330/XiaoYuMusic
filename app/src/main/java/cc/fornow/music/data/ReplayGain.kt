@@ -34,6 +34,9 @@ object ReplayGain {
         return factor
     }
 
+    /** 只查缓存，绝不读文件：主线程（切歌、改设置）用它判断要不要去后台算 */
+    fun peek(path: String): Float? = synchronized(cache) { cache[path] }
+
     fun clear() {
         synchronized(cache) { cache.clear() }
     }
