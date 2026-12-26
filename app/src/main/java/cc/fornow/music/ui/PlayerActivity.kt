@@ -475,8 +475,10 @@ class PlayerActivity : AppCompatActivity() {
                 cover.loadCover(t)
                 // 皮肤色取这张封面的主色
                 applySkinIfNeeded(t)
-                if (inited && lyricsPage.visibility == View.VISIBLE) buildLyrics(t)
             }
+            // 歌词页开着就每次都试一次：buildLyrics 自己按「路径+歌词原文」早退，
+            // 但以前这句挂在封面 key 变化里，补全拿到新歌词而封面没变时永远不刷新
+            if (inited && lyricsPage.visibility == View.VISIBLE) buildLyrics(t)
         }
         btnPlay.setImageResource(if (PlayerHub.isActiveNow()) R.drawable.ic_pause else R.drawable.ic_play)
         btnShuffle.setColorFilter(

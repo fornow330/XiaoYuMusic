@@ -42,12 +42,12 @@ class TrackAdapter(
      * 必须存"快照"而不是比较两个 Track：补全后 meta 是在同一个 Track 对象上原地改的，
      * 直接比较 a/b 永远是相等的，DiffUtil 就会判定"没变"，列表里的歌名封面一直不刷新。
      */
-    private fun infoOf(t: Track): String = buildString {
+    private fun infoOf(t: Track, fav: Boolean = Collect.isFavorite(t.path)): String = buildString {
         append(t.displayTitle).append('\u0001')
         append(t.displayArtist).append('\u0001')
         append(t.duration).append('\u0001')
         append(t.meta?.coverPath.orEmpty()).append('\u0001')
-        append(Collect.isFavorite(t.path))
+        append(fav)
     }
 
     var playingPath: String? = null
@@ -65,6 +65,9 @@ class TrackAdapter(
 
     fun submit(list: List<Track>) {
         val old = ArrayList(items)
+        // 收藏集合取一次：以前 areContentsTheSame 对 old/new 各调一次 isFavorite，
+        // 几千首时主线程要在 DiffUtil 里加锁上万次
+        val favs = Collect.favoritePaths().toHashSet()
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize(): Int = old.size
             override fun getNewListSize(): Int = list.size
@@ -74,7 +77,8 @@ class TrackAdapter(
             override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean {
                 val a = old[oldPos]
                 val b = list[newPos]
-                return (boundInfo[a.path] ?: infoOf(a)) == infoOf(b)
+                return (boundInfo[a.path] ?: infoOf(a, favs.contains(a.path))) ==
+                    infoOf(b, favs.contains(b.path))
             }
         }, true)
         items.clear()
@@ -82,9 +86,14 @@ class TrackAdapter(
         indexOf.clear()
         items.forEachIndexed { i, t -> indexOf[t.path] = i }
         diff.dispatchUpdatesTo(this)
-        // boundInfo 只增不减：换歌单/搜索多次后旧路径的字符串会一直挂着，几千首时白占内存
-        if (boundInfo.size > list.size * 2 + 64) {
-            val alive = list.mapTo(HashSet()) { it.path }
+        // boundInfo 只增不减会白占内存，但收缩绝不能按"当前过滤结果"来：
+        // 搜索时列表只有十几首，一收缩就把几千条绑定快照全清了；快照没了，
+        // 下次比较退回"现读旧对象"，而补全是同一对象原地改 meta，现读值=新值，
+        // 于是被判成"没变化"，补全出来的歌名/封面在列表里死活不刷新
+        if (boundInfo.size > 20000) {
+            val alive = HashSet<String>()
+            cc.fornow.music.data.Library.allTracks.forEach { alive.add(it.path) }
+            items.forEach { alive.add(it.path) }
             boundInfo.keys.retainAll(alive)
         }
     }
