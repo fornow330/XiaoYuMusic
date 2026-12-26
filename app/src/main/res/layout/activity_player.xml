@@ -112,37 +112,18 @@
                 android:id="@+id/lyricsPage"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@color/bg"
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/lyricsTitle"
                     android:layout_width="match_parent"
                     android:layout_height="34dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageButton
-                        android:id="@+id/btnLyricsBack"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="返回封面"
-                        android:padding="6dp"
-                        android:src="@drawable/ic_back"
-                        app:tint="@color/textSub" />
-
-                    <TextView
-                        android:id="@+id/lyricsTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:gravity="center"
-                        android:singleLine="true"
-                        android:textColor="@color/textSub"
-                        android:textSize="11sp" />
-                </LinearLayout>
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:textColor="@color/textSub"
+                    android:textSize="11sp" />
 
                 <FrameLayout
                     android:layout_width="match_parent"
@@ -168,17 +149,7 @@
                             android:paddingBottom="96dp" />
                     </ScrollView>
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_gravity="top"
-                        android:background="@drawable/fade_top" />
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_gravity="bottom"
-                        android:background="@drawable/fade_bottom" />
                 </FrameLayout>
 
                 <TextView
@@ -198,38 +169,19 @@
                 android:id="@+id/wavePage"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@color/bg"
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/waveTitle"
                     android:layout_width="match_parent"
                     android:layout_height="34dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageButton
-                        android:id="@+id/btnWaveBack"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="返回封面"
-                        android:padding="6dp"
-                        android:src="@drawable/ic_back"
-                        app:tint="@color/textSub" />
-
-                    <TextView
-                        android:id="@+id/waveTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:gravity="center"
-                        android:singleLine="true"
-                        android:text="拾音波形"
-                        android:textColor="@color/textSub"
-                        android:textSize="11sp" />
-                </LinearLayout>
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:text="拾音波形"
+                    android:textColor="@color/textSub"
+                    android:textSize="11sp" />
 
                 <cc.fornow.music.ui.WaveView
                     android:id="@+id/wave"
@@ -403,6 +355,51 @@
                 style="@style/SettingsButton"
                 android:layout_marginStart="10dp"
                 android:text="补全信息" />
+        </LinearLayout>
+
+        <!-- 三块内容的位置指示：划到哪一块哪一块高亮，点一下也能直接切过去 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/pageCover"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="10dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp"
+                android:text="封面"
+                android:textColor="@color/textSub"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/pageLyrics"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="10dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp"
+                android:text="歌词"
+                android:textColor="@color/textSub"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/pageWave"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="10dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp"
+                android:text="波形"
+                android:textColor="@color/textSub"
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 

@@ -71,7 +71,6 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var lyricsBox: LinearLayout
     private lateinit var lyricsTitle: TextView
     private lateinit var lyricsHint: TextView
-    private lateinit var btnLyricsBack: View
 
     /** 当前曲目的时间轴歌词与对应视图，空 = 没有可用时间轴 */
     private var lyricLines: List<Lyrics.Line> = emptyList()
@@ -84,6 +83,9 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var wavePage: View
     private lateinit var wave: cc.fornow.music.ui.WaveView
     private lateinit var waveHint: TextView
+    private lateinit var pageCover: TextView
+    private lateinit var pageLyrics: TextView
+    private lateinit var pageWave: TextView
 
     /** 拾音波形的数据源：只在波形页可见且拿到麦克风权限时才建立 */
     private var visualizer: android.media.audiofx.Visualizer? = null
@@ -169,7 +171,7 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_player)
 
         // 歌词页盖在播放页上面时，返回键应该先收起歌词页，而不是直接退出播放页。
-        // 上面那个 btnLyricsBack 只管按钮，物理/手势返回以前会直接 finish()
+        // 物理/手势返回以前会直接 finish()
         onBackPressedDispatcher.addCallback(this) {
             if (inited && currentPage() != Page.COVER) {
                 showPage(Page.COVER)
@@ -198,16 +200,21 @@ class PlayerActivity : AppCompatActivity() {
         lyricsBox = findViewById(R.id.lyricsBox)
         lyricsTitle = findViewById(R.id.lyricsTitle)
         lyricsHint = findViewById(R.id.lyricsHint)
-        btnLyricsBack = findViewById(R.id.btnLyricsBack)
         skinGlow = findViewById(R.id.skinGlow)
         coverBlur = findViewById(R.id.coverBlur)
         wavePage = findViewById(R.id.wavePage)
         wave = findViewById(R.id.wave)
         waveHint = findViewById(R.id.waveHint)
-        findViewById<View>(R.id.btnWaveBack).setOnClickListener { showPage(Page.COVER) }
+        pageCover = findViewById(R.id.pageCover)
+        pageLyrics = findViewById(R.id.pageLyrics)
+        pageWave = findViewById(R.id.pageWave)
+        pageCover.setOnClickListener { showPage(Page.COVER) }
+        pageLyrics.setOnClickListener { showPage(Page.LYRICS) }
+        pageWave.setOnClickListener { showPage(Page.WAVE) }
         // 没权限时点提示文字可以再要一次（弹窗被误点"拒绝"后不至于只能重进）
         waveHint.setOnClickListener { ensureWavePermissionThenStart() }
         inited = true
+        syncPageIndicator(Page.COVER)
         // 封面改成正方形容器后，它的 parent 不再是最外层内容布局，padding 得直接落在 playerContent 上
         val playerRoot = findViewById<View>(R.id.playerContent)
         val baseTop = playerRoot.paddingTop
@@ -255,7 +262,6 @@ class PlayerActivity : AppCompatActivity() {
 
         // 歌词按钮直接翻到滚动歌词页（纯文本歌词仍可在「更多 → 查看歌词」里看）
         btnLyrics.setOnClickListener { openLyricsPage() }
-        btnLyricsBack.setOnClickListener { closeLyricsPage() }
         btnInfo.setOnClickListener {
             currentTrack()?.let { Dialogs.showInfo(this, it) { afterMetaChanged() } }
         }
@@ -327,6 +333,17 @@ class PlayerActivity : AppCompatActivity() {
                 hideOverlay(wavePage)
                 stopVisualizer()
             }
+        }
+        syncPageIndicator(p)
+    }
+
+    /** 底部「封面 / 歌词 / 波形」：当前那块用主色，其余灰 */
+    private fun syncPageIndicator(p: Page) {
+        val tabs = listOf(pageCover to Page.COVER, pageLyrics to Page.LYRICS, pageWave to Page.WAVE)
+        for ((tv, page) in tabs) {
+            val on = page == p
+            tv.setTextColor(if (on) accent else 0xFF83838E.toInt())
+            tv.alpha = if (on) 1f else 0.75f
         }
     }
 
