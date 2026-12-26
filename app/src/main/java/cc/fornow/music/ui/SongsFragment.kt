@@ -68,8 +68,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             onMore = { i, anchor ->
                 val t = shown.getOrNull(i) ?: return@TrackAdapter
                 Dialogs.trackMenu(requireActivity(), anchor, t) {
-                    viewLifecycleOwner.lifecycleScope.launch {
-                        withContext(Dispatchers.IO) { Library.refreshMeta() }
+                    Library.refreshMetaAsync(viewLifecycleOwner.lifecycleScope) {
                         if (isAdded) applyData()
                     }
                 }
@@ -201,9 +200,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private fun refreshSongInfo() {
         if (!isAdded) return
         // 重读补全记录 + 整表按当前排序重排，几千首时放主线程会明显卡一下
-        viewLifecycleOwner.lifecycleScope.launch {
-            withContext(Dispatchers.IO) { Library.refreshMeta() }
-            if (!isAdded) return@launch
+        Library.refreshMetaAsync(viewLifecycleOwner.lifecycleScope) {
+            if (!isAdded) return@refreshMetaAsync
             applyData()
             Dialogs.toast(requireContext(), "歌曲信息已刷新：${Library.tracks.size} 首")
         }
@@ -431,6 +429,10 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         autoRunning = true
         enrichStop = false
         todo.forEach { autoTried.add(it.path) }
+        // 记录"真的跑完"的路径。以前启动前就把 24 首全标进 autoTried，
+        // 协程被取消（切页签、开播放页）时这些歌既没补也没机会再补，
+        // 每切一次页签就白吃掉 24 个名额
+        val finished = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val appCtx = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
             val changed = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -446,7 +448,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                             // 在 IO 线程里读既不准也不该读
                             while (!enrichStop) {
                                 val t = queue.poll() ?: break
-                                if (Enricher.autoEnrich(appCtx, t)) changed.set(true)
+                                runCatching { if (Enricher.autoEnrich(appCtx, t)) changed.set(true) }
+                                finished.add(t.path)
                             }
                         }
                     }
@@ -458,6 +461,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                     if (isAdded) applyFilter()
                 }
             } finally {
+                // 没轮到就被打断的放回队列，下次进来还能补
+                val doneSet = finished.toHashSet()
+                todo.forEach { if (!doneSet.contains(it.path)) autoTried.remove(it.path) }
                 autoRunning = false
             }
         }
@@ -515,6 +521,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             else "已收藏 $added 首（${list.size - added} 首原本就在）"
         )
         applyFilter()
+        // 底部迷你条的喜欢图标、设置页「收藏 N 首」都靠这个入口刷新
+        (activity as? MainActivity)?.refreshLibraryViews()
     }
 
     private fun batchHide() {
