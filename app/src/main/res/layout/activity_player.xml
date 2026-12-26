@@ -84,8 +84,9 @@
             android:layout_weight="1"
             android:layout_marginTop="8dp">
 
-            <!-- 封面层：正方形居中，没有封面时整块隐藏 -->
+            <!-- 封面层：正方形居中，没有封面时整块隐藏；进歌词＋波形页时整层收起 -->
             <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/coverLayer"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
 

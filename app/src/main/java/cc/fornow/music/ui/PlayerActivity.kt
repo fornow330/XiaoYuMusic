@@ -80,6 +80,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var skinGlow: View
     private lateinit var coverBlur: ImageView
     private lateinit var wave: cc.fornow.music.ui.WaveView
+    private lateinit var coverLayer: View
     private lateinit var waveHint: TextView
 
     /** 拾音波形的数据源：只在波形页可见且拿到麦克风权限时才建立 */
@@ -198,6 +199,7 @@ class PlayerActivity : AppCompatActivity() {
         coverBlur = findViewById(R.id.coverBlur)
         wave = findViewById(R.id.wave)
         waveHint = findViewById(R.id.waveHint)
+        coverLayer = findViewById(R.id.coverLayer)
         // 没权限时点提示文字可以再要一次（弹窗被误点"拒绝"后不至于只能重进）
         waveHint.setOnClickListener { ensureWavePermissionThenStart() }
         // 波形样式：点一下换一种，记在本地，下次打开还是上次那种
@@ -313,14 +315,26 @@ class PlayerActivity : AppCompatActivity() {
             Page.MIX -> {
                 wave.setColor(accent)
                 refreshMixTitle()
+                hideOverlay(coverLayer)      // 歌词页不显示封面，连模糊底之外的图都收掉
                 openMixOverlay()
                 ensureWavePermissionThenStart()
             }
             Page.COVER -> {
                 hideOverlay(lyricsPage)
+                showCoverLayer()
                 stopVisualizer()
             }
         }
+    }
+
+    /** 从合并页回到封面页时把封面层淡回来 */
+    private fun showCoverLayer() {
+        if (coverLayer.visibility == View.VISIBLE && coverLayer.alpha >= 1f) return
+        coverLayer.animate().cancel()
+        coverLayer.visibility = View.VISIBLE
+        if (coverLayer.alpha >= 1f) return
+        coverLayer.alpha = 0f
+        coverLayer.animate().alpha(1f).setDuration(140).start()
     }
 
     private fun hideOverlay(v: View) {
@@ -359,7 +373,10 @@ class PlayerActivity : AppCompatActivity() {
             // 拿得到本播放器的 audioSession 就只读它，拿不到退回 0（输出混音）
             val v = if (sid > 0) android.media.audiofx.Visualizer(sid)
             else android.media.audiofx.Visualizer(0)
-            v.captureSize = android.media.audiofx.Visualizer.getCaptureSizeRange()[0]
+            // 取最大抓取长度（一般 1024）：128 个点的波形只覆盖几毫秒，
+            // 换算成电平会抖成噪点，看不出跟歌的关系
+            val range = android.media.audiofx.Visualizer.getCaptureSizeRange()
+            v.captureSize = if (range[1] >= 1024) 1024 else range[1]
             v.setDataCaptureListener(
                 object : android.media.audiofx.Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(
@@ -367,19 +384,22 @@ class PlayerActivity : AppCompatActivity() {
                         waveform: ByteArray?,
                         samplingRate: Int
                     ) {
-                        // 回调在 Visualizer 自己的线程上：只做降采样，转发到主线程由 WaveView 处理
-                        waveform?.let { wave.submit(it) }
+                        // 回调在 Visualizer 自己的线程上：只算电平，绘制丢给主线程
+                        waveform?.let { wave.submitWave(it) }
                     }
 
                     override fun onFftDataCapture(
                         vis: android.media.audiofx.Visualizer?,
                         fft: ByteArray?,
                         samplingRate: Int
-                    ) = Unit
+                    ) {
+                        // 频谱柱要的是频段能量，波形算不出来，得单独开 FFT 回调
+                        fft?.let { wave.submitFft(it) }
+                    }
                 },
-                android.media.audiofx.Visualizer.getMaxCaptureRate() / 2,
+                android.media.audiofx.Visualizer.getMaxCaptureRate(),
                 true,
-                false
+                true
             )
             v.enabled = true
             visualizer = v
