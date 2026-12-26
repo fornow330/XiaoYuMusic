@@ -856,10 +856,12 @@ object Dialogs {
                     activity.lifecycleScope.launch {
                         val ok = Enricher.apply(activity.applicationContext, track, c)
                         runCatching { p.dismiss() }
+                        if (activity.isFinishing || activity.isDestroyed) return@launch
                         if (ok) {
-                            withContext(Dispatchers.IO) { Library.refreshMeta() }
                             toast(activity, "已补全：${track.displayTitle}")
-                            onChanged()
+                            // 统一入口：重读补全记录 + 重排 + 落盘。
+                            // 只调 refreshMeta 的话，补全完立刻退后台，这批补全记录还在 400ms 合并窗口里
+                            Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
                         } else {
                             toast(activity, "保存失败，请稍后再试")
                         }

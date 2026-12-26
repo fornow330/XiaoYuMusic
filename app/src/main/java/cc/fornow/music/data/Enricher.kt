@@ -158,6 +158,10 @@ object Enricher {
                 MetaStore.put(track.path, o)
                 track.meta = o
                 true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 页面退出导致的取消必须原样抛出：被当成"保存失败"吞掉后，
+                // 协程其实不会停，还会接着写记录、走回调
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "apply fail", e)
                 false

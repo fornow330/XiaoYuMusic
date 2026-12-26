@@ -434,6 +434,16 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         // 每切一次页签就白吃掉 24 个名额
         val finished = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val appCtx = requireContext().applicationContext
+        // lifecycle 已经是 DESTROYED 时 launch 出来的协程体一次都不会执行（连 finally 也不跑），
+        // autoRunning 就会永久停在 true，这一页此后自动补全再也不启动
+        if (!viewLifecycleOwner.lifecycle.currentState.isAtLeast(
+                androidx.lifecycle.Lifecycle.State.STARTED
+            )
+        ) {
+            todo.forEach { autoTried.remove(it.path) }
+            autoRunning = false
+            return
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             val changed = java.util.concurrent.atomic.AtomicBoolean(false)
             val queue = java.util.concurrent.ConcurrentLinkedQueue(todo)
