@@ -22,13 +22,25 @@ object Collect {
     private var file: File? = null
     private var loaded = false
 
+    /**
+     * 收藏集合的只读快照。
+     * isFavorite 是列表每绑一行都要调一次的高频读（几千首滚动时每秒上百次），
+     * 以前每次都要抢 Collect 的对象锁——写盘线程拿着锁的时候，滚动就会卡在读锁上。
+     * 现在读走这个 volatile 快照（无锁），只在收藏真正变化时整体换一份（几十~几百条，成本可忽略）。
+     */
+    @Volatile
+    private var favSnap: Set<String> = emptySet()
+
     @Synchronized
     fun init(ctx: Context) {
         if (loaded) return
         val f = File(ctx.applicationContext.filesDir, FILE)
         file = f
         loaded = true
-        if (!f.isFile) return
+        if (!f.isFile) {
+            favSnap = emptySet()
+            return
+        }
         runCatching {
             val root = JSONObject(f.readText())
             root.optJSONArray("favorites")?.let { arr ->
@@ -49,6 +61,7 @@ object Collect {
                 }
             }
         }
+        favSnap = HashSet(favorites)
     }
 
     private var saveScheduled = false
@@ -115,8 +128,8 @@ object Collect {
 
     // ---------------- 收藏 ----------------
 
-    @Synchronized
-    fun isFavorite(path: String): Boolean = favorites.contains(path)
+    /** 无锁读：走 favSnap 快照，见字段注释 */
+    fun isFavorite(path: String): Boolean = favSnap.contains(path)
 
     @Synchronized
     fun favoritesCount(): Int = favorites.size
@@ -135,6 +148,7 @@ object Collect {
                 favorites.add(path)
                 true
             }
+            favSnap = HashSet(favorites)
             scheduleSave()
             a
         }
@@ -151,6 +165,7 @@ object Collect {
     fun restoreFrom(favs: List<String>, pl: Map<String, List<String>>) {
         favorites.clear()
         favs.filter { it.isNotBlank() }.forEach { favorites.add(it) }
+        favSnap = HashSet(favorites)
         playlists.clear()
         pl.forEach { (name, list) ->
             val n = name.trim()
