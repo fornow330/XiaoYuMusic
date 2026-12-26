@@ -28,6 +28,7 @@
         android:background="@android:color/transparent" />
 
     <LinearLayout
+        android:id="@+id/playerContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
@@ -71,19 +72,183 @@
                 app:tint="@color/textMain" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/cover"
+        <!--
+            舞台：封面 / 歌词 / 波形共用这一块区域。
+            左右滑动只切换这一层里的内容，标题、进度条、控制按钮始终留在原处，
+            不会再整页盖上去把播放控制挡掉。
+        -->
+        <FrameLayout
+            android:id="@+id/stage"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_cover_player"
-            android:clipToOutline="true"
-            android:contentDescription="cover"
-            android:elevation="16dp"
-            android:outlineAmbientShadowColor="#FFB6A2FF"
-            android:outlineSpotShadowColor="#FF000000"
-            android:scaleType="fitCenter" />
+            android:layout_marginTop="8dp">
+
+            <!-- 封面层：正方形居中，没有封面时整块隐藏 -->
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+                <ImageView
+                    android:id="@+id/cover"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:background="@drawable/bg_cover_player"
+                    android:clipToOutline="true"
+                    android:contentDescription="cover"
+                    android:elevation="16dp"
+                    android:outlineAmbientShadowColor="#FFB6A2FF"
+                    android:outlineSpotShadowColor="#FF000000"
+                    android:scaleType="centerCrop"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintDimensionRatio="1:1"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <!-- 歌词层：就在封面这块区域里显示，自动跟随播放位置滚动 -->
+            <LinearLayout
+                android:id="@+id/lyricsPage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/bg"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="34dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/btnLyricsBack"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="返回封面"
+                        android:padding="6dp"
+                        android:src="@drawable/ic_back"
+                        app:tint="@color/textSub" />
+
+                    <TextView
+                        android:id="@+id/lyricsTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:singleLine="true"
+                        android:textColor="@color/textSub"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                    <ScrollView
+                        android:id="@+id/lyricsScroll"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:fadeScrollbars="false"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/lyricsBox"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:paddingStart="12dp"
+                            android:paddingTop="72dp"
+                            android:paddingEnd="12dp"
+                            android:paddingBottom="96dp" />
+                    </ScrollView>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_gravity="top"
+                        android:background="@drawable/fade_top" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_gravity="bottom"
+                        android:background="@drawable/fade_bottom" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/lyricsHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="6dp"
+                    android:text="左右滑动切换 封面 / 歌词 / 波形"
+                    android:textColor="@color/textSub"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- 波形层 -->
+            <LinearLayout
+                android:id="@+id/wavePage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/bg"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="34dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/btnWaveBack"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="返回封面"
+                        android:padding="6dp"
+                        android:src="@drawable/ic_back"
+                        app:tint="@color/textSub" />
+
+                    <TextView
+                        android:id="@+id/waveTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:singleLine="true"
+                        android:text="拾音波形"
+                        android:textColor="@color/textSub"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <cc.fornow.music.ui.WaveView
+                    android:id="@+id/wave"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/waveHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="6dp"
+                    android:text="左右滑动切换 封面 / 歌词 / 波形"
+                    android:textColor="@color/textSub"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+        </FrameLayout>
 
         <TextView
             android:id="@+id/title"
@@ -241,91 +406,4 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 歌词页：播放页向右滑进入，向左滑返回 -->
-    <LinearLayout
-        android:id="@+id/lyricsPage"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/bg"
-        android:orientation="vertical"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
-
-            <ImageButton
-                android:id="@+id/btnLyricsBack"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="返回播放页"
-                android:padding="8dp"
-                android:src="@drawable/ic_back"
-                app:tint="@color/textMain" />
-
-            <TextView
-                android:id="@+id/lyricsTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:singleLine="true"
-                android:textColor="@color/textSub"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
-
-            <ScrollView
-                android:id="@+id/lyricsScroll"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:fadeScrollbars="false"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/lyricsBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical"
-                    android:paddingStart="28dp"
-                    android:paddingTop="120dp"
-                    android:paddingEnd="28dp"
-                    android:paddingBottom="160dp" />
-            </ScrollView>
-
-            <!-- 滚动歌词上下淡出：不引任何新东西，纯两层渐变盖住滚动内容 -->
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="72dp"
-                android:layout_gravity="top"
-                android:background="@drawable/fade_top" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="72dp"
-                android:layout_gravity="bottom"
-                android:background="@drawable/fade_bottom" />
-        </FrameLayout>
-
-        <TextView
-            android:id="@+id/lyricsHint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:paddingBottom="28dp"
-            android:text="左右滑动切换播放页 / 歌词页"
-            android:textColor="@color/textSub"
-            android:textSize="11sp" />
-    </LinearLayout>
 </FrameLayout>

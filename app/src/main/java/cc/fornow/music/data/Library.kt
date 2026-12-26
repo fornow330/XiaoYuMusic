@@ -69,8 +69,32 @@ object Library {
         PlayerHub.refreshQueueMeta()
         // 扫描失败别刷新"上次扫描"时间，否则设置页会显示一个其实没成功的扫描时刻
         if (!permissionDenied) settings.lastScanAt = System.currentTimeMillis()
+        // 落一份快照给下次冷启动用（这里本来就在 IO 线程上）
+        if (!permissionDenied) runCatching { LibraryCache.save(ctx.applicationContext, list) }
         Log.i(TAG, "scan: all=${list.size} kept=${passed.size} folders=${folders.size}")
         return !permissionDenied
+    }
+
+    /**
+     * 冷启动先拿上次扫描的快照顶上，返回是否成功。
+     * 拿到就把 scannedOnce 置 true：此时列表里有内容，各页的可显示性判断都该按"有库"处理，
+     * 调用方紧接着会再跑一次真实 [scan] 覆盖上来。
+     */
+    @Synchronized
+    fun seedFromCache(ctx: Context): Boolean {
+        if (allTracks.isNotEmpty()) return false
+        val cached = LibraryCache.load(ctx) ?: return false
+        if (cached.isEmpty()) return false
+        val metas = MetaStore.all()
+        cached.forEach { it.meta = metas[it.path] }
+        val f = Filter(App.settings)
+        allTracks = cached
+        tracks = sortTracks(cached.filter { f.pass(it) }, App.settings.sortMode)
+        folders = buildFolders(cached, f)
+        permissionDenied = false
+        scannedOnce = true
+        Log.i(TAG, "seedFromCache: cached=${cached.size} kept=${tracks.size}")
+        return true
     }
 
     /** 只改排序，不重新扫库 */

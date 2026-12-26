@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 拾音波形（Visualizer）需要：只读本机播放输出的波形，不上传、不录音存档 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android 10 及以下把标签写回 MP3 文件需要它；11 及以上走 MediaStore 写请求。
          以前写的是 maxSdkVersion=28，但代码在 SDK<30 时都会申请这个权限，
          结果 Android 10 上权限根本没声明，申请必然被拒、写回永远失败 -->

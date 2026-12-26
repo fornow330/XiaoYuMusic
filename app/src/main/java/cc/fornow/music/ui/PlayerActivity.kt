@@ -27,6 +27,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import coil.load
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import cc.fornow.music.App
@@ -80,6 +81,12 @@ class PlayerActivity : AppCompatActivity() {
     private var accent: Int = Skin.DEFAULT
     private lateinit var skinGlow: View
     private lateinit var coverBlur: ImageView
+    private lateinit var wavePage: View
+    private lateinit var wave: cc.fornow.music.ui.WaveView
+    private lateinit var waveHint: TextView
+
+    /** 拾音波形的数据源：只在波形页可见且拿到麦克风权限时才建立 */
+    private var visualizer: android.media.audiofx.Visualizer? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var dragging = false
@@ -164,8 +171,8 @@ class PlayerActivity : AppCompatActivity() {
         // 歌词页盖在播放页上面时，返回键应该先收起歌词页，而不是直接退出播放页。
         // 上面那个 btnLyricsBack 只管按钮，物理/手势返回以前会直接 finish()
         onBackPressedDispatcher.addCallback(this) {
-            if (inited && lyricsPage.visibility == View.VISIBLE) {
-                closeLyricsPage()
+            if (inited && currentPage() != Page.COVER) {
+                showPage(Page.COVER)
             } else {
                 finish()
             }
@@ -194,24 +201,24 @@ class PlayerActivity : AppCompatActivity() {
         btnLyricsBack = findViewById(R.id.btnLyricsBack)
         skinGlow = findViewById(R.id.skinGlow)
         coverBlur = findViewById(R.id.coverBlur)
+        wavePage = findViewById(R.id.wavePage)
+        wave = findViewById(R.id.wave)
+        waveHint = findViewById(R.id.waveHint)
+        findViewById<View>(R.id.btnWaveBack).setOnClickListener { showPage(Page.COVER) }
+        // 没权限时点提示文字可以再要一次（弹窗被误点"拒绝"后不至于只能重进）
+        waveHint.setOnClickListener { ensureWavePermissionThenStart() }
         inited = true
-        val playerRoot = findViewById<View>(R.id.cover).parent as View
+        // 封面改成正方形容器后，它的 parent 不再是最外层内容布局，padding 得直接落在 playerContent 上
+        val playerRoot = findViewById<View>(R.id.playerContent)
         val baseTop = playerRoot.paddingTop
         val baseBottom = playerRoot.paddingBottom
 
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.cover)) { v, insets ->
-            val parent = v.parent as? View
-            if (parent != null) {
-                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-                parent.setPadding(
-                    parent.paddingLeft,
-                    baseTop + bars.top,
-                    parent.paddingRight,
-                    baseBottom + bars.bottom
-                )
-            }
+        ViewCompat.setOnApplyWindowInsetsListener(playerRoot) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(v.paddingLeft, baseTop + bars.top, v.paddingRight, baseBottom + bars.bottom)
             insets
         }
+
 
         lyricsScroll.setOnScrollChangeListener { _, _, _, _, _ ->
             // 程序自己滚的也会回调，用 "最近一次是自动滚动" 的标记区分
@@ -220,11 +227,6 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        ViewCompat.setOnApplyWindowInsetsListener(lyricsPage) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(0, bars.top, 0, bars.bottom)
-            insets
-        }
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         btnPlay.setOnClickListener { PlayerHub.toggle(this); syncUi() }
@@ -278,17 +280,144 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
 
-        // 旋转屏幕会重建 Activity，歌词页的可见性不保存就会"转到歌词页、一横屏就弹回主界面"
-        if (savedInstanceState?.getBoolean(KEY_LYRICS_OPEN) == true) openLyricsPage()
+        // 旋转屏幕会重建 Activity，翻到哪一页不保存就会"转到歌词页、一横屏就弹回封面"
+        when (savedInstanceState?.getInt(KEY_PAGE, Page.COVER.ordinal) ?: Page.COVER.ordinal) {
+            Page.LYRICS.ordinal -> showPage(Page.LYRICS)
+            Page.WAVE.ordinal -> showPage(Page.WAVE)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_LYRICS_OPEN, inited && lyricsPage.visibility == View.VISIBLE)
+        outState.putInt(KEY_PAGE, if (inited) currentPage().ordinal else Page.COVER.ordinal)
     }
 
     private companion object {
-        const val KEY_LYRICS_OPEN = "lyricsOpen"
+        const val KEY_PAGE = "playerPage"
+        const val REQ_RECORD = 4003
+    }
+
+    /**
+     * 播放页现在是三页循环：封面（播放控制）→ 歌词 → 拾音波形 → 封面。
+     * 右滑往前翻、左滑往后翻，任意两页之间都能走通，不会再"划进去就出不来"。
+     */
+    private enum class Page { COVER, LYRICS, WAVE }
+
+    private fun currentPage(): Page = when {
+        lyricsPage.visibility == View.VISIBLE -> Page.LYRICS
+        wavePage.visibility == View.VISIBLE -> Page.WAVE
+        else -> Page.COVER
+    }
+
+    private fun showPage(p: Page) {
+        if (!inited) return
+        when (p) {
+            Page.LYRICS -> {
+                hideOverlay(wavePage)
+                stopVisualizer()
+                openLyricsOverlay()
+            }
+            Page.WAVE -> {
+                hideOverlay(lyricsPage)
+                showWaveOverlay()
+                ensureWavePermissionThenStart()
+            }
+            Page.COVER -> {
+                hideOverlay(lyricsPage)
+                hideOverlay(wavePage)
+                stopVisualizer()
+            }
+        }
+    }
+
+    private fun hideOverlay(v: View) {
+        if (v.visibility != View.VISIBLE) return
+        v.animate().cancel()
+        v.animate().alpha(0f).setDuration(140).withEndAction { v.visibility = View.GONE }.start()
+    }
+
+    private fun hasRecordPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun showWaveOverlay() {
+        wave.setColor(accent)
+        currentTrack()?.let { (findViewById<TextView>(R.id.waveTitle)).text = it.displayTitle }
+        if (wavePage.visibility == View.VISIBLE && wavePage.alpha >= 1f) return
+        wavePage.animate().cancel()
+        wavePage.alpha = 0f
+        wavePage.visibility = View.VISIBLE
+        wavePage.animate().alpha(1f).setDuration(160).start()
+    }
+
+    private fun ensureWavePermissionThenStart() {
+        if (!hasRecordPermission()) {
+            waveHint.text = "拾音波形需要「麦克风」权限（只读本机播放的波形，不录音、不上传）\n点这里授予"
+            runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD) }
+            return
+        }
+        startVisualizer()
+    }
+
+    private fun startVisualizer() {
+        if (visualizer != null) return
+        waveHint.text = "左右滑动切换：封面 / 歌词 / 波形"
+        val sid = runCatching { PlayerHub.player(this).audioSessionId }.getOrDefault(0)
+        runCatching {
+            // 拿得到本播放器的 audioSession 就只读它，拿不到退回 0（输出混音）
+            val v = if (sid > 0) android.media.audiofx.Visualizer(sid)
+            else android.media.audiofx.Visualizer(0)
+            v.captureSize = android.media.audiofx.Visualizer.getCaptureSizeRange()[0]
+            v.setDataCaptureListener(
+                object : android.media.audiofx.Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(
+                        vis: android.media.audiofx.Visualizer?,
+                        waveform: ByteArray?,
+                        samplingRate: Int
+                    ) {
+                        // 回调在 Visualizer 自己的线程上：只做降采样，转发到主线程由 WaveView 处理
+                        waveform?.let { wave.submit(it) }
+                    }
+
+                    override fun onFftDataCapture(
+                        vis: android.media.audiofx.Visualizer?,
+                        fft: ByteArray?,
+                        samplingRate: Int
+                    ) = Unit
+                },
+                android.media.audiofx.Visualizer.getMaxCaptureRate() / 2,
+                true,
+                false
+            )
+            v.enabled = true
+            visualizer = v
+        }.onFailure {
+            // 部分 ROM 会直接拒绝：如实提示，不要装成"已开启"
+            waveHint.text = "这台设备不支持读取音频波形（${it.javaClass.simpleName}）"
+        }
+    }
+
+    private fun stopVisualizer() {
+        visualizer?.let { v ->
+            runCatching { v.enabled = false }
+            runCatching { v.release() }
+        }
+        visualizer = null
+        if (inited) wave.reset()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_RECORD) return
+        if (hasRecordPermission()) {
+            if (currentPage() == Page.WAVE) startVisualizer()
+        } else {
+            waveHint.text = "没有「麦克风」权限，拾音波形无法显示"
+        }
     }
 
     private val gesture by lazy {
@@ -304,8 +433,20 @@ class PlayerActivity : AppCompatActivity() {
                 // 以横向为主、且有足够距离才算翻页，避免误触
                 if (kotlin.math.abs(dx) < dp(70)) return false
                 if (kotlin.math.abs(dx) < kotlin.math.abs(dy) * 1.4f) return false
-                // 左滑右滑都进歌词页；已经在歌词页时任意方向划回来
-                if (lyricsPage.visibility == View.VISIBLE) closeLyricsPage() else openLyricsPage()
+                // 三页循环：封面 → 歌词 → 波形 → 封面；右滑往前、左滑往后
+                if (dx > 0) {
+                    when (currentPage()) {
+                        Page.COVER -> openLyricsPage()
+                        Page.LYRICS -> showPage(Page.WAVE)
+                        Page.WAVE -> showPage(Page.COVER)
+                    }
+                } else {
+                    when (currentPage()) {
+                        Page.COVER -> showPage(Page.WAVE)
+                        Page.LYRICS -> showPage(Page.COVER)
+                        Page.WAVE -> showPage(Page.LYRICS)
+                    }
+                }
                 return true
             }
         })
@@ -477,7 +618,7 @@ class PlayerActivity : AppCompatActivity() {
             val key = t.path + "|" + t.meta?.coverPath.orEmpty()
             if (key != coverKey) {
                 coverKey = key
-                cover.loadCover(t)
+                loadPlayerCover(t)
                 // 皮肤色取这张封面的主色
                 applySkinIfNeeded(t)
             }
@@ -526,18 +667,38 @@ class PlayerActivity : AppCompatActivity() {
         PlayerHub.addUiListener(listener)
         syncUi()
         restartTicker()
+        // 从后台回来还停在波形页：把波形重新接上
+        if (currentPage() == Page.WAVE) ensureWavePermissionThenStart()
     }
 
     override fun onStop() {
         handler.removeCallbacks(ticker)
+        stopVisualizer()
         dragging = false   // 拖到一半被电话/切后台打断，别让进度一直冻住
         if (inited) PlayerHub.removeUiListener(listener)
         super.onStop()
     }
 
+    /**
+     * 播放页大封面：方形容器里不再有底色边框，所以没有真封面时就整块隐藏，
+     * 而不是留一个灰方块（列表/迷你条仍用 loadCover 显示底色，那里需要占位）。
+     */
+    private fun loadPlayerCover(t: Track) {
+        val src = cc.fornow.music.util.Covers.source(t)
+        if (src == null) {
+            cover.setImageDrawable(null)
+            cover.visibility = View.GONE
+            return
+        }
+        cover.visibility = View.VISIBLE
+        cover.load(src) { crossfade(180) }
+    }
+
     // ---------------- 滚动歌词 ----------------
 
-    private fun openLyricsPage() {
+    private fun openLyricsPage() = showPage(Page.LYRICS)
+
+    private fun openLyricsOverlay() {
         val t = currentTrack() ?: return
         // 已经完整显示就不用重来
         if (lyricsPage.visibility == View.VISIBLE && lyricsPage.alpha >= 1f) return
@@ -551,13 +712,7 @@ class PlayerActivity : AppCompatActivity() {
         updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
     }
 
-    private fun closeLyricsPage() {
-        if (lyricsPage.visibility != View.VISIBLE) return
-        lyricsPage.animate().cancel()
-        lyricsPage.animate().alpha(0f).setDuration(140).withEndAction {
-            lyricsPage.visibility = View.GONE
-        }.start()
-    }
+    private fun closeLyricsPage() = showPage(Page.COVER)
 
     /** 已建好的歌词对应哪一份内容：同一首同一份歌词不重复建视图 */
     private var builtKey: String? = null
@@ -774,6 +929,7 @@ class PlayerActivity : AppCompatActivity() {
         val r = (color shr 16) and 0xFF
         val g = (color shr 8) and 0xFF
         val b = color and 0xFF
+        if (::wave.isInitialized) wave.setColor(color)
         skinGlow.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(

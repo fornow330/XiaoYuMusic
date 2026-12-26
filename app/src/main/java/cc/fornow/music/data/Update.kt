@@ -25,6 +25,9 @@ object Update {
     const val REPO_URL = "https://github.com/$REPO"
     const val LICENSE_URL = "$REPO_URL/blob/main/LICENSE"
 
+    /** 新版本 APK 统一放这个云盘文件夹（version.json 里的 downloadUrl 也用同一个） */
+    const val DRIVE_URL = "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl"
+
     private const val RAW = "https://raw.githubusercontent.com/$REPO/main/version.json"
 
     /** 8 个 CDN 镜像 + 官方原始链接 */

@@ -389,12 +389,27 @@
             <TextView
                 android:id="@+id/btnCheckUpdate"
                 style="@style/SettingsButton"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
                 android:text="检查更新" />
+
+            <TextView
+                android:id="@+id/btnDrive"
+                style="@style/SettingsButton"
+                android:layout_width="0dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="云盘地址" />
 
             <TextView
                 android:id="@+id/btnSource"
                 style="@style/SettingsButton"
-                android:layout_marginStart="10dp"
+                android:layout_width="0dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:gravity="center"
                 android:text="开源地址" />
         </LinearLayout>
 

@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.51
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.51
+极简安卓本地音乐播放器。当前版本 v0.5.53
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.53
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -972,6 +972,20 @@ P
 
 - 美术：播放页新增 `coverBlur`（封面缩 24×24 + fitXY 双线性放大）+ `#B8000000` 压暗层，整页带封面氛围；与 `skinGlow` 主色光晕叠加使用
 - 实现：`PlayerActivity.tinyCover` 在 IO 上解码（先按 96px 降采样再缩 24×24），旧图交给 GC
+
+## v0.5.53（2026-12-26）
+
+- 播放页重构为「舞台」：封面 / 歌词 / 波形共用封面区域，左右滑动只切这块内容，播放控制常驻
+- 封面改正方形（`ConstraintLayout` + `layout_constraintDimensionRatio="1:1"`），无封面时 `GONE`
+- 歌词页移入舞台：`lyricsPage` 变为区域内层，`lyricsHint`/`lyricsTitle`/`btnLyricsBack` 保留但缩小
+- 新增 `ui/WaveView.kt` + 波形层：`Visualizer` 读本机播放波形（需 `RECORD_AUDIO`），20 次/秒降采样成 96 段对称柱状
+- 设置页 `btnDrive` 云盘地址按钮；三个版本按钮 `layout_width=0dp + weight=1` 等宽
+- 新增 `data/LibraryCache.kt`：扫描完落盘快照，冷启动 `Library.seedFromCache` 先摆列表再重扫
+
+## v0.5.52（2026-12-26）
+
+- 设置页版本区新增「云盘地址」按钮（`Update.DRIVE_URL`）；三个按钮等分一行
+- 新增 `data/LibraryCache.kt` + `Library.seedFromCache`：扫描完成保存快照，启动优先加载已保存列表再扫描
 
 ## 已知限制
 

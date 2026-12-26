@@ -158,6 +158,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             }
         }
         view.findViewById<View>(R.id.btnCheckUpdate).setOnClickListener { Dialogs.checkUpdate(requireActivity() as AppCompatActivity) }
+        view.findViewById<View>(R.id.btnDrive).setOnClickListener {
+            Dialogs.openUrl(requireContext(), cc.fornow.music.data.Update.DRIVE_URL)
+        }
         view.findViewById<View>(R.id.btnSource).setOnClickListener {
             Dialogs.openUrl(requireContext(), cc.fornow.music.data.Update.REPO_URL)
         }

@@ -127,7 +127,15 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             if (!hasAudioPermission(requireContext())) (activity as? MainActivity)?.requestMusicPermission()
         }
 
-        if (Library.scannedOnce) applyData() else scan()
+        if (Library.scannedOnce) {
+            applyData()
+        } else if (runCatching { Library.seedFromCache(requireContext()) }.getOrDefault(false)) {
+            // 上次扫到的列表先摆出来（不再白屏等 MediaStore），紧接着后台重扫一遍覆盖
+            applyData()
+            scan()
+        } else {
+            scan()
+        }
 
         // 多选状态下按返回键应该先退出多选，而不是把整个应用关掉
         requireActivity().onBackPressedDispatcher.addCallback(
