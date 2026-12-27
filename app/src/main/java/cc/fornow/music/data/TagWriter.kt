@@ -25,6 +25,8 @@ object TagWriter {
         if (!isSupported(track)) return@withContext MSG_NOT_MP3
         val uri = Uri.parse(track.uri)
         val resolver = ctx.contentResolver
+        // 原文件内容读进来后留着：截断式覆写一旦中途失败，只有它能把文件救回来
+        var originalForRollback: ByteArray? = null
         try {
             // 整首读进内存再拼新标签，超大文件（长音频/未压缩的高码率）会把内存打爆直接闪退，
             // 先看一眼大小，超过 80MB 直接说明不支持，别让用户点了之后应用没了
@@ -37,6 +39,7 @@ object TagWriter {
             val original = resolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: return@withContext "读不到文件，可能已被移动或删除"
             if (original.isEmpty()) return@withContext "文件是空的，已跳过"
+            originalForRollback = original
             val cover = track.meta?.coverPath?.let { File(it) }?.takeIf { it.isFile }?.readBytes()
             // 旧标签要拆成「音频正文」+「原来的其它帧」：只留正文的话，
             // 作曲/编曲/专辑艺术家/BPM/内嵌歌词这些用户文件里本来就有的信息会被一并抹掉
@@ -56,9 +59,23 @@ object TagWriter {
         } catch (e: SecurityException) {
             "没有写入权限：Android 11 以上需要在弹窗里允许修改这个文件"
         } catch (e: Exception) {
-            // 覆盖写是截断后写，中途失败时"原文件未被修改"这句话是不成立的，
-            // 只能说清楚可能没写完，让用户重新扫描确认
-            "写入失败：${e.message ?: e.javaClass.simpleName}（写入可能未完成，建议重新扫描曲库确认这首）"
+            // 覆盖写是"截断后写"：中途失败会把原文件写坏甚至变空。
+            // 刚才那首的原始字节还在内存里，先尝试原样写回去，救得回来就别让用户丢歌
+            val rolledBack = originalForRollback?.let { orig ->
+                runCatching {
+                    resolver.openOutputStream(uri, "wt")?.use { os ->
+                        os.write(orig)
+                        os.flush()
+                    } != null
+                }.getOrDefault(false)
+            } ?: false
+            val why = e.message ?: e.javaClass.simpleName
+            if (rolledBack) {
+                "写入失败：$why（已把原文件写回，这首歌没有损坏）"
+            } else {
+                // 回写也失败，只能说清楚可能没写完，让用户重新扫描确认
+                "写入失败：$why（写入可能未完成，建议重新扫描曲库确认这首）"
+            }
         }
     }
 

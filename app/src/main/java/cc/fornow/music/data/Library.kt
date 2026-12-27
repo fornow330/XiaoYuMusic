@@ -69,8 +69,16 @@ object Library {
         PlayerHub.refreshQueueMeta()
         // 扫描失败别刷新"上次扫描"时间，否则设置页会显示一个其实没成功的扫描时刻
         if (!permissionDenied) settings.lastScanAt = System.currentTimeMillis()
-        // 落一份快照给下次冷启动用（这里本来就在 IO 线程上）
-        if (!permissionDenied) runCatching { LibraryCache.save(ctx.applicationContext, list) }
+        // 落一份快照给下次冷启动用。序列化几千首 + 写盘要几十到几百毫秒，
+        // 挡在 scan 返回前面会推迟首屏刷新（调用方拿到 true 才开始刷列表），改成后台写
+        if (!permissionDenied) {
+            val app = ctx.applicationContext
+            App.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { LibraryCache.save(app, list) }
+            }
+        }
+        // 存储卷这会儿肯定是通的：上次因为临时失败而放弃的封面，重扫后允许再抽一次
+        if (!permissionDenied) runCatching { cc.fornow.music.util.Covers.retryFailed() }
         Log.i(TAG, "scan: all=${list.size} kept=${passed.size} folders=${folders.size}")
         return !permissionDenied
     }

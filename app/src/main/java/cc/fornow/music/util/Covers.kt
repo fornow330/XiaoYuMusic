@@ -98,6 +98,22 @@ object Covers {
         return null
     }
 
+    /**
+     * 清掉"抽取失败"的标记，下次 onBind 会再试一次。
+     *
+     * 失败常常是临时的（音量未挂载、MediaStore 正忙、权限刚给），
+     * 以前一次失败就永久停在默认封面上，只能清应用数据才恢复。
+     */
+    fun retryFailed() {
+        synchronized(lock) {
+            val it = state.entries.iterator()
+            while (it.hasNext()) {
+                val e = it.next()
+                if (e.value == FAIL && !waiters.containsKey(e.key)) it.remove()
+            }
+        }
+    }
+
     /** 后台抽一次内嵌封面，抽到就回调（回调在后台线程，调用方自己 post 回主线程） */
     fun ensureAsync(ctx: Context, track: Track, onReady: ((File?) -> Unit)? = null) {
         if (Build.VERSION.SDK_INT < 29 || track.id <= 0) {
