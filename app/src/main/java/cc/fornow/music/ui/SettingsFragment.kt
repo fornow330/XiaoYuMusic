@@ -40,6 +40,37 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private lateinit var overlayInfo: TextView
     private lateinit var soundInfo: TextView
 
+    /** 选一份别人导出的 m3u/m3u8 回来，按路径匹配进新歌单 */
+    private val pickM3u = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val act = activity as? AppCompatActivity ?: return@registerForActivityResult
+        act.lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { act.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                Dialogs.toast(act, "读不了这个文件，确认选的是 m3u/m3u8 播放列表")
+                return@launch
+            }
+            val name = runCatching {
+                act.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+                }
+            }.getOrNull().orEmpty()
+            val r = withContext(Dispatchers.IO) {
+                runCatching { M3u.importBytes(bytes, name) }
+                    .getOrElse { M3u.ImportResult(null, 0, 0, "导入失败：${it.message}") }
+            }
+            Dialogs.toast(act, r.msg)
+            if (r.matched > 0) {
+                // 收藏/歌单页的数据来自 Collect，让它重读一遍
+                runCatching { (activity as? MainActivity)?.refreshLibraryViews() }
+                runCatching { reloadSettingsUi() }
+            }
+        }
+    }
+
     /** 选一份备份 JSON 回来 */
     private val pickBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -181,6 +212,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             }
             runCatching { M3u.share(requireActivity() as AppCompatActivity) }
                 .onFailure { Dialogs.toast(requireContext(), "导出失败：${it.message}") }
+        }
+        view.findViewById<View>(R.id.btnImportM3u).setOnClickListener {
+            // m3u 没有统一 MIME，别家导出的常被标成 octet-stream，只能放开选
+            runCatching { pickM3u.launch(arrayOf("*/*")) }
+                .onFailure { Dialogs.toast(requireContext(), "打不开文件选择器：${it.message}") }
         }
         view.findViewById<View>(R.id.btnSpeed).setOnClickListener { Dialogs.playbackSpeed(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnEq).setOnClickListener { EqPanel.show(requireActivity() as AppCompatActivity) }

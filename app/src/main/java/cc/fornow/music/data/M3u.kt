@@ -72,4 +72,140 @@ object M3u {
             }
         }
     }
+
+    data class ImportResult(
+        val playlist: String?,
+        val total: Int,
+        val matched: Int,
+        val msg: String
+    )
+
+    /**
+     * 导入 m3u/m3u8（别家播放器导出的也能吃）。
+     *
+     * 只按路径匹配，不搬文件：先试完整路径，再试"父目录/文件名"结尾，最后按文件名唯一命中；
+     * 同名多首时用 #EXTINF 里的"歌手 - 歌名"挑一首。命中不到的只计数，不新建空壳歌单。
+     */
+    fun importBytes(bytes: ByteArray, srcName: String): ImportResult =
+        importText(decodeText(bytes), srcName)
+
+    /** m3u 没有编码声明：Windows 上的播放器导出的大多是 GBK/GB18030，先按严格 UTF-8 试 */
+    private fun decodeText(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        }
+        val strict = StrictUtf8.decodeOrNull(bytes, Charsets.UTF_8)
+        if (strict != null) return strict
+        return runCatching { String(bytes, java.nio.charset.Charset.forName("GB18030")) }
+            .getOrElse { String(bytes, Charsets.UTF_8) }
+    }
+
+    fun importText(text: String, srcName: String): ImportResult {
+        val entries = ArrayList<Pair<String, String?>>()
+        var info: String? = null
+        for (raw in text.lineSequence()) {
+            var line = raw.trim()
+            if (line.startsWith("\uFEFF")) line = line.substring(1).trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith("#EXTINF", ignoreCase = true)) {
+                info = line.substringAfter(',', "").trim().ifBlank { null }
+                continue
+            }
+            if (line.startsWith("#")) continue
+            val p = decodePath(line)
+            if (p.isNotBlank()) entries.add(p to info)
+            info = null
+        }
+        if (entries.isEmpty()) return ImportResult(null, 0, 0, "这个文件里没有歌曲路径，可能不是 m3u")
+
+        val all = Library.allTracks
+        val byPath = HashMap<String, Track>(all.size * 2)
+        val byTail = HashMap<String, Track>(all.size * 2)
+        val byName = HashMap<String, MutableList<Track>>()
+        for (t in all) {
+            val n = normalize(t.path)
+            byPath[n] = t
+            byTail[tail2(n)] = t
+            val fn = n.substringAfterLast('/')
+            if (fn.isNotBlank()) byName.getOrPut(fn) { ArrayList() }.add(t)
+        }
+
+        val hit = LinkedHashSet<String>()
+        for ((rawPath, extinf) in entries) {
+            val n = normalize(rawPath)
+            var t = byPath[n] ?: byTail[tail2(n)]
+            if (t == null) {
+                val cands = byName[n.substringAfterLast('/').ifBlank { n }]
+                if (cands != null) {
+                    t = if (cands.size == 1) cands[0] else pickByInfo(cands, extinf)
+                }
+            }
+            if (t != null) hit.add(t.path)
+        }
+        if (hit.isEmpty()) {
+            return ImportResult(null, entries.size, 0, "这 ${entries.size} 首都没在你曲库里找到，路径或文件名对不上")
+        }
+
+        val name = playlistNameFor(srcName)
+        Collect.createPlaylist(name)
+        hit.forEach { Collect.addTo(name, it) }
+        Collect.flushNow()
+        // 同一个文件里的重复行不该算成"没找到"，按去重后的路径数报
+        val uniqueCount = entries.map { normalize(it.first) }.toSet().size
+        val miss = uniqueCount - hit.size
+        val tail = if (miss > 0) "，$miss 首没在曲库找到" else ""
+        return ImportResult(name, uniqueCount, hit.size, "已导入 ${hit.size} 首到歌单「$name」$tail")
+    }
+
+    /** file:// 前缀、%20 转义、Windows 反斜杠都统一成 / 分隔的小写路径 */
+    private fun normalize(raw: String): String = decodePath(raw).lowercase()
+
+    private fun decodePath(raw: String): String {
+        var p = raw.trim()
+        if (p.startsWith("file://", ignoreCase = true)) p = p.substring(7)
+        p = runCatching { java.net.URLDecoder.decode(p, "UTF-8") }.getOrDefault(p)
+        return p.replace('\\', '/').trim()
+    }
+
+    /** 末两段"父目录/文件名"，用来忽略不同的挂载前缀（/storage/emulated/0 与 D:\Music 这类） */
+    private fun tail2(n: String): String {
+        val parts = n.split('/')
+        return when {
+            parts.size >= 2 -> parts[parts.size - 2] + "/" + parts[parts.size - 1]
+            else -> n
+        }
+    }
+
+    /** 同名的多首里按 #EXTINF 的"歌手 - 歌名"挑 */
+    private fun pickByInfo(cands: List<Track>, extinf: String?): Track? {
+        if (extinf.isNullOrBlank()) return cands.firstOrNull()
+        val info = extinf.lowercase()
+        return cands.firstOrNull {
+            (it.displayTitle.isNotBlank() && info.contains(it.displayTitle.lowercase())) ||
+                (it.displayArtist.isNotBlank() && info.contains(it.displayArtist.lowercase()))
+        }
+    }
+
+    /** 歌单名取源文件名，重名就加 (2)(3)…，别把已有歌单覆盖掉 */
+    private fun playlistNameFor(srcName: String): String {
+        var base = srcName.trim()
+        base = base.substringBeforeLast('.', base).ifBlank { "导入的播放列表" }
+        if (base.length > 40) base = base.take(40)
+        if (Collect.playlistSize(base) == 0 && base !in Collect.playlistNames()) return base
+        var i = 2
+        while ("$base ($i)" in Collect.playlistNames()) i++
+        return "$base ($i)"
+    }
+
+    /** 严格解码：碰到非法字节返回 null，用来区分"真 UTF-8"和"其实是 GBK" */
+    private object StrictUtf8 {
+        fun decodeOrNull(bytes: ByteArray, cs: java.nio.charset.Charset): String? = runCatching {
+            cs.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .toString()
+        }.getOrNull()
+    }
 }

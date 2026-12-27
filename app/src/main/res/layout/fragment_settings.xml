@@ -236,6 +236,15 @@
                 android:layout_marginStart="8dp"
                 android:layout_gravity="start"
                 android:text="导出 m3u" />
+
+            <TextView
+                android:id="@+id/btnImportM3u"
+                style="@style/SettingsButton"
+                android:tag="accent_text"
+                android:layout_marginTop="8dp"
+                android:layout_marginStart="8dp"
+                android:layout_gravity="start"
+                android:text="导入 m3u" />
         </LinearLayout>
 
         <TextView
