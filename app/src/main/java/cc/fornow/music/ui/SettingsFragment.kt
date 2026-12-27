@@ -63,6 +63,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 // 设置/收藏/歌单/补全全都换了一批，界面和曲库都要重读
                 runCatching { reloadSettingsUi() }
                 runCatching { refreshInfo() }
+                // 备份里可能带着另一套主题色：底栏和整页控件当场按新主色重染，
+                // 不然要等下一次 onResume 才变，看起来像没恢复
+                runCatching { (activity as? MainActivity)?.applyAccent() }
                 // 补全记录是磁盘上的，曲库里每个 Track.meta 还指着恢复前的快照。
                 // 不重绑的话歌曲列表/播放页显示的还是旧歌名、旧封面、旧歌词，
                 // 用户只会觉得"备份恢复没生效"，非得再重扫一次库才看到变化

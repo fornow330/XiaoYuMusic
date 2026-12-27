@@ -49,6 +49,11 @@ object Backup {
         st.put("overlayAccent", s.overlayAccent)
         st.put("notifyLyric", s.notifyLyric)
         st.put("replayGain", s.replayGain)
+        // 主题色（跟随封面主色后每个 App 色都不一样了）和波形画法是这轮新增的偏好，
+        // 不进备份的话换机/恢复后一律回到默认紫 + 丝滑波形，用户会以为备份没恢复全
+        st.put("themeAccent", cc.fornow.music.util.Themer.accent)
+        st.put("waveStyle", ctx.getSharedPreferences("xy_music", Context.MODE_PRIVATE)
+            .getInt("wave_style", cc.fornow.music.ui.WaveView.STYLE_SILK))
         root.put("settings", st)
 
         root.put("favorites", JSONArray(Collect.favoritePaths()))
@@ -134,6 +139,18 @@ object Backup {
                 if (st.has("overlayAccent")) s.overlayAccent = st.optBoolean("overlayAccent", false)
                 if (st.has("notifyLyric")) s.notifyLyric = st.optBoolean("notifyLyric", false)
                 if (st.has("replayGain")) s.replayGain = st.optBoolean("replayGain", false)
+                if (st.has("themeAccent")) {
+                    val c = st.optInt("themeAccent", cc.fornow.music.util.Themer.DEFAULT)
+                    // 只认不透明的颜色，坏备份里的怪值别把整个界面刷成透明
+                    if (android.graphics.Color.alpha(c) == 255) cc.fornow.music.util.Themer.set(ctx, c)
+                }
+                if (st.has("waveStyle")) {
+                    val w = st.optInt("waveStyle", cc.fornow.music.ui.WaveView.STYLE_SILK)
+                    if (w in cc.fornow.music.ui.WaveView.STYLE_SILK..cc.fornow.music.ui.WaveView.STYLE_DOTS) {
+                        ctx.getSharedPreferences("xy_music", Context.MODE_PRIVATE)
+                            .edit().putInt("wave_style", w).apply()
+                    }
+                }
             }
         }
 

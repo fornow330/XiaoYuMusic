@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.59
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.59
+极简安卓本地音乐播放器。当前版本 v0.5.60
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.60
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1027,6 +1027,13 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.60（2026-12-27）
+
+- 备份 JSON 新增 `themeAccent`（全 App 主题色）和 `waveStyle`（波形画法）：之前这两项没进备份，换机/恢复后一律回到默认紫 + 丝滑波形。
+- 恢复备份后立即调用 `MainActivity.applyAccent()` 重染底栏与整页控件，不再等下次 `onResume`。
+- 恢复时校验主题色必须不透明、画法必须在 0–2 范围，坏备份不会把界面刷成透明或画法越界。
+- `MainActivity.applyAccent()` 由 private 改 internal，供设置页恢复流程复用同一套重染逻辑。
 
 ## v0.5.59（2026-12-27）
 

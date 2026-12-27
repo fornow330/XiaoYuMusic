@@ -136,7 +136,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 全 App 主题色：遍历打了 accent_* tag 的控件 + 底部导航的选中色 */
-    private fun applyAccent() {
+    /** 设置页恢复备份后也会调：整页按新的主题色重染（含底栏选中色） */
+    internal fun applyAccent() {
         val c = cc.fornow.music.util.Themer.accent
         cc.fornow.music.util.Themer.tintTree(window.decorView)
         val off = 0xFF83838E.toInt()
