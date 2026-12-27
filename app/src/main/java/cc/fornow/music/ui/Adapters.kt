@@ -28,6 +28,8 @@ import cc.fornow.music.util.Themer
  */
 /** 只更新"在播高亮"用的 payload：切歌时不必整行重绑（封面/标题都会跟着重画一遍） */
 private const val PAYLOAD_PLAYING = "playing"
+/** 只更新"勾选状态"用的 payload：多选时改一下勾选不该把封面/歌名整行重绑一遍 */
+private const val PAYLOAD_SELECT = "select"
 
 class TrackAdapter(
     private val onClick: (Int) -> Unit,
@@ -150,9 +152,13 @@ class TrackAdapter(
             notifyDataSetChanged()
             return
         }
-        // 只是勾选变了：只重绑状态真的变过的那几行，别整表刷
+        // 只是勾选变了：只重绑状态真的变过的那几行，别整表刷。
+        // 而且只走勾选 payload——无 payload 的 notifyItemChanged 会整行重绑，
+        // 勾一下就把封面重新 loadCover、标题重设一遍（全选几百首时就是几百次）
         items.forEachIndexed { i, t ->
-            if (oldSel.contains(t.path) != selected.contains(t.path)) notifyItemChanged(i)
+            if (oldSel.contains(t.path) != selected.contains(t.path)) {
+                notifyItemChanged(i, PAYLOAD_SELECT)
+            }
         }
     }
 
@@ -177,6 +183,17 @@ class TrackAdapter(
             )
             holder.playingBar.visibility =
                 if (t.path == playingPath && !selectionMode) View.VISIBLE else View.INVISIBLE
+            return
+        }
+        if (payloads.isNotEmpty() && payloads[0] == PAYLOAD_SELECT) {
+            // 同上下面的整行绑定，勾选会影响的三处：右侧「✓/时长」、整行透明度、「⋮」按钮
+            val checked = selectionMode && selected.contains(t.path)
+            holder.duration.text = if (checked) "✓" else fmtTime(t.duration)
+            holder.duration.setTextColor(
+                if (checked) Themer.accent else 0xFF83838E.toInt()
+            )
+            holder.itemView.alpha = if (checked) 0.6f else 1f
+            holder.more.visibility = if (selectionMode) View.GONE else View.VISIBLE
             return
         }
         val fav = Collect.isFavorite(t.path)

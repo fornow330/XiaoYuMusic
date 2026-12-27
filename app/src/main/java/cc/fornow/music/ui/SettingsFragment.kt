@@ -331,8 +331,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
         // 留空 = 不限时长（0），不要把用户清空的动作当成"回到默认 40 秒"
         val durRaw = minDuration.text.toString().trim()
-        if (durRaw.isEmpty()) {
-            s.minDurationSec = 0
+        val durNew = if (durRaw.isEmpty()) {
+            0
         } else {
             val dur = durRaw.toIntOrNull()
             if (dur == null) {
@@ -340,11 +340,16 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 Dialogs.toast(requireContext(), "最短时长请填数字（秒），留空表示不限")
                 return false
             }
-            s.minDurationSec = dur.coerceIn(0, 7200)
+            dur.coerceIn(0, 7200)
         }
-        s.excludeKeywords = excludeKeywords.text.toString().trim()
-        s.excludeRegex = re
-        s.includeRegex = ir
+        // 只在值真的变了才写：这个函数在每次 onPause / 切页签时都会跑，
+        // 以前无条件写 4 个 SharedPreferences（每个都是一次 edit + apply 落盘），
+        // 来回切几次页签就在主线程上白写十几遍，什么都没改也照样写
+        if (s.minDurationSec != durNew) s.minDurationSec = durNew
+        val kw = excludeKeywords.text.toString().trim()
+        if (s.excludeKeywords != kw) s.excludeKeywords = kw
+        if (s.excludeRegex != re) s.excludeRegex = re
+        if (s.includeRegex != ir) s.includeRegex = ir
         return true
     }
 

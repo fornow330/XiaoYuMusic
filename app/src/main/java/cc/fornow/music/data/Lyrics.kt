@@ -8,7 +8,13 @@ object Lyrics {
 
     data class Line(val timeMs: Long, val text: String)
 
-    private val TAG_RE = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
+    /**
+     * 小数位放到 1–6 位。
+     * 以前这里只允许 1–3 位，于是 `[00:01.2345]`（有些转换工具会写四~六位小数）
+     * 整行匹配不上，被当成"没有时间标签的正文"直接丢掉——v0.5.65 里专门为这种写法
+     * 加的 `fracRaw.take(3)` 分支其实永远走不到，因为正则先把它挡在外面。
+     */
+    private val TAG_RE = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,6}))?]")
 
     /** 以前写在 parse() 里就地 new，每解析一首没缓存过的歌词都要重新编译一次正则 */
     private val OFFSET_RE = Regex("\\[offset\\s*:\\s*([+-]?\\d+)]", RegexOption.IGNORE_CASE)

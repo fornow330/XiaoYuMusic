@@ -44,13 +44,16 @@ object LocalLrc {
 
     fun rawFor(path: String?): String? {
         if (path.isNullOrBlank()) return null
-        val file = File(path)
-        if (!file.isFile) return null
         val now = System.currentTimeMillis()
+        // 5 秒窗口内直接吃缓存，一次 stat 都不做。
+        // 这句注释以前是这么写的，实现却把 isFile（一次 stat）放在窗口判断之前：
+        // 播放页、通知栏歌词、桌面歌词每秒要问好几次，窗口的"不必每次 stat"等于没生效
         synchronized(cache) {
             val fresh = checkedAt[path] ?: 0L
             if (cache.containsKey(path) && now - fresh < 5000L) return cache[path]
         }
+        val file = File(path)
+        if (!file.isFile) return null
         val mtime = file.lastModified()
         synchronized(cache) {
             if (cache.containsKey(path) && stamp[path] == mtime) {
