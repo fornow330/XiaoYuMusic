@@ -299,18 +299,18 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
      * 收藏/歌单也要过一遍当前过滤：被隐藏或被文件夹规则排除的歌不该从收藏页"复活"。
      * allowed 用路径集合一次建好，避免每首走一遍 List.contains 变成 O(n²)。
      */
-    private fun baseList(allowed: Set<String>): List<Track> = when (filterKind) {
+    private fun baseList(): List<Track> = when (filterKind) {
         // 收藏页/歌单页以前直接拿 Collect 里的顺序，于是顶部的排序按钮在这两页完全没反应；
         // 而且 Collect 里存的是自己的 Track 实例，补全后的新标题/封面到不了列表。
         // 改成"按 Library.tracks 的顺序过滤"，顺序跟着排序走、实例也是新的，还是一次遍历
         1 -> {
             val favs = Collect.favoriteTracks().mapTo(HashSet()) { it.path }
-            Library.tracks.filter { allowed.contains(it.path) && favs.contains(it.path) }
+            Library.tracks.filter { favs.contains(it.path) }
         }
         2 -> {
             val inList = (filterPlaylist?.let { Collect.tracksOf(it) } ?: emptyList())
                 .mapTo(HashSet()) { it.path }
-            Library.tracks.filter { allowed.contains(it.path) && inList.contains(it.path) }
+            Library.tracks.filter { inList.contains(it.path) }
         }
         else -> Library.tracks
     }
@@ -375,10 +375,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private fun applyFilter() {
         refreshBase()
         val q = query.trim()
-        // 「全部歌曲」这一档不需要"允许集合"：以前每次搜索防抖都拿几千首路径建一个
-        // HashSet，再拿它过滤一遍全表，纯属白做两趟（敲字时每 180ms 一次）
-        val base = if (filterKind == 0) Library.tracks
-        else baseList(Library.tracks.mapTo(HashSet()) { it.path })
+        // 以前这里给每档都传一个"全部曲库路径"的 HashSet，再在 baseList 里对它 contains，
+        // 恒为 true：敲字时每 180ms 就白建一次几千项的集合，已经去掉
+        val base = baseList()
         // 预先把搜索词转成小写，和 Track.searchKey（全小写串）直接比：
         // 每次按键对几千首各做 4 次 ignoreCase 比较会明显卡输入
         val qLower = q.lowercase()

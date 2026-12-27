@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.62
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.62
+极简安卓本地音乐播放器。当前版本 v0.5.63
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.63
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1027,6 +1027,12 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.63（2026-12-27）
+
+- **修切歌闪烁**：`TrackAdapter.playingPath` 变化时改用 `notifyItemChanged(pos, PAYLOAD_PLAYING)`，payload 分支只改「标题强调色 + 左侧播放竖条」；以前整行重绑会把封面、收藏前缀、时长一起重画，切歌那一瞬列表里两行肉眼可见地闪。
+- **去掉恒真的过滤**：`applyFilter` 以前给收藏页/歌单页也传一个「全部曲库路径」的 HashSet，再在 `baseList` 里对它 `contains`（恒 true）；敲字时每 180ms 白建一次几千项的集合，已删掉该参数。
+- 行绑定与 payload 分支的颜色取值统一，避免切歌后同一行出现两种强调色。
 
 ## v0.5.62（2026-12-27）
 

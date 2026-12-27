@@ -26,6 +26,9 @@ import cc.fornow.music.util.Themer
  * 用 DiffUtil 增量刷新：以前每次 submit 都 notifyDataSetChanged，几千首时
  * 搜索框每敲一个字整屏重绑，肉眼能看见闪一下。
  */
+/** 只更新"在播高亮"用的 payload：切歌时不必整行重绑（封面/标题都会跟着重画一遍） */
+private const val PAYLOAD_PLAYING = "playing"
+
 class TrackAdapter(
     private val onClick: (Int) -> Unit,
     private val onMore: (Int, View) -> Unit,
@@ -64,8 +67,10 @@ class TrackAdapter(
             // 几千首时每次播放状态变化都要重绑一屏甚至整表
             val a = if (old == null) -1 else (indexOf[old] ?: -1)
             val b = if (value == null) -1 else (indexOf[value] ?: -1)
-            if (a >= 0) notifyItemChanged(a)
-            if (b >= 0 && b != a) notifyItemChanged(b)
+            // 用 payload 只重画"强调色 + 左侧竖条"：以前整行重绑会连封面、收藏前缀一起重画，
+            // 切歌那一瞬间列表里两行明显闪一下
+            if (a >= 0) notifyItemChanged(a, PAYLOAD_PLAYING)
+            if (b >= 0 && b != a) notifyItemChanged(b, PAYLOAD_PLAYING)
         }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -160,8 +165,20 @@ class TrackAdapter(
         return VH(v)
     }
 
-    override fun onBindViewHolder(holder: VH, position: Int) {
+    override fun onBindViewHolder(holder: VH, position: Int) =
+        onBindViewHolder(holder, position, mutableListOf())
+
+    override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
         val t = items[position]
+        if (payloads.isNotEmpty() && payloads[0] == PAYLOAD_PLAYING) {
+            // 只更新"是不是这一首在播"相关的两处，其它内容（封面/标题/收藏前缀）都不动
+            holder.title.setTextColor(
+                if (t.path == playingPath) Themer.accent else 0xFFF1F1F4.toInt()
+            )
+            holder.playingBar.visibility =
+                if (t.path == playingPath && !selectionMode) View.VISIBLE else View.INVISIBLE
+            return
+        }
         val fav = Collect.isFavorite(t.path)
         boundInfo[t.path] = infoOf(t)
         // 收藏的加个心形前缀，列表里一眼能看出来
@@ -169,6 +186,7 @@ class TrackAdapter(
         holder.title.setTextColor(
             if (t.path == playingPath) Themer.accent else 0xFFF1F1F4.toInt()
         )
+        // 上面这两句与 payload 分支保持一致：切歌走 payload 时才不会和整行绑定出现两种颜色
         holder.sub.text = t.displayArtist
         holder.cover.loadCover(t)
 
