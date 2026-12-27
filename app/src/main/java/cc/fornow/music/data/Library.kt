@@ -153,16 +153,31 @@ object Library {
     private val collators = ThreadLocal.withInitial { Collator.getInstance(Locale.CHINA) }
 
     fun sortTracks(list: List<Track>, mode: Int): List<Track> {
+        if (list.size < 2) return list
+        if (mode == 2) return list.sortedByDescending { it.dateAdded }
+        if (mode == 3) return list.sortedBy { it.duration }
         val collator = collators.get() ?: Collator.getInstance(Locale.CHINA)
-        val byTitle = Comparator<Track> { a, b -> collator.compare(a.displayTitle, b.displayTitle) }
-        val byArtist = Comparator<Track> { a, b -> collator.compare(a.displayArtist, b.displayArtist) }
-        val byPath = Comparator<Track> { a, b -> collator.compare(a.path, b.path) }
-        return when (mode) {
-            1 -> list.sortedWith(byArtist.thenComparing(byTitle))
-            2 -> list.sortedByDescending { it.dateAdded }
-            3 -> list.sortedBy { it.duration }
-            else -> list.sortedWith(byTitle.thenComparing(byPath))
+        val n = list.size
+        // 排序键只算一次：Collator.compare 每次比较都要重跑一遍中文排序规则，
+        // 几千首做 n·log n 次比较能吃掉上百毫秒（这个函数在主线程里被 rebuild 调用）
+        val empty = collator.getCollationKey("")
+        val titleKey = Array(n) { collator.getCollationKey(list[it].displayTitle) ?: empty }
+        val artistKey = if (mode == 1) Array(n) {
+            collator.getCollationKey(list[it].displayArtist) ?: empty
+        } else null
+        val pathKey = if (mode == 1) null else Array(n) {
+            collator.getCollationKey(list[it].path) ?: empty
         }
+        val order = ArrayList<Int>(n)
+        for (i in 0 until n) order.add(i)
+        order.sortWith { i, j ->
+            val r = if (artistKey != null) artistKey[i].compareTo(artistKey[j])
+            else titleKey[i].compareTo(titleKey[j])
+            if (r != 0) r
+            else if (artistKey != null) titleKey[i].compareTo(titleKey[j])
+            else pathKey!![i].compareTo(pathKey[j])
+        }
+        return order.map { list[it] }
     }
 
     fun folderUnder(path: String, folder: String): Boolean {

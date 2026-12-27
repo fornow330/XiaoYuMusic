@@ -379,14 +379,10 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         // HashSet，再拿它过滤一遍全表，纯属白做两趟（敲字时每 180ms 一次）
         val base = if (filterKind == 0) Library.tracks
         else baseList(Library.tracks.mapTo(HashSet()) { it.path })
-        shown = if (q.isEmpty()) base else base.filter {
-            // 歌手/专辑要比"原始值"：displayArtist/displayAlbum 在没有信息时会兜底成
-            // 「未知艺术家」「未知专辑」，拿它们去比，搜"未知"会把大半个库都命中
-            it.displayTitle.contains(q, true) ||
-                (it.meta?.artist ?: it.artist).contains(q, true) ||
-                (it.meta?.album ?: it.album).contains(q, true) ||
-                it.fileName.contains(q, true)
-        }
+        // 预先把搜索词转成小写，和 Track.searchKey（全小写串）直接比：
+        // 每次按键对几千首各做 4 次 ignoreCase 比较会明显卡输入
+        val qLower = q.lowercase()
+        shown = if (q.isEmpty()) base else base.filter { it.searchKey.contains(qLower) }
         if (selecting) {
             val alive = shown.mapTo(HashSet()) { it.path }
             selected.retainAll(alive)

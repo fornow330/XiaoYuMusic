@@ -109,6 +109,31 @@ data class Track(
 
     /** 已经联网补全过 */
     val enriched: Boolean get() = meta != null
+
+    /**
+     * 搜索用的全小写搜索串（歌名 + 歌手 + 专辑 + 文件名）。
+     *
+     * 以前每敲一个字都对几千首各做 4 次 ignoreCase regionMatches，逐字符 toLowerCase，
+     * 一次搜索几十毫秒全压在主线程。这里按 meta 快照算一次小写串，之后 contains 直接比。
+     * 补全/手改会把 meta 换成新对象，用引用比较就能自动失效。
+     */
+    private var searchKeyCache: String? = null
+    private var searchKeyStamp: MetaOverride? = null
+
+    val searchKey: String
+        get() {
+            val m = meta
+            val hit = searchKeyCache
+            if (hit != null && searchKeyStamp === m) return hit
+            // 歌手/专辑要比"原始值"：displayArtist/displayAlbum 没信息时会兜底成
+            // 「未知艺术家」「未知专辑」，拿它们比的话搜"未知"会把大半个库都命中
+            val k = (displayTitle + '\u0000' + (m?.artist?.takeIf { it.isNotBlank() } ?: artist) +
+                '\u0000' + (m?.album?.takeIf { it.isNotBlank() } ?: album) +
+                '\u0000' + fileName).lowercase()
+            searchKeyCache = k
+            searchKeyStamp = m
+            return k
+        }
 }
 
 data class FolderEntry(

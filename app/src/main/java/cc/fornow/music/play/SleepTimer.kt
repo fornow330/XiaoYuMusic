@@ -55,6 +55,9 @@ object SleepTimer {
 
     /** 两个 Runnable 互相引用会触发 Kotlin 递归类型推导，落点收成一个函数 */
     private fun fireNow() {
+        // 渐弱 tick 和到点 fire 都排到了收尾时刻，谁先到谁收尾，另一个直接空跑，
+        // 否则会连弹两次"睡眠定时结束"、连暂停两次
+        if (deadline == 0L) return
         deadline = 0L
         isFading = false
         handler.removeCallbacks(fadeTick)
