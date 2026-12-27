@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -16,12 +17,11 @@ import kotlin.math.sqrt
  * 拾音可视化：数据来自播放器音频会话的 Visualizer，跟正在放的这首曲子同步。
  *
  * 两路数据各管一摊：
- *  - 波形幅值 → 先算 RMS 电平，起快落慢地放进一条 History 里滚动，画成"电平浪"
- *    （SILK 丝滑曲线 / DOTS 萤火点阵）。比直接画瞬时采样点稳得多，
- *    鼓点、人声进出、段落强弱都能看出来，不会每帧乱抖。
- *  - FFT 频段 → 32 段频谱（BARS 频谱柱），低频在左、高频在右。
+ *  - 波形幅值 → 每帧拆成 4 段各算 RMS 电平，起快落慢平滑后推进 96 格历史，
+ *    画成往右流的"电平浪"（SILK 丝滑曲线 / DOTS 萤火点阵）。
+ *  - FFT 频段 → 32 段频谱（BARS 频谱柱），低频在左、高频在右，柱顶留一颗峰值点。
  *
- * 绘制零分配：Path / Paint / LinearGradient / History 全是字段复用。
+ * 绘制零分配：Path / Paint / LinearGradient / 各缓冲全是字段复用。
  */
 class WaveView @JvmOverloads constructor(
     context: Context,
@@ -34,8 +34,11 @@ class WaveView @JvmOverloads constructor(
         const val STYLE_BARS = 1
         const val STYLE_DOTS = 2
 
-        /** 电平历史长度：48 帧 ≈ 2.4 秒（20 帧/秒） */
-        private const val POINTS = 48
+        /** 电平历史格数：96 格，每帧推进 4 格，约 1.2 秒 */
+        private const val POINTS = 96
+
+        /** 每帧拆几段算电平：段多了纹理会抖，4 段比较像"声纹" */
+        private const val CHUNK = 4
 
         /** 频谱段数 */
         private const val BANDS = 32
@@ -53,12 +56,13 @@ class WaveView @JvmOverloads constructor(
         }
     }
 
-    /** 电平历史，最右是最新一帧（画出来像一条往右流的浪） */
+    /** 电平历史，最右是最新（画出来像一条往右流的浪） */
     private val history = FloatArray(POINTS)
     private var histFilled = false
 
-    /** FFT 频谱，32 段，左低右高 */
+    /** FFT 频谱与它的峰值保持 */
     private val fftBars = FloatArray(BANDS)
+    private val fftPeak = FloatArray(BANDS)
     private var fftFilled = false
 
     /** 主色（跟播放页皮肤走） */
@@ -68,12 +72,17 @@ class WaveView @JvmOverloads constructor(
         private set
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
     private val path = Path()
+
+    /** 曲线绘制用的坐标缓冲（实例字段，别用共享对象） */
+    private val sx = FloatArray(POINTS)
+    private val sy = FloatArray(POINTS)
 
     /** 缓存渐变：尺寸/颜色没变就复用，避免每帧 new LinearGradient */
     private var grad: LinearGradient? = null
@@ -99,24 +108,31 @@ class WaveView @JvmOverloads constructor(
     }
 
     /**
-     * 波形回调（Visualizer 线程）：算这一帧的 RMS 电平，放大 + 平滑后推进历史。
-     * 8-bit 波形以 128 为中心，音乐的能量主要落在 0.03~0.25 这一段，所以要放大几倍才看得见起伏。
+     * 波形回调（Visualizer 线程）：把这一帧的采样拆成 CHUNK 段各算 RMS，
+     * 8-bit 波形以 128 为中心，音乐能量多在 0.03~0.25，放大 3.2 倍才看得出起伏。
      */
     fun submitWave(bytes: ByteArray) {
-        if (bytes.isEmpty()) return
-        var sum = 0L
-        for (b in bytes) {
-            val v = (b.toInt() and 0xFF) - 128
-            sum += v.toLong() * v
+        if (bytes.size < CHUNK) return
+        val per = bytes.size / CHUNK
+        val vals = FloatArray(CHUNK)
+        for (c in 0 until CHUNK) {
+            val from = c * per
+            val to = if (c == CHUNK - 1) bytes.size else from + per
+            var sum = 0L
+            for (i in from until to) {
+                val v = (bytes[i].toInt() and 0xFF) - 128
+                sum += v.toLong() * v
+            }
+            val n = (to - from).coerceAtLeast(1)
+            val rms = sqrt(sum.toDouble() / n) / 128.0
+            val e = (rms * 3.2).coerceIn(0.0, 1.0).toFloat().pow(0.85f)
+            // 起快落慢：鼓点立刻冒头，收尾慢慢回落，像真的电平表
+            env = if (e > env) e else env * 0.72f + e * 0.28f
+            vals[c] = env
         }
-        val rms = sqrt(sum.toDouble() / bytes.size) / 128.0
-        val e = (rms * 3.2).coerceIn(0.0, 1.0).toFloat().let { it.pow(0.85f) }
-        // 起快落慢：鼓点立刻冒头，收尾慢慢回落，像真的电平表
-        env = if (e > env) e else env * 0.78f + e * 0.22f
-        val v = env
         post {
-            System.arraycopy(history, 1, history, 0, POINTS - 1)
-            history[POINTS - 1] = v
+            System.arraycopy(history, CHUNK, history, 0, POINTS - CHUNK)
+            System.arraycopy(vals, 0, history, POINTS - CHUNK, CHUNK)
             histFilled = true
             invalidate()
         }
@@ -124,7 +140,7 @@ class WaveView @JvmOverloads constructor(
 
     /**
      * FFT 回调（Visualizer 线程）：1024 字节是 512 组 (实部, 虚部)，
-     * 分成 32 段各取最大幅值，开方压一下动态范围，画出来低中高都看得见。
+     * 分 32 段各取最大幅值，开方压动态范围；峰值点按 0.90 衰减，柱塌了亮点还在。
      */
     fun submitFft(bytes: ByteArray) {
         val bins = bytes.size / 2
@@ -143,7 +159,10 @@ class WaveView @JvmOverloads constructor(
             out[i] = (m / 96f).coerceIn(0f, 1f).pow(0.7f)
         }
         post {
-            System.arraycopy(out, 0, fftBars, 0, BANDS)
+            for (i in 0 until BANDS) {
+                fftBars[i] = out[i]
+                fftPeak[i] = max(out[i], fftPeak[i] * 0.90f)
+            }
             fftFilled = true
             invalidate()
         }
@@ -154,6 +173,7 @@ class WaveView @JvmOverloads constructor(
         post {
             history.fill(0f)
             fftBars.fill(0f)
+            fftPeak.fill(0f)
             histFilled = false
             fftFilled = false
             env = 0f
@@ -188,7 +208,7 @@ class WaveView @JvmOverloads constructor(
         canvas.drawRect(0f, h / 2f - dp(1f), w, h / 2f + dp(1f), fillPaint)
     }
 
-    // ---------------- 丝滑曲线 / 点阵：用电平历史 ----------------
+    // ---------------- 丝滑曲线 ----------------
 
     private fun sampleAt(i: Int): Float = history[i].coerceIn(0f, 1f)
 
@@ -196,30 +216,28 @@ class WaveView @JvmOverloads constructor(
         val cy = h / 2f
         val maxHalf = h / 2f - dp(10f)
         val stepX = w / (POINTS - 1)
-        val sx = FloatArrayForSilk.x
-        val sy = FloatArrayForSilk.y
         for (i in 0 until POINTS) {
             sx[i] = i * stepX
             val a = sampleAt(i)
             // 首尾收一点，最左最右不会突兀地站起来
-            val edge = (minOf(i, POINTS - 1 - i) / 2.5f).coerceAtMost(1f)
-            sy[i] = (dp(1.5f) + a * maxHalf) * (0.45f + 0.55f * edge)
+            val edge = (minOf(i, POINTS - 1 - i) / 3f).coerceAtMost(1f)
+            sy[i] = (dp(1.5f) + a * maxHalf) * (0.55f + 0.45f * edge)
         }
 
         path.reset()
         path.moveTo(0f, cy)
-        smooth(sx, sy, 0, POINTS - 1, up = true, cy = cy, move = false)
+        smooth(0, POINTS - 1, up = true, cy = cy, move = false)
         path.lineTo(w, cy)
-        smooth(sx, sy, POINTS - 1, 0, up = false, cy = cy, move = false)
+        smooth(POINTS - 1, 0, up = false, cy = cy, move = false)
         path.close()
         fillPaint.shader = gradient(w, h)
         canvas.drawPath(path, fillPaint)
         fillPaint.shader = null
 
-        linePaint.color = Color.argb(220, Color.red(color), Color.green(color), Color.blue(color))
+        linePaint.color = Color.argb(225, Color.red(color), Color.green(color), Color.blue(color))
         linePaint.strokeWidth = dp(1.6f)
         path.reset()
-        smooth(sx, sy, 0, POINTS - 1, up = true, cy = cy, move = true)
+        smooth(0, POINTS - 1, up = true, cy = cy, move = true)
         canvas.drawPath(path, linePaint)
     }
 
@@ -227,15 +245,7 @@ class WaveView @JvmOverloads constructor(
      * 从 from 画到 to（含两端），用相邻点中点做二次贝塞尔得到平滑线。
      * move=true 时先移到起点，否则接在当前 path 末端。
      */
-    private fun smooth(
-        sx: FloatArray,
-        sy: FloatArray,
-        from: Int,
-        to: Int,
-        up: Boolean,
-        cy: Float,
-        move: Boolean
-    ) {
+    private fun smooth(from: Int, to: Int, up: Boolean, cy: Float, move: Boolean) {
         val dir = if (to >= from) 1 else -1
         val sign = if (up) -1f else 1f
         var prevX = sx[from]
@@ -279,23 +289,29 @@ class WaveView @JvmOverloads constructor(
         return fresh
     }
 
-    // ---------------- 频谱柱：用 FFT ----------------
+    // ---------------- 频谱柱：FFT + 峰值保持 ----------------
 
     private fun drawBars(canvas: Canvas, w: Float, h: Float) {
-        val n = BANDS
         val cy = h / 2f
         val gap = dp(2.6f)
-        val barW = ((w - gap * (n - 1)) / n).coerceAtLeast(dp(1.5f))
-        val maxHalf = h / 2f - dp(8f)
+        val barW = ((w - gap * (BANDS - 1)) / BANDS).coerceAtLeast(dp(1.5f))
+        val maxHalf = h / 2f - dp(9f)
         val r = barW / 2f
         fillPaint.shader = gradient(w, h)
-        for (i in 0 until n) {
-            // FFT 还没来就先用电平历史顶上，不至于一根柱子都没有
+        capPaint.shader = null
+        capPaint.color = Color.argb(235, Color.red(color), Color.green(color), Color.blue(color))
+        for (i in 0 until BANDS) {
             val amp = if (fftFilled) fftBars[i].coerceIn(0f, 1f)
             else sampleAt((i * POINTS / BANDS).coerceIn(0, POINTS - 1))
             val half = dp(1f) + amp * maxHalf
             val left = i * (barW + gap)
             canvas.drawRoundRect(left, cy - half, left + barW, cy + half, r, r, fillPaint)
+            // 柱顶那颗峰值点：柱塌下去了它慢慢落，看着有"惯性"
+            if (fftFilled) {
+                val peakHalf = dp(1f) + fftPeak[i].coerceIn(0f, 1f) * maxHalf
+                canvas.drawCircle(left + r, cy - peakHalf, r, capPaint)
+                canvas.drawCircle(left + r, cy + peakHalf, r, capPaint)
+            }
         }
         fillPaint.shader = null
     }
@@ -305,7 +321,7 @@ class WaveView @JvmOverloads constructor(
     private fun drawDots(canvas: Canvas, w: Float, h: Float) {
         val cy = h / 2f
         val stepX = w / (POINTS - 1)
-        val maxR = dp(6.5f)
+        val maxR = dp(4.6f)
         val r0 = Color.red(color)
         val g0 = Color.green(color)
         val b0 = Color.blue(color)
@@ -313,16 +329,10 @@ class WaveView @JvmOverloads constructor(
         for (i in 0 until POINTS) {
             val amp = sampleAt(i)
             val dy = (if (i % 2 == 0) 1 else -1) * amp * dp(7f)
-            fillPaint.color = Color.argb((70 + 185 * amp).toInt(), r0, g0, b0)
-            canvas.drawCircle(i * stepX, cy + dy, dp(1.1f) + maxR * amp, fillPaint)
+            fillPaint.color = Color.argb((60 + 190 * amp).toInt(), r0, g0, b0)
+            canvas.drawCircle(i * stepX, cy + dy, dp(0.8f) + maxR * amp, fillPaint)
         }
     }
 
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
-
-    /** 曲线绘制用的两个坐标缓冲，复用避免每帧分配 */
-    private object FloatArrayForSilk {
-        val x = FloatArray(POINTS)
-        val y = FloatArray(POINTS)
-    }
 }

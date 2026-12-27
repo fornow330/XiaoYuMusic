@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.57
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.57
+极简安卓本地音乐播放器。当前版本 v0.5.58
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.58
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1027,6 +1027,13 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.58（2026-12-27）
+
+- **电平历史加密**：`submitWave` 每帧把 1024 点拆成 `CHUNK=4` 段各算 RMS，历史从 `POINTS=48` 提到 96，一次推进 4 格。画面覆盖约 1.2 秒，鼓点、人声进出、段落强弱在同一屏里都看得出来。
+- **频谱柱峰值保持**：`fftPeak[i] = max(out[i], fftPeak[i]*0.90)`，柱顶留一颗亮点慢慢回落，比纯柱体更有音乐感。
+- **Visualizer 会话重连**：拆出 `attachVisualizer(sid)` / `releaseVisualizer()`；`startVisualizer` 拿到 `audioSessionId <= 0` 时先挂全局混音（`Visualizer(0)`），400ms 后若播放器已拿到自己的 session 就重建，避免长期读全局输出（别的 App 的声音也会混进来）。
+- 萤火点阵圆点缩小（`dp(0.8) + 4.6*amp`）、排密到 96 个，和新的历史长度对齐。
 
 ## 已知限制
 

@@ -85,6 +85,8 @@ class PlayerActivity : AppCompatActivity() {
 
     /** 拾音波形的数据源：只在波形页可见且拿到麦克风权限时才建立 */
     private var visualizer: android.media.audiofx.Visualizer? = null
+    private var visualizerSession = -1
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val handler = Handler(Looper.getMainLooper())
     private var dragging = false
@@ -369,6 +371,24 @@ class PlayerActivity : AppCompatActivity() {
         if (visualizer != null) return
         waveHint.visibility = View.GONE
         val sid = runCatching { PlayerHub.player(this).audioSessionId }.getOrDefault(0)
+        attachVisualizer(sid)
+        if (sid <= 0) {
+            // ExoPlayer 刚起来时 audioSessionId 常常还是 0，这时候只能挂到全局输出混音上。
+            // 400ms 后如果它拿到了自己的会话，重建一次，波形才真正跟着这首歌的那一路输出走
+            mainHandler.postDelayed({
+                if (isFinishing || isDestroyed) return@postDelayed
+                if (currentPage() != Page.MIX) return@postDelayed
+                val now = runCatching { PlayerHub.player(this@PlayerActivity).audioSessionId }.getOrDefault(0)
+                if (now > 0 && now != visualizerSession) {
+                    releaseVisualizer()
+                    attachVisualizer(now)
+                }
+            }, 400)
+        }
+    }
+
+    /** 把 Visualizer 挂到指定的音频会话上（0 = 全局输出混音） */
+    private fun attachVisualizer(sid: Int) {
         runCatching {
             // 拿得到本播放器的 audioSession 就只读它，拿不到退回 0（输出混音）
             val v = if (sid > 0) android.media.audiofx.Visualizer(sid)
@@ -403,6 +423,7 @@ class PlayerActivity : AppCompatActivity() {
             )
             v.enabled = true
             visualizer = v
+            visualizerSession = sid
             waveHint.visibility = View.GONE
         }.onFailure {
             // 部分 ROM 会直接拒绝：如实提示，不要装成"已开启"
@@ -412,12 +433,17 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun stopVisualizer() {
+        releaseVisualizer()
+        if (inited) wave.reset()
+    }
+
+    private fun releaseVisualizer() {
         visualizer?.let { v ->
             runCatching { v.enabled = false }
             runCatching { v.release() }
         }
         visualizer = null
-        if (inited) wave.reset()
+        visualizerSession = -1
     }
 
     override fun onRequestPermissionsResult(
