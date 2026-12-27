@@ -36,9 +36,10 @@ class PlaybackService : MediaSessionService() {
             .build()
         provider.setSmallIcon(R.drawable.ic_music)
         defaultProvider = provider
-        lyricProvider = LyricNotificationProvider(this)
+        val lyric = LyricNotificationProvider(this)
+        lyricProvider = lyric
         // 开着通知栏歌词就用自定义通知，否则保持系统默认样式
-        setMediaNotificationProvider(if (App.settings.notifyLyric) lyricProvider!! else provider)
+        setMediaNotificationProvider(if (App.settings.notifyLyric) lyric else provider)
 
         mediaSession = MediaSession.Builder(this, PlayerHub.player(this))
             .setSessionActivity(pending)

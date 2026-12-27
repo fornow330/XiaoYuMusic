@@ -86,6 +86,8 @@ class PlayerActivity : AppCompatActivity() {
     /** 拾音波形的数据源：只在波形页可见且拿到麦克风权限时才建立 */
     private var visualizer: android.media.audiofx.Visualizer? = null
     private var visualizerSession = -1
+    /** 合并页标题上次的文本，避免每次进度刷新都 setText */
+    private var mixTitleText: String? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val handler = Handler(Looper.getMainLooper())
@@ -300,6 +302,7 @@ class PlayerActivity : AppCompatActivity() {
     private companion object {
         const val KEY_PAGE = "playerPage"
         const val REQ_RECORD = 4003
+        const val KEY_RECORD_ASKED = "record_asked"
     }
 
     /**
@@ -316,10 +319,22 @@ class PlayerActivity : AppCompatActivity() {
         when (p) {
             Page.MIX -> {
                 wave.setColor(accent)
-                refreshMixTitle()
                 hideOverlay(coverLayer)      // 歌词页不显示封面，连模糊底之外的图都收掉
                 openMixOverlay()
                 ensureWavePermissionThenStart()
+                // 第一次划过来时歌词还没建过：先让页面淡入，下一帧再建行，别在切页当下卡一下
+                val t = currentTrack()
+                if (t != null) {
+                    if (lyricViews.isEmpty()) {
+                        lyricsPage.post {
+                            if (!isFinishing && !isDestroyed && currentPage() == Page.MIX) buildLyrics(t)
+                        }
+                    } else {
+                        buildLyrics(t)
+                    }
+                } else {
+                    refreshMixTitle()
+                }
             }
             Page.COVER -> {
                 hideOverlay(lyricsPage)
@@ -354,17 +369,27 @@ class PlayerActivity : AppCompatActivity() {
         if (!::lyricsTitle.isInitialized) return
         val name = cc.fornow.music.ui.WaveView.styleName(wave.style)
         val t = currentTrack()
-        lyricsTitle.text = if (t != null) "${t.displayTitle} · $name" else "歌词 · $name"
+        val text = if (t != null) "${t.displayTitle} · $name" else "歌词 · $name"
+        // syncUi 每次进度刷新都会调到这里，文本没变就不用再 setText 触发一次测量布局
+        if (text == mixTitleText) return
+        mixTitleText = text
+        lyricsTitle.text = text
     }
 
     private fun ensureWavePermissionThenStart() {
-        if (!hasRecordPermission()) {
-            waveHint.text = "拾音波形需要「麦克风」权限（只读本机播放的波形，不录音、不上传）\n点这里授予"
-            waveHint.visibility = View.VISIBLE
-            runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD) }
+        if (hasRecordPermission()) {
+            startVisualizer()
             return
         }
-        startVisualizer()
+        val sp = getSharedPreferences("xy_music", MODE_PRIVATE)
+        val asked = sp.getBoolean(KEY_RECORD_ASKED, false)
+        waveHint.text = "拾音波形需要「麦克风」权限（只读本机播放的波形，不录音、不上传）\n点这里授予"
+        waveHint.visibility = View.VISIBLE
+        // 只自动弹一次：用户拒过之后就等他点这行字再要，不然每次翻到这一页都弹窗
+        if (!asked) {
+            sp.edit().putBoolean(KEY_RECORD_ASKED, true).apply()
+            runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD) }
+        }
     }
 
     private fun startVisualizer() {
@@ -375,15 +400,19 @@ class PlayerActivity : AppCompatActivity() {
         if (sid <= 0) {
             // ExoPlayer 刚起来时 audioSessionId 常常还是 0，这时候只能挂到全局输出混音上。
             // 400ms 后如果它拿到了自己的会话，重建一次，波形才真正跟着这首歌的那一路输出走
-            mainHandler.postDelayed({
-                if (isFinishing || isDestroyed) return@postDelayed
-                if (currentPage() != Page.MIX) return@postDelayed
-                val now = runCatching { PlayerHub.player(this@PlayerActivity).audioSessionId }.getOrDefault(0)
-                if (now > 0 && now != visualizerSession) {
-                    releaseVisualizer()
-                    attachVisualizer(now)
-                }
-            }, 400)
+            mainHandler.removeCallbacks(rebindVisualizer)
+            mainHandler.postDelayed(rebindVisualizer, 400)
+        }
+    }
+
+    /** 会话从 0 变成真实值后重挂一次；用字段持有，Activity 销毁时能 remove 掉 */
+    private val rebindVisualizer = Runnable {
+        if (isFinishing || isDestroyed) return@Runnable
+        if (!inited || currentPage() != Page.MIX) return@Runnable
+        val now = runCatching { PlayerHub.player(this).audioSessionId }.getOrDefault(0)
+        if (now > 0 && now != visualizerSession) {
+            releaseVisualizer()
+            attachVisualizer(now)
         }
     }
 
@@ -711,6 +740,11 @@ class PlayerActivity : AppCompatActivity() {
         if (currentPage() == Page.MIX) ensureWavePermissionThenStart()
     }
 
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(rebindVisualizer)
+        super.onDestroy()
+    }
+
     override fun onStop() {
         handler.removeCallbacks(ticker)
         stopVisualizer()
@@ -977,8 +1011,10 @@ class PlayerActivity : AppCompatActivity() {
                 android.graphics.Color.argb(0, r, g, b)
             )
         )
-        // 封面的环境光阴影也跟着主色走
-        runCatching { cover.outlineAmbientShadowColor = color }
+        // 封面的环境光阴影也跟着主色走（setOutlineAmbientShadowColor 是 API 28 起才有的）
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            cover.outlineAmbientShadowColor = color
+        }
         btnPlay.backgroundTintList = ColorStateList.valueOf(color)
         seek.progressTintList = ColorStateList.valueOf(color)
         seek.thumbTintList = ColorStateList.valueOf(color)
