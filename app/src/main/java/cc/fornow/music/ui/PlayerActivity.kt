@@ -205,7 +205,17 @@ class PlayerActivity : AppCompatActivity() {
         waveHint = findViewById(R.id.waveHint)
         coverLayer = findViewById(R.id.coverLayer)
         // 没权限时点提示文字可以再要一次（弹窗被误点"拒绝"后不至于只能重进）
-        waveHint.setOnClickListener { ensureWavePermissionThenStart() }
+        waveHint.setOnClickListener {
+            // 已经"不再询问"的权限再 requestPermissions 只会静默失败，
+            // 这种情况直接把用户送到系统设置，别让点一下什么也不发生
+            val asked = getSharedPreferences("xy_music", MODE_PRIVATE)
+                .getBoolean(KEY_RECORD_ASKED, false)
+            val canAsk = !asked || runCatching {
+                shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+            }.getOrDefault(false)
+            if (!hasRecordPermission() && !canAsk) openRecordSettings()
+            else ensureWavePermissionThenStart(byUser = true)
+        }
         // 波形样式：点一下换一种，记在本地，下次打开还是上次那种
         val sp = getSharedPreferences("xy_music", MODE_PRIVATE)
         wave.setStyle(sp.getInt("wave_style", cc.fornow.music.ui.WaveView.STYLE_SILK))
@@ -376,7 +386,8 @@ class PlayerActivity : AppCompatActivity() {
         lyricsTitle.text = text
     }
 
-    private fun ensureWavePermissionThenStart() {
+    /** @param byUser 用户点了提示文字：这时一定要真去要权限，不能被"问过一次"挡住 */
+    private fun ensureWavePermissionThenStart(byUser: Boolean = false) {
         if (hasRecordPermission()) {
             startVisualizer()
             return
@@ -385,10 +396,25 @@ class PlayerActivity : AppCompatActivity() {
         val asked = sp.getBoolean(KEY_RECORD_ASKED, false)
         waveHint.text = "拾音波形需要「麦克风」权限（只读本机播放的波形，不录音、不上传）\n点这里授予"
         waveHint.visibility = View.VISIBLE
-        // 只自动弹一次：用户拒过之后就等他点这行字再要，不然每次翻到这一页都弹窗
-        if (!asked) {
+        // 自动进这一页时只弹一次；用户主动点这行字则每次都去要，
+        // 否则拒绝过一次之后这个入口就是死的
+        if (byUser || !asked) {
             sp.edit().putBoolean(KEY_RECORD_ASKED, true).apply()
             runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD) }
+        }
+    }
+
+    /** 系统设置里这个应用的详情页：权限被"不再询问"拒掉之后唯一的出路 */
+    private fun openRecordSettings() {
+        runCatching {
+            startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)
+                )
+            )
+        }.onFailure {
+            cc.fornow.music.ui.Dialogs.toast(this, "打不开系统设置，请到「设置 - 应用 - 权限」里开启麦克风")
         }
     }
 
@@ -485,7 +511,16 @@ class PlayerActivity : AppCompatActivity() {
         if (hasRecordPermission()) {
             if (currentPage() == Page.MIX) startVisualizer()
         } else {
-            waveHint.text = "没有「麦克风」权限，拾音波形无法显示"
+            val canAskAgain = runCatching {
+                shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+            }.getOrDefault(false)
+            // 文案与点击行为保持一致：还能问就写"再授权一次"，否则写"查看怎么开启"
+            waveHint.text = if (canAskAgain) {
+                "没有「麦克风」权限，拾音波形无法显示\n点这里再授权一次"
+            } else {
+                // 选了"不再询问"就再也弹不出系统框了，只能指路系统设置，否则用户以为这功能坏了
+                "没有「麦克风」权限，拾音波形无法显示\n点这里查看怎么开启"
+            }
             waveHint.visibility = View.VISIBLE
         }
     }
