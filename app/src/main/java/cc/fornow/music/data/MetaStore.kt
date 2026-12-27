@@ -116,6 +116,7 @@ object MetaStore {
         scheduleSave()
     }
 
+
     private var saveScheduled = false
 
     /**
@@ -138,15 +139,14 @@ object MetaStore {
         }
         App.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             delay(400)
-            synchronized(lock) {
-                saveScheduled = false
-                save()
-            }
+            synchronized(lock) { saveScheduled = false }
+            save()
         }
     }
 
     fun flush() {
-        synchronized(lock) { save() }
+        // save() 自己只把取快照放在锁里，这里不要再套一层锁去写盘
+        save()
     }
 
     fun remove(path: String) {
@@ -217,21 +217,34 @@ object MetaStore {
         }
     }
 
-    /** 只重写 dirty 的分片；某片被清空时直接把文件删掉，下次 load 当空处理 */
+    /**
+     * 只重写 dirty 的分片；某片被清空时直接把文件删掉，下次 load 当空处理。
+     *
+     * 关键点：取快照在锁里（微秒级），序列化和写盘在锁外。
+     * 以前整个函数都在 synchronized 里跑：批量补全三千首时，"序列化 + 落盘"整段
+     * 都压着 map 的锁，主线程任何 get()/put()（列表每行 onBind 都会 get 一次）
+     * 都得等磁盘写完，表现就是补全时列表卡得动不了。
+     */
     private fun save() {
-        val todo = dirty.toList()
-        if (todo.isEmpty()) return
+        val todo: List<Int>
+        val entries: List<Map.Entry<String, MetaOverride>>
+        synchronized(lock) {
+            if (dirty.isEmpty()) return
+            todo = dirty.toList()
+            dirty.clear()
+            // 浅拷贝一次引用，锁外再按分片遍历，避免持锁遍历几千条 +
+            // 每条 toJson() 拼字符串
+            entries = ArrayList(map.entries)
+        }
         for (i in todo) {
             val f = shards.getOrNull(i) ?: continue
             val root = JSONObject()
             try {
-                map.forEach { (k, v) ->
+                for ((k, v) in entries) {
                     if (shardOf(k) == i) root.put(k, v.toJson())
                 }
                 if (root.length() == 0) {
                     f.delete()
-                    // 清空的分片也要从 dirty 里去掉，否则每次 put 都白重写这一片
-                    dirty.remove(i)
                     continue
                 }
                 // 先写临时文件再改名：写到一半被杀不会把原文件写坏
@@ -246,10 +259,9 @@ object MetaStore {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "save shard $i fail", e)
-                // 这片留着下次再试，别把 dirty 清掉导致记录丢在内存里
-                continue
+                // 这片重新标脏，下次 put/flush 再试，别把记录丢在内存里
+                synchronized(lock) { dirty.add(i) }
             }
-            dirty.remove(i)
         }
     }
 }
