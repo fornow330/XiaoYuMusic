@@ -44,6 +44,10 @@ object TagWriter {
             // 旧标签要拆成「音频正文」+「原来的其它帧」：只留正文的话，
             // 作曲/编曲/专辑艺术家/BPM/内嵌歌词这些用户文件里本来就有的信息会被一并抹掉
             val old = splitOldTag(original)
+                // 标签头声明的长度比文件还长：这文件本身已经被截断或标签写坏过。
+                // 以前会把整个文件（连坏标签）当音频正文接在新标签后面，老播放器读到的
+                // 还是旧歌名，看起来像"写入没生效"，而且文件越写越大。这种文件宁可不碰
+                ?: return@withContext "这个文件的 ID3 标签长度越界（文件可能被截断过），为免写坏已跳过"
             val tag = buildTag(track, cover, old.frames)
             val payload = old.payload
             val out = ByteArrayOutputStream(tag.size + payload.size)
@@ -185,7 +189,8 @@ object TagWriter {
     )
 
     /** 剥掉开头已有的 ID3v2（含 2.4 的 footer）并解出原有帧，否则会叠成两层标签 */
-    private fun splitOldTag(b: ByteArray): OldTag {
+    /** @return null 表示标签结构不可信（长度越界），调用方应放弃写入 */
+    private fun splitOldTag(b: ByteArray): OldTag? {
         if (b.size < 10) return OldTag(b, emptyList())
         if (b[0] != 'I'.code.toByte() || b[1] != 'D'.code.toByte() || b[2] != '3'.code.toByte()) {
             return OldTag(stripId3v1(b), emptyList())
@@ -209,7 +214,9 @@ object TagWriter {
         // 只有标签、没有音频数据（end 正好到文件尾）时，把整个文件当 payload 会让新标签
         // 后面再接一份旧标签，老播放器读到的是旧歌名，看起来像"写入没生效"
         if (end == b.size) return OldTag(ByteArray(0), parseFrames(b, 10, end, major))
-        if (end <= 0 || end > b.size) return OldTag(b, emptyList())
+        if (end <= 0) return OldTag(b, emptyList())
+        // 声明长度超过文件长度 = 文件被截断/标签损坏，交给调用方放弃写入
+        if (end > b.size) return null
         val frames = runCatching { parseFrames(b, 10, end, major) }.getOrDefault(emptyList())
         return OldTag(stripId3v1(b.copyOfRange(end, b.size)), frames)
     }

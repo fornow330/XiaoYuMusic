@@ -56,7 +56,9 @@ object Lyrics {
                     0 -> 0L
                     1 -> fracRaw.toLong() * 100
                     2 -> fracRaw.toLong() * 10
-                    else -> fracRaw.toLong()
+                    // 三位就是毫秒；有的文件写 [00:01.2345] 这种四位小数，
+                    // 直接 toLong() 会当成 1234ms，整首歌词往后错近一秒
+                    else -> fracRaw.take(3).toLong()
                 }
                 (min * 60 + sec) * 1000 + ms
             }.toList()
