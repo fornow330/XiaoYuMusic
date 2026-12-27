@@ -77,9 +77,17 @@ object SleepTimer {
             return
         }
         appCtx = ctx.applicationContext
+        // 上一轮可能正处在渐弱中：这时候直接改定时，音量会停在渐弱的那一刻
+        // （比如 0.4），之后整段时间都是小声，而且没有任何入口能把它拉回来——
+        // 先把音量还给「纯 ReplayGain」基准，再按新时长重新起表
+        val wasFading = isFading
         handler.removeCallbacks(fire)
         handler.removeCallbacks(fadeTick)
         isFading = false
+        if (wasFading) {
+            PlayerHub.applyVolume(1f)
+            Fade.refresh()
+        }
         val total = minutes * 60_000L
         deadline = System.currentTimeMillis() + total
         // 短定时（比如 1 分钟）也要留一点渐弱时间，但不能一开就渐弱

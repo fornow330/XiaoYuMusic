@@ -9,6 +9,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import cc.fornow.music.R
 import cc.fornow.music.data.Track
@@ -85,6 +87,19 @@ object QueueSheet {
             .create()
         // 删掉一首后标题里的数量要跟着变，不然"（10 首）"配着一个 9 行的列表
         adapter.onCountChanged = { dlg.setTitle(titleOf(items.size)) }
+        // 队列开着的时候自动播到下一首，「正在播放」那行的高亮要跟着走，
+        // 以前只有重新打开弹窗才会更新，看着像高亮卡在上一首
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                adapter.refreshPlaying()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                adapter.refreshPlaying()
+            }
+        }
+        PlayerHub.addUiListener(listener)
+        dlg.setOnDismissListener { PlayerHub.removeUiListener(listener) }
         dlg.show()
     }
 
@@ -102,6 +117,25 @@ object QueueSheet {
         var onStartDrag: ((RecyclerView.ViewHolder) -> Unit)? = null
         /** 列表条数变了（删除/拖动不会变条数，只有删除会）——给外面刷标题用 */
         var onCountChanged: (() -> Unit)? = null
+        /** 上一次画出来的"正在播放"行：只有它变了才重绑，别整表刷 */
+        private var playingPath: String? = null
+
+        /** 换歌/暂停后重画高亮（由播放器回调驱动，见 show()） */
+        fun refreshPlaying() {
+            val now = PlayerHub.mediaIdOf()
+            if (now == playingPath) return
+            val old = playingPath
+            playingPath = now
+            // 只重绑"旧的那一行 + 新的那一行"：整表刷会让拖动/滑动中的行抖一下
+            if (old != null) {
+                val o = items.indexOfFirst { it.path == old }
+                if (o >= 0) notifyItemChanged(o)
+            }
+            if (now != null) {
+                val n = items.indexOfFirst { it.path == now }
+                if (n >= 0) notifyItemChanged(n)
+            }
+        }
 
         fun move(from: Int, to: Int) {
             items.add(to, items.removeAt(from))

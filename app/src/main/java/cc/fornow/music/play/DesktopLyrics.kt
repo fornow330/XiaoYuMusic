@@ -288,6 +288,14 @@ object DesktopLyrics {
     /** 把浮窗夹回当前屏幕内 */
     private fun clampInto(tv: TextView, dm: android.util.DisplayMetrics) {
         val lp = params ?: return
+        // 刚 addView 完的那一帧控件还没测量，width/height 都是 0：
+        // 这时按屏幕尺寸夹一次会把 x/y 全算成 0，浮窗直接跳到左上角，
+        // 用户攒下的位置感（拖到哪里就停在哪里）当场丢掉。等测量完下一次 tick 再夹
+        if (tv.width <= 0 || tv.height <= 0) {
+            lastScreenW = 0
+            lastScreenH = 0
+            return
+        }
         val x0 = lp.x
         val y0 = lp.y
         lp.x = lp.x.coerceIn(0, (dm.widthPixels - tv.width).coerceAtLeast(0))

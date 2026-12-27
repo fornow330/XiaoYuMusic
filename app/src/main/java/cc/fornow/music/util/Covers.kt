@@ -31,6 +31,15 @@ object Covers {
 
     /** 1=提取中，2=已试过没抽到（别反复读文件） */
     private val state = HashMap<String, Int>()
+    /**
+     * 每首歌「抽失败」的累计次数。
+     * retryFailed() 以前每轮扫描都把所有 FAIL 清掉，于是几百首本来就没有内嵌封面的歌，
+     * 每次「重新扫描」后列表一滚就全部重抽一遍 loadThumbnail（跨进程 + 解码 512px），
+     * 单线程队列直接堵死，真正有封面的歌要排在几百次注定失败的任务后面。
+     * 现在连试 [MAX_FAIL_RETRY] 次都没结果就认命，直到进程重启或文件被替换。
+     */
+    private val failCount = HashMap<String, Int>()
+    private const val MAX_FAIL_RETRY = 2
     private val waiters = HashMap<String, MutableList<(File?) -> Unit>>()
     private val memCache = object : LinkedHashMap<String, File>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, File>?): Boolean =
@@ -109,7 +118,10 @@ object Covers {
             val it = state.entries.iterator()
             while (it.hasNext()) {
                 val e = it.next()
-                if (e.value == FAIL && !waiters.containsKey(e.key)) it.remove()
+                if (e.value != FAIL || waiters.containsKey(e.key)) continue
+                // 已经连着试够次数还是抽不到，就别再排进队列了（见 failCount 的注释）
+                if ((failCount[e.key] ?: 0) >= MAX_FAIL_RETRY) continue
+                it.remove()
             }
         }
     }
@@ -143,6 +155,8 @@ object Covers {
             val f = runCatching { extract(app, track) }.getOrNull()
             val cbs = synchronized(lock) {
                 state[key] = if (f != null) 0 else FAIL
+                if (f != null) failCount.remove(key)
+                else failCount[key] = (failCount[key] ?: 0) + 1
                 waiters.remove(key)
             } ?: emptyList()
             cbs.forEach { cb -> runCatching { cb(f) } }
