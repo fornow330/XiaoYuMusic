@@ -109,6 +109,28 @@ object Eq {
     }
 
     /**
+     * 拖动中的实时预览：只推效果器，不写设置。
+     * 滑块每动一下都回调一次（一次拖动几十次），以前每次都 `App.settings.eqBands = …`
+     * 是一次 SharedPreferences edit + apply，拖一个滑块就在主线程上写几十遍盘，还会顺带
+     * 让"读电平"的路径反复 split 解析。松手时再由 setBand/setBass 落盘。
+     */
+    fun previewBand(index: Int, ui: Int) {
+        val e = eq ?: return
+        if (index < 0 || index >= bandCount) return
+        runCatching { e.setBandLevel(index.toShort(), mbOf(ui)) }
+    }
+
+    /** 低音增强的拖动预览，同上：只推效果器不写盘 */
+    fun previewBass(strength: Int) {
+        val b = bass ?: return
+        val v = strength.coerceIn(0, 1000)
+        runCatching {
+            b.enabled = v > 0
+            b.setStrength(v.toShort())
+        }
+    }
+
+    /**
      * @return 是否真的作用到了效果器。
      * 以前 eq 还是 null（播放器还没建立音频会话）时也照样写设置，
      * 界面显示"已开启"但一点效果都没有，用户只会觉得这个开关是坏的。
@@ -181,7 +203,15 @@ object Eq {
             }.coerceIn(0, 100)
         }
         App.settings.eqBands = vals.toList()
-        applyAll()
+        // 直接用手上的 vals 推给效果器。以前走 applyAll()，它刚写完盘又立刻把同一份
+        // 设置从 SharedPreferences 读回来（split 解析一遍）——点一次预设多一次无谓读写
+        val e = eq
+        if (e != null) {
+            for (i in 0 until minOf(bandCount, vals.size)) {
+                runCatching { e.setBandLevel(i.toShort(), mbOf(vals[i])) }
+            }
+            runCatching { e.enabled = App.settings.eqEnabled }
+        }
     }
 
     fun release() {

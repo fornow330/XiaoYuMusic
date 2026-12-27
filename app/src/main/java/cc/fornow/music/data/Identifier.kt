@@ -99,7 +99,7 @@ object Identifier {
     private fun id3(track: Track): Guess? {
         RandomAccessFile(track.path, "r").use { raf ->
             val head = ByteArray(10)
-            if (raf.read(head) < 10) return null
+            if (readFully(raf, head) < 10) return null
             if (head[0] != 'I'.code.toByte() || head[1] != 'D'.code.toByte() ||
                 head[2] != '3'.code.toByte()
             ) return null
@@ -111,7 +111,10 @@ object Identifier {
             val size = if (major == 4) syncsafe(head, 6) else beInt(head, 6)
             if (size <= 0) return null
             val body = ByteArray(size.coerceAtMost(2_000_000))
-            val read = raf.read(body)
+            // RandomAccessFile.read 不保证一次读满：标签有几百 KB（内嵌封面）时，
+            // 以前这里只读到前一段就当整个标签，后面的 TIT2/TPE1 在断点之后，
+            // 于是一首"文件里明明有歌名"的歌识别不出来
+            val read = readFully(raf, body)
             if (read <= 0) return null
             var p = 0
             var title: String? = null
@@ -173,7 +176,7 @@ object Identifier {
     private fun vorbis(track: Track): Guess? {
         RandomAccessFile(track.path, "r").use { raf ->
             val magic = ByteArray(4)
-            if (raf.read(magic) < 4) return null
+            if (readFully(raf, magic) < 4) return null
             if (String(magic, Charsets.ISO_8859_1) != "fLaC") return null
             while (true) {
                 val h = raf.read()
@@ -181,12 +184,12 @@ object Identifier {
                 val last = (h and 0x80) != 0
                 val type = h and 0x7f
                 val lb = ByteArray(3)
-                if (raf.read(lb) < 3) return null
+                if (readFully(raf, lb) < 3) return null
                 val len = ((lb[0].toInt() and 0xff) shl 16) or
                     ((lb[1].toInt() and 0xff) shl 8) or (lb[2].toInt() and 0xff)
                 if (type == 4) {
                     val d = ByteArray(len)
-                    if (raf.read(d) < len) return null
+                    if (readFully(raf, d) < len) return null
                     return parseVorbis(d)
                 }
                 raf.seek(raf.filePointer + len)
@@ -458,6 +461,20 @@ object Identifier {
         val a = artist?.trim().orEmpty()
         if (t.isBlank() || isUnknown(t)) return null
         return Guess(t, if (isUnknown(a)) "" else a, from)
+    }
+
+    /**
+     * 读满 [len] 字节。RandomAccessFile.read(dst) 可能只读到一部分（大文件/大标签很常见），
+     * 逐个读满才算真读完；返回实际读到的字节数。
+     */
+    private fun readFully(raf: RandomAccessFile, dst: ByteArray, len: Int = dst.size): Int {
+        var got = 0
+        while (got < len) {
+            val n = raf.read(dst, got, len - got)
+            if (n <= 0) break
+            got += n
+        }
+        return got
     }
 
     private fun syncsafe(b: ByteArray, off: Int): Int =

@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.69
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.69
+极简安卓本地音乐播放器。当前版本 v0.5.70
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.70
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1027,6 +1027,13 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.70（2026-12-27）
+
+- **带大标签的歌识别不出歌名歌手**：`Identifier` 读 ID3 标签体、FLAC comment 块时只调一次 `RandomAccessFile.read`，标签有几百 KB（内嵌封面）时读不满，`TIT2`/`TPE1` 落在断点之后就解析不到。改为循环读满。
+- **均衡器滑块拖动时反复写盘**：`onProgressChanged` 每动一格就 `App.settings.eqBands = …`（一次 SharedPreferences edit + apply）并重新 split 解析，拖一次滑块写几十遍。现在拖动只推效果器（`Eq.previewBand`/`previewBass`），松手才落设置。
+- **点预设多一次无谓读写**：`applyPreset` 写完设置又走 `applyAll()` 把同一份从 SP 读回来，改为直接用手上的数组推给效果器。
+- **ReplayGain 帧长异常时整首静默无增益**：`fsz` 溢出会让下标变负、抛异常被吞，改为判定越界就停止扫描。
 
 ## v0.5.69（2026-12-27）
 

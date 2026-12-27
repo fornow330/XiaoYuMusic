@@ -92,6 +92,9 @@ object ReplayGain {
                 }
                 if (fsz < 0) return null
                 val start = i + 10
+                // fsz 为 0 或大到让 end 越过数据尾时，i = start + fsz 可能溢出成负数，
+                // 下一轮 String(data, i, 4) 直接抛异常，整首歌的增益被静默当成"没有"
+                if (fsz == 0 || start + fsz < 0 || start + fsz > data.size) break
                 val end = minOf(start + fsz, data.size)
                 if (id == "TXXX" && end > start) {
                     parseUserText(data, start, end)?.let { (desc, value) ->

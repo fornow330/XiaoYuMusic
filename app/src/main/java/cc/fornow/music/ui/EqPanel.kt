@@ -110,7 +110,8 @@ object EqPanel {
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
                         if (!fromUser) return
-                        Eq.setBand(i, value)
+                        // 拖动中只预览，不写设置（以前每动一格就落一次 SharedPreferences）
+                        Eq.previewBand(i, value)
                         if (!enable.isChecked) {
                             enable.isChecked = true
                             Eq.setEnabled(true)
@@ -118,7 +119,11 @@ object EqPanel {
                     }
 
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+
+                    override fun onStopTrackingTouch(sb: SeekBar?) {
+                        // 松手时把最终值落进设置：中途被系统打断也不会丢
+                        sb?.let { Eq.setBand(i, it.progress) }
+                    }
                 })
             }
             bandBars.add(bar)
@@ -143,18 +148,23 @@ object EqPanel {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    if (!Eq.setBass(value) && value > 0) {
+                    // 拖动中只预览；以前每动一格调一次 setBass，拖动一次写几十遍设置
+                    Eq.previewBass(value)
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    val v = sb?.progress ?: return
+                    if (!Eq.setBass(v) && v > 0) {
                         // 这台机器挂不上 BassBoost：滑块退回去，并说清原因（只提示一次）
-                        sb?.progress = 0
+                        sb.progress = 0
                         if (!bassWarned) {
                             bassWarned = true
                             Dialogs.toast(ctx, "这台机型没能挂上低音增强效果器，先开始播一首歌再试")
                         }
                     }
                 }
-
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
         box.addView(bassLabel)
