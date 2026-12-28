@@ -669,6 +669,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             val doneC = java.util.concurrent.atomic.AtomicInteger(0)
             val okC = java.util.concurrent.atomic.AtomicInteger(0)
             val queue = java.util.concurrent.ConcurrentLinkedQueue(todo)
+            // 正常跑完 = 没被取消、也没抛异常：finally 里就不用再补一次 refreshMeta
+            var finishedNormally = false
             try {
                 // 先给"连歌名都没有"的歌做一轮识别：读文件自带标签、拆「歌手 - 歌名」文件名，
                 // 拿到的线索联网核对后再走补全。不先做这步，它们的查询词就是文件名（含音质/编号），
@@ -727,15 +729,18 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                     }
                 }
                 withContext(Dispatchers.IO) { MetaStore.flush() }
+                finishedNormally = true
             } finally {
                 // 取消（切标签/销毁）时也要把进度框收掉、把引用清干净
                 runCatching { dlg.dismiss() }
                 enrichDlg = null
                 enrichJob = null
-                // 中途停止/切页签时协程是"取消"结束的，后面的 refreshMeta() 会被跳过，
-                // 已经补好的那几十首标题封面在列表里就还是旧的。这里兜一次（幂等）
-                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                    runCatching { Library.refreshMeta() }
+                // 只有"被取消"才需要在这里兜一次 refreshMeta：以前不分正常结束还是取消，
+                // 正常跑完时 finally 里一次 + 下面又一次，几千首的排序白算两遍
+                if (!finishedNormally) {
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        runCatching { Library.refreshMeta() }
+                    }
                 }
             }
             withContext(Dispatchers.IO) { Library.refreshMeta() }

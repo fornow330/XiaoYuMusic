@@ -426,10 +426,15 @@ object Dialogs {
                 ?: "写入失败：${r.exceptionOrNull()?.message ?: "未知错误"}（写入可能未完成，建议重新扫描曲库确认这首）"
             toast(activity, msg)
             if (msg.startsWith("已写入")) {
-                // 文件标签变了，重扫一次让列表用新信息
+                // 标签变了只需刷新这一首：以前这里跑整个 Library.scan，几千首全查一遍
+                // 只为让一首歌的标题/歌手变新，写完标签要白等好几秒。
+                // 这首歌已经被删/移走（refreshOne 返回 false）时才退回全量扫描
                 withContext(Dispatchers.IO) {
-                    Library.scan(activity.applicationContext, App.settings)
-                    Library.refreshMeta()
+                    val app = activity.applicationContext
+                    if (!Library.refreshOne(app, track.id, App.settings)) {
+                        Library.scan(app, App.settings)
+                        Library.refreshMeta()
+                    }
                 }
                 onChanged()
             }

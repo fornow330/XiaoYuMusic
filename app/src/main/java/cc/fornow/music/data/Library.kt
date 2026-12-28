@@ -105,6 +105,32 @@ object Library {
         return true
     }
 
+    /**
+     * 只重查一首歌的媒体库字段，替换进现有列表后重算过滤/排序/文件夹。
+     *
+     * 写完 ID3 标签以前是直接调整个 [scan]：几千首的 MediaStore 全查一遍（几秒），
+     * 只为了让一首歌的标题/歌手变新。这里按 _ID 单条查，几毫秒就够。
+     * 返回 false 表示这首歌已经不在库里（被删/被移走），调用方再退回全量扫描。
+     */
+    @Synchronized
+    fun refreshOne(ctx: Context, id: Long, settings: Settings): Boolean {
+        if (id <= 0) return false
+        val fresh = queryAll(ctx, idFilter = id)?.firstOrNull() ?: return false
+        val metas = MetaStore.all()
+        fresh.meta = metas[fresh.path]
+        val i = allTracks.indexOfFirst { it.path == fresh.path }
+        if (i < 0) return false
+        val list = ArrayList(allTracks)
+        list[i] = fresh
+        allTracks = list
+        val f = Filter(settings)
+        tracks = sortTracks(list.filter { f.pass(it) }, settings.sortMode)
+        folders = buildFolders(list, f)
+        // 正在播放的那首也得换成新实例，标题/封面才会跟着变
+        PlayerHub.refreshQueueMeta()
+        return true
+    }
+
     /** 只改排序，不重新扫库 */
     @Synchronized
     fun resort(mode: Int) {
@@ -302,7 +328,11 @@ object Library {
         return root + relPath + name
     }
 
-    private fun queryAll(ctx: Context): List<Track>? {
+    /**
+     * @param idFilter 非空时只查这一首（按 _ID 等值），写完标签后单条刷新用；
+     *                 为 null 就是原来的全库查询
+     */
+    private fun queryAll(ctx: Context, idFilter: Long? = null): List<Track>? {
         val result = ArrayList<Track>()
         val col = ArrayList<String>()
         col.add(MediaStore.Audio.Media._ID)
@@ -326,7 +356,13 @@ object Library {
         var cursor: Cursor? = null
         try {
             // API 29+ 跳过还在写入中的文件（拷贝到一半的音频时长/大小都是 0，点开会直接报错）
-            val selection = if (Build.VERSION.SDK_INT >= 29) "${MediaStore.Audio.Media.IS_PENDING}=0" else null
+            // 单条刷新时还要再叠一个 _ID 条件；_ID 是 long，直接拼进 selection 没有注入问题
+            val pending = if (Build.VERSION.SDK_INT >= 29) "${MediaStore.Audio.Media.IS_PENDING}=0" else null
+            val selection = when {
+                idFilter == null -> pending
+                pending == null -> "${MediaStore.Audio.Media._ID}=$idFilter"
+                else -> "${MediaStore.Audio.Media._ID}=$idFilter AND $pending"
+            }
             cursor = ctx.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 col.toTypedArray(),
