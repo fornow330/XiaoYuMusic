@@ -93,8 +93,10 @@ object Enricher {
         ) ?: return@withContext false
         val text = l.synced?.ifBlank { null } ?: l.plain?.ifBlank { null } ?: return@withContext false
         val old = track.meta?.copy() ?: MetaOverride()
-        // 换的是另一份歌词，时间轴跟上一份不一样，旧的校准偏移必须清零
-        val o = old.copy(lyrics = text, lyrOffsetMs = 0)
+        // 只有换到的是另一份歌词才清偏移（时间轴跟上一份不一样，旧校准会整首对不上）。
+        // 抓回来的是同一份词时保留用户已经校准过的偏移，否则"重新获取"一次就白调了
+        val o = if (text == old.lyrics) old.copy(lyrics = text)
+        else old.copy(lyrics = text, lyrOffsetMs = 0)
         MetaStore.put(track.path, o)
         MetaStore.flush()
         track.meta = o

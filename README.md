@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.86
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.86
+极简安卓本地音乐播放器。当前版本 v0.5.87
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.87
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1028,6 +1028,11 @@ P
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
 
+## v0.5.87（2026-12-28）
+
+- **「重新获取歌词」会抹掉已校准的偏移**：`Dialogs.fetchLyrics` 与 `Enricher.fetchLyrics` 都是无条件 `lyrOffsetMs = 0`。用户辛苦对齐好偏移之后，手滑点一下「重新获取」、抓回来的是同一份词，校准照样没了。现在只有歌词文本真的变了才清偏移
+- **补全/识别保存那一步的进度框可能永远挂着**：「用这个」「选择匹配的信息」两处手写 `progress()` + `dismiss()`，不经过 `withProgress` 保护。`progress()` 建的是 `setCancelable(false)`，中途抛异常（取消、IO 故障）框就点不掉，只能杀进程——`withProgress` 的注释里正好写着这个教训，但这两处漏了
+- 顺带：歌曲信息弹窗的行距原来是裸 px（密度 1 的机器上只有 8px），改成按 dp
 ## v0.5.86（2026-12-28）
 
 - **回放增益只降不升（真功能缺陷）**：`PlayerHub.applyVolume` 里 `coerceIn(0f, 1f)` 把 `ReplayGain.factorOf` 算出来的正增益整个吃掉，`factorOf` 的 3.0 上限（+9.5dB）从来没用上——随机播放到一张本来就响的专辑时不会有任何衰减以外的处理。新增 `play/RgBoost.kt`，用系统 `LoudnessEnhancer` 按音频会话补上 1.0 以上的部分，上限压到 +6dB（+12dB 级别多半是整轨增益或写错，放开会真炸喇叭）；设备不支持效果器时静默退回旧行为

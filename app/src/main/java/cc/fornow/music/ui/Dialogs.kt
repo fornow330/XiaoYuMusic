@@ -529,7 +529,7 @@ object Dialogs {
         val tv = TextView(activity).apply {
             text = sb.toString()
             setTextIsSelectable(true)
-            setLineSpacing(8f, 1f)
+            setLineSpacing(4f * d, 1f)
             // 原来是裸 px：密度 3 的屏上等于 16dp/10dp，密度 1 的老机器上只有 48px 里的一半都不到，
             // 正文几乎贴边。统一按 dp 走
             setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), 0)
@@ -696,9 +696,11 @@ object Dialogs {
                 return@launch
             }
             val o = track.meta?.copy() ?: MetaOverride()
+            // 只有真的换到了另一份歌词才清偏移。以前是无条件清零：
+            // 用户校准好的歌，手滑点一下「重新获取」抓到一模一样的词，辛苦对齐的偏移就没了
+            val sameLyrics = text == o.lyrics
             o.lyrics = text
-            // 新歌词的时间轴和旧歌词不同，之前手动校准的偏移不能继续用
-            o.lyrOffsetMs = 0
+            if (!sameLyrics) o.lyrOffsetMs = 0
             MetaStore.put(track.path, o)
             track.meta = o
             // 和 Enricher.fetchLyrics 保持一致：立刻落盘。只走合并写的话，
@@ -811,8 +813,11 @@ object Dialogs {
                 .setPositiveButton("用这个") { _, _ ->
                     val p2 = progress(activity, "正在保存封面与歌词…")
                     activity.lifecycleScope.launch {
-                        val ok = Enricher.apply(activity.applicationContext, track, c)
-                        runCatching { p2.dismiss() }
+                        // 走 withProgress：setCancelable(false) 的框只有靠它保证一定关掉。
+                        // 这里原来是手工 dismiss，中途抛异常（取消/IO 故障）框就永远挂在屏幕上点不掉
+                        val ok = withProgress(p2) {
+                            Enricher.apply(activity.applicationContext, track, c)
+                        }.getOrDefault(false)
                         toast(activity, if (ok) "已识别并保存：${c.title}" else "保存失败，请稍后再试")
                         // 统一入口：重读补全记录 + 重排 + 落盘，别让 400ms 合并窗口把改动吞掉
                         Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
@@ -879,8 +884,9 @@ object Dialogs {
                     val c = list[which]
                     val p = progress(activity, "正在保存封面与歌词…")
                     activity.lifecycleScope.launch {
-                        val ok = Enricher.apply(activity.applicationContext, track, c)
-                        runCatching { p.dismiss() }
+                        val ok = withProgress(p) {
+                            Enricher.apply(activity.applicationContext, track, c)
+                        }.getOrDefault(false)
                         if (activity.isFinishing || activity.isDestroyed) return@launch
                         if (ok) {
                             toast(activity, "已补全：${track.displayTitle}")
