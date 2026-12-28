@@ -40,6 +40,14 @@ object Covers {
      */
     private val failCount = HashMap<String, Int>()
     private const val MAX_FAIL_RETRY = 2
+
+    /**
+     * 抽失败那一刻的源文件 mtime。
+     * 「试满两次就认命」的前提是那个文件本来就没有内嵌封面；用户把同一路径的歌
+     * 换成带封面的版本（重新下载/转码）后，state 里那条 FAIL 一直挂着，
+     * 列表里这首歌永远没有本地封面，非得重启 App。记下 mtime，换了就再抽一次。
+     */
+    private val failStamp = HashMap<String, Long>()
     private val waiters = HashMap<String, MutableList<(File?) -> Unit>>()
     /**
      * 封面文件长度校验的短窗缓存。
@@ -175,6 +183,7 @@ object Covers {
                 // 已经连着试够次数还是抽不到，就别再排进队列了（见 failCount 的注释）
                 if ((failCount[e.key] ?: 0) >= MAX_FAIL_RETRY) continue
                 it.remove()
+                failStamp.remove(e.key)
             }
         }
     }
@@ -187,9 +196,13 @@ object Covers {
         }
         cached(track)?.let { onReady?.invoke(it); return }
         val key = track.path
+        var checkStamp = false
         val act = synchronized(lock) {
             when (state[key]) {
-                FAIL -> -1
+                FAIL -> {
+                    checkStamp = true
+                    -1
+                }
                 BUSY -> {
                     if (onReady != null) waiters.getOrPut(key) { mutableListOf() }.add(onReady)
                     0
@@ -201,15 +214,48 @@ object Covers {
                 }
             }
         }
-        if (act == -1) { onReady?.invoke(null); return }
         if (act == 0) return
-        val app = ctx.applicationContext
+        if (act == -1) {
+            // 上次抽失败留下的 FAIL 标记，只有"源文件确实还是原来那个"才认命
+            if (checkStamp) {
+                val stamp = runCatching { File(key).lastModified() }.getOrDefault(0L)
+                val retry = synchronized(lock) {
+                    val old = failStamp[key] ?: 0L
+                    if (stamp > 0 && old > 0 && stamp != old) {
+                        state[key] = BUSY
+                        failCount.remove(key)
+                        failStamp[key] = stamp
+                        if (onReady != null) waiters.getOrPut(key) { mutableListOf() }.add(onReady)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (retry) {
+                    enqueueExtract(ctx.applicationContext, track, key)
+                    return
+                }
+            }
+            onReady?.invoke(null)
+            return
+        }
+        enqueueExtract(ctx.applicationContext, track, key)
+    }
+
+    /** 真正排队抽封面（ensureAsync 的两个入口共用） */
+    private fun enqueueExtract(app: Context, track: Track, key: String) {
         exec.execute {
             val f = runCatching { extract(app, track) }.getOrNull()
             val cbs = synchronized(lock) {
                 state[key] = if (f != null) 0 else FAIL
-                if (f != null) failCount.remove(key)
-                else failCount[key] = (failCount[key] ?: 0) + 1
+                if (f != null) {
+                    failCount.remove(key)
+                    failStamp.remove(key)
+                } else {
+                    failCount[key] = (failCount[key] ?: 0) + 1
+                    // 记下这次失败时文件的 mtime：之后同一路径换了新文件要能再抽
+                    failStamp[key] = runCatching { File(key).lastModified() }.getOrDefault(0L)
+                }
                 waiters.remove(key)
             } ?: emptyList()
             cbs.forEach { cb -> runCatching { cb(f) } }

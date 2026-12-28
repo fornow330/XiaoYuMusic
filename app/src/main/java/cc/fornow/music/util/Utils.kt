@@ -71,7 +71,10 @@ fun isUnknown(s: String?): Boolean {
 }
 
 /** 每次调用都 new 一个 Regex 等于重新编译一遍模式串：提到顶层只编译一次 */
-private val LRC_TAG = Regex("\\[\\d{1,2}:\\d{1,2}([.:]\\d{1,3})?]")
+// 小数位要和 Lyrics.TAG_RE 一样放到 1–6 位：`[00:01.2345]` 这种四位小数以前在这里
+// 匹配不上，时间标签会原样留在"纯文本歌词"里（Lyrics.parse 那边早改成 6 位了，
+// 这份正则漏掉了，同一个 LRC 在有时间轴和纯文本两处表现不一致）
+private val LRC_TAG = Regex("\\[\\d{1,2}:\\d{1,2}([.:]\\d{1,6})?]")
 private val LRC_META_LINE = Regex("^\\[[a-zA-Z]+:.*]$")
 private val BLANK_LINES = Regex("\\n{3,}")
 
