@@ -556,17 +556,10 @@ class PlayerActivity : AppCompatActivity() {
                 // 以横向为主、且有足够距离才算翻页，避免误触
                 if (kotlin.math.abs(dx) < dp(70)) return false
                 if (kotlin.math.abs(dx) < kotlin.math.abs(dy) * 1.4f) return false
-                // 三页循环：封面 → 歌词 → 波形 → 封面；右滑往前、左滑往后
-                if (dx > 0) {
-                    when (currentPage()) {
-                        Page.COVER -> showPage(Page.MIX)
-                        Page.MIX -> showPage(Page.COVER)
-                    }
-                } else {
-                    when (currentPage()) {
-                        Page.COVER -> showPage(Page.MIX)
-                        Page.MIX -> showPage(Page.COVER)
-                    }
+                // 只有两页（封面 / 歌词+波形）：左右滑任意方向都在两页之间翻
+                when (currentPage()) {
+                    Page.COVER -> showPage(Page.MIX)
+                    Page.MIX -> showPage(Page.COVER)
                 }
                 return true
             }
@@ -1010,6 +1003,10 @@ class PlayerActivity : AppCompatActivity() {
             val c = withContext(Dispatchers.IO) { Skin.accentFor(appCtx, t) }
             val blur = withContext(Dispatchers.IO) { tinyCover(t) }
             if (isFinishing || isDestroyed) return@launch
+            // 算主色的这几十到几百毫秒里可能已经切歌了：只对还是这首的时候生效。
+            // 不校验的话，上一首的协程晚一步回来就把主色和糊底盖到下一首上，
+            // 而 skinKey 早就记成新的了，再也不会纠正（主题色停在上一首）
+            if (skinKey != key) return@launch
             applyAccent(c)
             // 直接塞 24×24，ImageView 的 fitXY + 双线性插值负责糊开：
             // 不引 RenderScript（已废弃）、不写卷积，代价就是一次小图解码

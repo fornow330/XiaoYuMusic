@@ -348,6 +348,9 @@ class MainActivity : AppCompatActivity() {
         val appCtx = applicationContext
         App.scope.launch {
             val c = cc.fornow.music.util.Skin.accentFor(appCtx, t)
+            // 取色期间可能又切了歌：此时 themeKey 已经是新歌的，上一首的颜色晚一步回来
+            // 会把界面刷成上一首的主色，而且之后同一首新歌不会再触发同步
+            if (themeKey != key) return@launch
             if (c == cc.fornow.music.util.Themer.accent) return@launch
             cc.fornow.music.util.Themer.set(appCtx, c)
             runOnUiThread { if (!isFinishing && !isDestroyed) applyAccent() }

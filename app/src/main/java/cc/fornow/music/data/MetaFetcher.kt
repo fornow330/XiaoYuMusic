@@ -658,11 +658,14 @@ object MetaFetcher {
     private fun lyricsKugou(title: String, artist: String, durationSec: Long): Lyrics? {
         val songs = kugouSearch(title, artist)
         if (songs.isEmpty()) return null
-        // 用同一套打分挑最像的那首，别把翻唱/live 版的词贴到原唱上
-        val best = songs.maxByOrNull { k ->
-            score(title, artist, durationSec, k.name, k.singer, k.durSec)
-        } ?: return null
-        if (score(title, artist, durationSec, best.name, best.singer, best.durSec) < 45) return null
+        // 用同一套打分挑最像的那首，别把翻唱/live 版的词贴到原唱上。
+        // 分数随手记在 Pair 里：以前 maxByOrNull 挑完又对 best 打一遍分，
+        // 每个候选要被算两次（一次挑、一次复核）
+        val scored = songs.map { k ->
+            k to score(title, artist, durationSec, k.name, k.singer, k.durSec)
+        }
+        val (best, bestScore) = scored.maxByOrNull { it.second } ?: return null
+        if (bestScore < 45) return null
         val kw = urlEnc(best.name + " - " + best.singer)
         val kbody = httpGet(
             "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=$kw" +
