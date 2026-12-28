@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -57,7 +58,13 @@ object Update {
     suspend fun check(): Info? = withContext(Dispatchers.IO) {
         coroutineScope {
             val ch = Channel<Info?>(Channel.UNLIMITED)
-            SOURCES.forEach { url -> launch { ch.send(fetch(url)) } }
+            // runInterruptible：fetch 里是阻塞的 HttpURLConnection。以前「3 秒预算」只在
+            // 等 Channel 上生效，超时 cancelChildren 只能让协程标记取消，卡在 socket 读上的
+            // 那条要等 connect+read 各自超时（最坏 6 秒）才松手，coroutineScope 又必须等所有
+            // 子协程真正结束才返回 —— 于是「检查更新」最坏要转 6 秒。包一层让取消能打断 IO。
+            SOURCES.forEach { url ->
+                launch { ch.send(runInterruptible { fetch(url) }) }
+            }
             // 已经拿到的清单必须留在外面：3 秒只是"等到更好的答案"的预算，
             // 不能因为超时把已确认的版本一起丢掉，否则明明拿到了还会报"没取到版本信息"
             var got: Info? = null

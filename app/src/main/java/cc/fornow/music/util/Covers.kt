@@ -84,6 +84,29 @@ object Covers {
         }
     }
 
+    /**
+     * 删掉某首歌联网下载的那张封面文件并清掉相关缓存。
+     *
+     * 「清除这首歌的补充信息」只把 meta 置空，封面 jpg 留在私有目录里没人再引用；
+     * sweep() 只认 auto_ 前缀（本地内嵌抽出来的那批），md5_时间戳.jpg 这批永远回收不到，
+     * 每清一次就永久多留一张。这里只删 covers 目录下确实存在的文件，路径不对直接忽略。
+     */
+    fun discard(path: String?) {
+        val d = dir ?: return
+        val p = path?.takeIf { it.isNotBlank() } ?: return
+        val f = File(p)
+        val base = runCatching { d.canonicalPath }.getOrNull()
+        val real = runCatching { f.canonicalPath }.getOrNull()
+        if (base == null || real == null || !real.startsWith(base + File.separator)) return
+        val abs = f.absolutePath
+        val it = memCache.values.iterator()
+        synchronized(memCache) {
+            while (it.hasNext()) if (it.next().absolutePath == abs) it.remove()
+        }
+        synchronized(lenOk) { lenOk.remove(abs) }
+        runCatching { f.delete() }
+    }
+
     private fun sweep() {
         val d = dir ?: return
         val files = d.listFiles { f -> f.name.startsWith("auto_") && f.name.endsWith(".jpg") } ?: return

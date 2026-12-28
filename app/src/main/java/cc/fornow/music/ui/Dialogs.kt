@@ -221,6 +221,7 @@ object Dialogs {
             o.coverPath.isNullOrBlank() && o.lyrics.isNullOrBlank()
         if (v == 0 && nothingElse && base != null) {
             // 归零之后这条记录就只剩一个 0 了，等同没有：整条删掉，别留空壳
+            cc.fornow.music.util.Covers.discard(base.coverPath)
             MetaStore.remove(track.path)
             track.meta = null
             Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
@@ -589,7 +590,10 @@ object Dialogs {
                     o.album.isNullOrBlank() && o.year <= 0 && o.genre.isNullOrBlank() &&
                     o.coverPath.isNullOrBlank() && o.lyrics.isNullOrBlank() && o.lyrOffsetMs == 0
                 if (empty) {
-                    // 全空就等于"什么都没填"，别留一条空记录占着补全表
+                    // 全空就等于"什么都没填"，别留一条空记录占着补全表。
+                    // 联网补全下的封面图也一起删掉：sweep 只回收 auto_ 前缀那批，
+                    // md5_时间戳.jpg 没人再引用就永远留在私有目录里
+                    cc.fornow.music.util.Covers.discard(track.meta?.coverPath)
                     MetaStore.remove(track.path)
                     track.meta = null
                 } else {
