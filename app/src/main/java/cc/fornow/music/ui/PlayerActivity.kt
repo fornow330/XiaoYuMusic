@@ -148,8 +148,26 @@ class PlayerActivity : AppCompatActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             syncProgress()
-            // 暂停时不必每 500ms 空转一次；恢复播放会重新起表
-            if (inited && PlayerHub.player(this@PlayerActivity).isPlaying) handler.postDelayed(this, 500)
+            maybeRebindVisualizer()
+            // 暂停时不必每 500ms 空转一次；恢复播放会重新起表。
+            // 这里读状态用 isPlayingNow()：player() 在播放器还没建时会顺手 new 一条解码链
+            if (inited && PlayerHub.isPlayingNow()) handler.postDelayed(this, 500)
+        }
+    }
+
+    /**
+     * 波形的会话补偿：刚进波形页时播放器常常还没拿到自己的 audioSessionId，
+     * 只能先挂在全局输出混音上，抓到的是整机混音（跟这首歌关系不大）。
+     * 以前只在 400ms 后重挂一次，那一次要是还没好就永远停在混音上了——
+     * 现在每个 tick 顺手看一次，拿到真实会话就切过去。
+     */
+    private fun maybeRebindVisualizer() {
+        if (!inited || currentPage() != Page.MIX) return
+        if (visualizer == null || visualizerSession > 0) return
+        val now = runCatching { PlayerHub.exoOrNull?.audioSessionId ?: 0 }.getOrDefault(0)
+        if (now > 0) {
+            releaseVisualizer()
+            attachVisualizer(now)
         }
     }
 

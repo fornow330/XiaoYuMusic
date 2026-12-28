@@ -71,9 +71,16 @@ object ReplayGain {
             if (size <= 0) return null
             // 一个 ID3 标签不会超过 1MB，异常值直接放弃
             val body = ByteArray(minOf(size, 1 shl 20))
-            val got = raf.read(body)
-            if (got <= 0) return null
-            val data = if (got == body.size) body else body.copyOf(got)
+            // 一次 read 不保证读满（大标签、某些 ROM 上读 1MB 会提前返回）：
+            // 读不满的话后面的 TXXX 帧落在断点之后，增益直接被当成"没有"，整首歌不校正响度
+            var off = 0
+            while (off < body.size) {
+                val r = raf.read(body, off, body.size - off)
+                if (r <= 0) break
+                off += r
+            }
+            if (off <= 0) return null
+            val data = if (off == body.size) body else body.copyOf(off)
 
             var i = 0
             while (i + 10 <= data.size) {

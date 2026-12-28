@@ -258,6 +258,12 @@ object DesktopLyrics {
         if (text != lastText) {
             lastText = text
             tv.text = text
+            // 换成更长的句子后浮窗会变宽/变高，x/y 还是上一句夹过的值，
+            // 右边和下边就可能被推出屏幕，只能等这一帧测量完再夹一次
+            handler.post {
+                val v = view ?: return@post
+                clampInto(v, ctx.resources.displayMetrics)
+            }
         }
         // 取色不要跟着"文字变没变"走：切到另一首歌时若当前句文字恰好一样
         // （都是「♪ 前奏」或同一句副歌），颜色就会停在上一首的
