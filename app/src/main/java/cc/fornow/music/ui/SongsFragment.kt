@@ -380,7 +380,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         val base = baseList()
         // 预先把搜索词转成小写，和 Track.searchKey（全小写串）直接比：
         // 每次按键对几千首各做 4 次 ignoreCase 比较会明显卡输入
-        val qLower = q.lowercase()
+        // 必须和 searchKey 用同一个 Locale.ROOT：一边跟系统 Locale 转、一边按 ROOT 转，
+        // 土耳其语这类 Locale 下 "I" 会被转成 "ı"，索引里却是 "i"，搜索直接什么都搜不到
+        val qLower = q.lowercase(java.util.Locale.ROOT)
         shown = if (q.isEmpty()) base else base.filter { it.searchKey.contains(qLower) }
         if (selecting) {
             val alive = shown.mapTo(HashSet()) { it.path }
@@ -389,6 +391,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             syncSelection()
         }
         adapter.submit(shown)
+        // 隐藏集合的 getter 每次调用都要复制两遍取出来，下面同一个判断里要用两次，先取一次
+        val hiddenNow = App.settings.hiddenPaths
         if (shown.isEmpty()) {
             list.visibility = View.GONE
             emptyView.visibility = View.VISIBLE
@@ -401,8 +405,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                     "现在是白名单模式，还没有选任何文件夹\n去「文件夹」页点选要保留的目录"
                 Library.allTracks.isEmpty() ->
                     "还没有扫描到音频\n去「文件夹」页点「重新扫描媒体库」，或先授予「音乐和音频」权限"
-                App.settings.hiddenPaths.isNotEmpty() ->
-                    "当前没有可显示的歌曲\n有 ${App.settings.hiddenPaths.size} 首被单独隐藏了，去「设置 → 隐藏的歌曲」可以恢复"
+                hiddenNow.isNotEmpty() ->
+                    "当前没有可显示的歌曲\n有 ${hiddenNow.size} 首被单独隐藏了，去「设置 → 隐藏的歌曲」可以恢复"
                 else ->
                     "当前过滤规则下没有歌曲\n去「设置」里把最短时长调低，或放宽排除关键词和文件夹规则"
             }

@@ -219,31 +219,39 @@ class TrackAdapter(
         holder.more.visibility = if (selectionMode) View.GONE else View.VISIBLE
         holder.itemView.alpha = if (checked) 0.6f else 1f
 
-        holder.itemView.setOnClickListener {
-            val i = holder.bindingAdapterPosition
-            if (i == RecyclerView.NO_POSITION) return@setOnClickListener
-            if (selectionMode) onSelect(i) else onClick(i)
-        }
-        holder.more.setOnClickListener { v ->
-            val i = holder.bindingAdapterPosition
-            if (i != RecyclerView.NO_POSITION) onMore(i, v)
-        }
-        holder.itemView.setOnLongClickListener {
-            val i = holder.bindingAdapterPosition
-            if (i == RecyclerView.NO_POSITION) return@setOnLongClickListener false
-            // 长按进多选；已经在多选里就是勾选/取消
-            onSelect(i)
-            true
-        }
     }
 
-    class VH(v: View) : RecyclerView.ViewHolder(v) {
+    /**
+     * 三个点击监听器在持有者创建时挂一次就够了，位置一律现取 bindingAdapterPosition。
+     * 以前挂在 onBindViewHolder 里：滚一屏、搜一次字都要给每一行重新 new 三个 lambda
+     * 再 set 三遍监听器，几百行就是几百次多余分配。
+     */
+    inner class VH(v: View) : RecyclerView.ViewHolder(v) {
         val playingBar: View = v.findViewById(R.id.playingBar)
         val cover: ImageView = v.findViewById(R.id.cover)
         val title: TextView = v.findViewById(R.id.title)
         val sub: TextView = v.findViewById(R.id.sub)
         val duration: TextView = v.findViewById(R.id.duration)
         val more: ImageButton = v.findViewById(R.id.more)
+
+        init {
+            v.setOnClickListener {
+                val i = bindingAdapterPosition
+                if (i == RecyclerView.NO_POSITION) return@setOnClickListener
+                if (selectionMode) onSelect(i) else onClick(i)
+            }
+            more.setOnClickListener { mv ->
+                val i = bindingAdapterPosition
+                if (i != RecyclerView.NO_POSITION) onMore(i, mv)
+            }
+            v.setOnLongClickListener {
+                val i = bindingAdapterPosition
+                if (i == RecyclerView.NO_POSITION) return@setOnLongClickListener false
+                // 长按进多选；已经在多选里就是勾选/取消
+                onSelect(i)
+                true
+            }
+        }
     }
 }
 
