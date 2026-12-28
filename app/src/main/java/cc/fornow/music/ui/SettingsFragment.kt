@@ -105,8 +105,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                         (activity as? MainActivity)?.refreshLibraryViews()
                     }
                 }
+                cc.fornow.music.play.PlayerHub.refreshGain(applyNow = true)
                 cc.fornow.music.play.Fade.refresh()
-                cc.fornow.music.play.PlayerHub.refreshGain()
                 // 恢复的不只是"设置项里的值"：通知栏歌词、桌面歌词、均衡器都是
                 // 真实的运行时状态，只写进 SharedPreferences 的话界面显示"已开启"、
                 // 实际一点效果都没有，得手动关一次再开才行。这里按恢复后的设置重挂一遍
@@ -481,8 +481,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private fun toggleReplayGain() {
         val s = App.settings
         s.replayGain = !s.replayGain
-        // 立刻生效：重算当前曲目的增益，再让淡入淡出按新基准重排
-        cc.fornow.music.play.PlayerHub.refreshGain()
+        // 立刻生效：重算当前曲目的增益（并马上重设音量，关掉时要能听出恢复），
+        // 再让淡入淡出按新基准重排
+        cc.fornow.music.play.PlayerHub.refreshGain(applyNow = true)
         cc.fornow.music.play.Fade.refresh()
         runCatching {
             requireView().findViewById<TextView>(R.id.btnReplayGain).text =

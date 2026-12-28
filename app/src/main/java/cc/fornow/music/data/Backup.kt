@@ -75,8 +75,12 @@ object Backup {
     fun exportFile(ctx: Context): File {
         val dir = File(ctx.cacheDir, "export")
         if (!dir.isDirectory) dir.mkdirs()
-        // 只留最近一份，别让 cache 里攒一堆
-        dir.listFiles()?.forEach { runCatching { it.delete() } }
+        // 只留最近一份，别让 cache 里攒一堆。但只清自己的 .json：
+        // 这个目录同时是 M3u.build 写导出播放列表的地方，以前整目录清空，
+        // 用户刚导出的 m3u8（分享选错应用、想再分享一次）会凭空消失
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".json", ignoreCase = true)) runCatching { f.delete() }
+        }
         val f = File(dir, "小羽音乐-备份-${stamp()}.json")
         f.writeText(buildJson(ctx))
         return f
@@ -181,7 +185,8 @@ object Backup {
             runCatching { p.setPlaybackSpeed(s.playbackSpeed) }
         }
         cc.fornow.music.play.Eq.applyAll()
-        cc.fornow.music.play.PlayerHub.refreshGain()
+        // 备份里的回放增益开关可能和当前不同，要当场按新值重设音量，不然得等切歌
+        cc.fornow.music.play.PlayerHub.refreshGain(applyNow = true)
         return Result(
             true,
             "已恢复：设置、收藏 ${favs.size} 首、歌单 ${pls.size} 个、补全 ${meta.size} 首"

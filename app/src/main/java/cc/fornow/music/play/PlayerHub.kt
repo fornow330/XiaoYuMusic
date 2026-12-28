@@ -38,21 +38,35 @@ object PlayerHub {
 
     /** 统一音量入口：factor 是"淡入淡出/渐弱"的相对量，rgGain 是曲子固有增益 */
     fun applyVolume(factor: Float) {
-        exo?.volume = (factor * rgGain).coerceIn(0f, 1f)
+        val want = (factor * rgGain).coerceAtLeast(0f)
+        // volume 只能表达 0~1，正增益（factor>1，比如 ReplayGain 的 +6dB）以前被这里
+        // 的 coerceIn 静默吃掉，"回放增益"实际只降不升。超出的部分交给会话级增益
+        exo?.volume = want.coerceIn(0f, 1f)
+        RgBoost.setGain(want)
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-    fun refreshGain() {
+    /**
+     * @param applyNow 改完立刻把音量按新基准重设一次。
+     *                 切歌那条路不用（紧随其后的 Fade.refresh 会写音量），
+     *                 但「开关回放增益」「恢复备份」这类用户动作必须马上听到变化：
+     *                 以前只改 rgGain 不重设 volume，关掉开关后耳机里还是那把压低的声音，
+     *                 要等到下次切歌/淡入淡出 tick 才恢复，看着像开关没生效。
+     */
+    fun refreshGain(applyNow: Boolean = false) {
         val c = appCtx
         val t = if (c != null) runCatching { current(c) }.getOrNull() else null
         if (t == null || !App.settings.replayGain) {
             rgGain = 1f
+            // 淡变/渐弱还在跑就别抢音量，它们每一拍都会按新基准重算
+            if (applyNow && !Fade.isRunning && !SleepTimer.isFading) applyVolume(1f)
             return
         }
         // 缓存命中直接设（常见情况，零 IO）
         cc.fornow.music.data.ReplayGain.peek(t.path)?.let {
             rgGain = it
+            if (applyNow && !Fade.isRunning && !SleepTimer.isFading) applyVolume(1f)
             return
         }
         // 缓存没命中：这里在主线程（切歌的 onMediaItemTransition），绝不能当场读
@@ -120,6 +134,8 @@ object PlayerHub {
                     if (App.settings.eqEnabled || App.settings.bassBoost > 0) {
                         Eq.attach(audioSessionId)
                     }
+                    // 回放增益的正增益补偿也挂在会话上；和均衡器是两种效果，互不影响
+                    RgBoost.attach(audioSessionId)
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {

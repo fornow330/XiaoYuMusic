@@ -17,6 +17,9 @@ object Fade {
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
 
+    /** 表在不在跑：别的模块改完增益要判断"能不能立刻写音量"，别把淡变打断 */
+    val isRunning: Boolean get() = running
+
     private val tick = object : Runnable {
         override fun run() {
             val p = PlayerHub.exoOrNull

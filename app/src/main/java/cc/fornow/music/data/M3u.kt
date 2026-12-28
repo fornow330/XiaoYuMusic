@@ -164,13 +164,24 @@ object M3u {
         return ImportResult(name, uniqueCount, hit.size, "已导入 ${hit.size} 首到歌单「$name」$tail")
     }
 
-    /** file:// 前缀、%20 转义、Windows 反斜杠都统一成 / 分隔的小写路径 */
-    private fun normalize(raw: String): String = decodePath(raw).lowercase()
+    /**
+     * file:// 前缀、%20 转义、Windows 反斜杠都统一成 / 分隔的小写路径。
+     * 小写必须指定 Locale.ROOT：土耳其语区域里 "I".lowercase() 是 "ı"，
+     * 带大写 I 的文件名会永远匹配不上（原来的默认 locale 就踩这个）。
+     */
+    private fun normalize(raw: String): String = raw.lowercase(java.util.Locale.ROOT)
 
     private fun decodePath(raw: String): String {
         var p = raw.trim()
         if (p.startsWith("file://", ignoreCase = true)) p = p.substring(7)
-        p = runCatching { java.net.URLDecoder.decode(p, "UTF-8") }.getOrDefault(p)
+        // URLDecoder 是给 form-urlencoded 用的：它会把 '+' 解成空格，普通文件路径里
+        // "Track+1.mp3" 这种名字直接被改成 "Track 1.mp3"，导入时必然匹配不到。
+        // 只有真的带 %XX 转义的路径才需要解码，且解码前先把 '+' 保护起来
+        if (p.contains('%')) {
+            p = runCatching {
+                java.net.URLDecoder.decode(p.replace("+", "%2B"), "UTF-8")
+            }.getOrDefault(p)
+        }
         return p.replace('\\', '/').trim()
     }
 
