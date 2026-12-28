@@ -76,6 +76,14 @@ class PlayerActivity : AppCompatActivity() {
     private val lyricViews = ArrayList<TextView>()
     private var lyricIndex = -1
     private var skinKey: String? = null
+
+    /**
+     * 这首歌的主色还没算出来（Android 10+ 的本地歌封面是异步从文件里抽的）。
+     * skinKey 只看 path|coverPath|albumId，封面抽出后这三项都不变，
+     * 不单独记一笔的话播放页会一直停在默认紫，直到下次切歌。
+     */
+    private var skinPending = false
+    private var skinRetryTicks = 0
     private var accent: Int = Skin.DEFAULT
     private lateinit var skinGlow: View
     private lateinit var coverBlur: ImageView
@@ -149,6 +157,13 @@ class PlayerActivity : AppCompatActivity() {
         override fun run() {
             syncProgress()
             maybeRebindVisualizer()
+            // 封面异步抽出来的那次：skinKey 没变也要重算一次皮肤。
+            // 每 6 个 tick（约 3 秒）试一次就够，别让解不出来的歌每 500ms 空转
+            if (inited && skinPending && ++skinRetryTicks % 6 == 0) {
+                PlayerHub.current(this@PlayerActivity).let { t ->
+                    if (t != null) applySkinIfNeeded(t)
+                }
+            }
             // 暂停时不必每 500ms 空转一次；恢复播放会重新起表。
             // 这里读状态用 isPlayingNow()：player() 在播放器还没建时会顺手 new 一条解码链
             if (inited && PlayerHub.isPlayingNow()) handler.postDelayed(this, 500)
@@ -995,7 +1010,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun applySkinIfNeeded(t: Track) {
         val key = t.path + "|" + t.meta?.coverPath.orEmpty() + "|" + t.albumId
-        if (key == skinKey) return
+        if (key == skinKey && !skinPending) return
         skinKey = key
         val appCtx = applicationContext
         lifecycleScope.launch {
@@ -1007,6 +1022,10 @@ class PlayerActivity : AppCompatActivity() {
             // 不校验的话，上一首的协程晚一步回来就把主色和糊底盖到下一首上，
             // 而 skinKey 早就记成新的了，再也不会纠正（主题色停在上一首）
             if (skinKey != key) return@launch
+            // Skin 只把真算出来的颜色进缓存：peek 为空说明封面还没抽出来，
+            // 记下来让 ticker 过几秒再试（抽完 Skin.invalidate 会把旧结论作废）
+            skinPending = cc.fornow.music.util.Skin.peek(t) == null
+            skinRetryTicks = 0
             applyAccent(c)
             // 直接塞 24×24，ImageView 的 fitXY + 双线性插值负责糊开：
             // 不引 RenderScript（已废弃）、不写卷积，代价就是一次小图解码

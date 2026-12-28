@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.83
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.83
+极简安卓本地音乐播放器。当前版本 v0.5.84
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.84
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1028,6 +1028,11 @@ P
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
 
+## v0.5.84（2026-12-28）
+
+- 主题色卡在默认紫：`Skin.accentFor` 拿不到封面（Android 10+ 本地歌的内嵌封面是异步从文件里抽的）时返回默认色，却把这个默认色按 `path|coverPath|albumId` 写进了缓存。而本地歌抽出封面后这三项一个都不变（抽出来的图存在私有目录，不写 `meta.coverPath`），于是这首歌以后每次都命中那条"默认紫"，直到进程重启。现在 `compute` 返回 null 表示「封面暂时拿不到」，调用方不缓存；`Covers.ensureAsync` 抽出封面后调 `Skin.invalidate(track)` 作废旧结论
+- 播放页停在某首歌时封面上来不生效：`skinKey` 只看 `path|coverPath|albumId`，抽出封面后 key 不变，`applySkinIfNeeded` 直接早退。新增 `skinPending` 标记（贴色时 `Skin.peek` 为空即置位），ticker 每 6 个 tick（约 3 秒）补算一次，算出真色才落位
+- 列表页同理：`syncTheme` 记住 `themePending` 并自己 `postDelayed` 3 秒触发一次 `updateMini`（列表页没有 ticker，只靠播放器事件不保证还有下一次），底栏/选中项/迷你条一起跟上
 ## v0.5.83（2026-12-28）
 
 - 通知栏歌词大图从第二首起不出现：`PlaybackService.refreshNotification()` 直接调 Media3 的 `onUpdateNotification`，而这个方法必须主线程调用；调用方里有通知大图的后台解码回调（`LyricNotificationProvider.coverBitmap` 在 IO 线程解完图要刷新一次通知），那一次被 `runCatching` 静默吞掉。现在非主线程统一 `mainHandler.post` 派发，并在 post 里重新取一次 session 防服务已销毁

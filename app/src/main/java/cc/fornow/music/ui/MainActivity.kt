@@ -55,6 +55,14 @@ class MainActivity : AppCompatActivity() {
      */
     private var themeKey: String? = null
 
+    /** 这首歌的主色还没算出来（封面是异步抽的）：key 不变也要过几秒补算一次 */
+    @Volatile
+    private var themePending = false
+    @Volatile
+    private var themeRetryAt = 0L
+    private val themeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val themeRetry = Runnable { updateMini() }
+
     private companion object {
         const val KEY_TAB = "tab"
     }
@@ -223,6 +231,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         favRefresh.removeCallbacks(favRefreshRunnable)
+        themeHandler.removeCallbacks(themeRetry)
         // 回调闭包抓着 Activity，不注销的话旋转/退出后旧界面会被回调到。
         // 只注销"自己挂的那一个"：新实例先 onCreate 挂好、旧实例后 onDestroy 的情况下，
         // 无条件置空会把新界面的回调清掉，收藏星标就再也不刷新了
@@ -350,15 +359,37 @@ class MainActivity : AppCompatActivity() {
      */
     private fun syncTheme(t: cc.fornow.music.data.Track?) {
         val key = t?.let { it.path + "|" + it.meta?.coverPath.orEmpty() + "|" + it.albumId }
-        if (key == themeKey) return
+        if (key == themeKey) {
+            // 封面刚抽出来的那一轮：key 没变，但 Skin 里的旧结论已被作废，
+            // 3 秒后自己再算一次，否则底栏/选中项会一直停在默认紫
+            if (themePending && System.currentTimeMillis() >= themeRetryAt) {
+                themePending = false
+                t?.let { startThemeSync(it, key) }
+            }
+            return
+        }
         themeKey = key
+        themePending = false
         if (t == null) return
+        startThemeSync(t, key)
+    }
+
+    private fun startThemeSync(t: cc.fornow.music.data.Track, key: String?) {
         val appCtx = applicationContext
         App.scope.launch {
             val c = cc.fornow.music.util.Skin.accentFor(appCtx, t)
             // 取色期间可能又切了歌：此时 themeKey 已经是新歌的，上一首的颜色晚一步回来
             // 会把界面刷成上一首的主色，而且之后同一首新歌不会再触发同步
             if (themeKey != key) return@launch
+            // Skin 只缓存真算出来的颜色：为空说明封面还没抽出来，等几秒再补
+            if (cc.fornow.music.util.Skin.peek(t) == null) {
+                themePending = true
+                themeRetryAt = System.currentTimeMillis() + 3000
+                // 列表页没有自己的刷新计时器，靠播放器事件不一定在 3 秒后还有一次：
+                // 自己排一次 updateMini，到点重新走 syncTheme
+                runOnUiThread { themeHandler.postDelayed(themeRetry, 3000) }
+                return@launch
+            }
             if (c == cc.fornow.music.util.Themer.accent) return@launch
             cc.fornow.music.util.Themer.set(appCtx, c)
             runOnUiThread { if (!isFinishing && !isDestroyed) applyAccent() }

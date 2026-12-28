@@ -32,10 +32,20 @@ object Skin {
         if (track == null) return DEFAULT
         val key = keyOf(track)
         synchronized(cache) { cache[key] }?.let { return it }
-        // 提取内嵌封面已在 compute 里排好了（accentFor / prefetch 都走 compute），这里只管缓存
+        // 提取内嵌封面已在 compute 里排好了（accentFor / prefetch 都走 compute）
         val color = compute(ctx, track)
-        synchronized(cache) { cache[key] = color }
-        return color
+        // 只有真的算出来的颜色才进缓存：compute 返回 null 是「封面还没抽出来」，
+        // 而 keyOf 只含 path|coverPath|albumId —— 本地歌抽出内嵌封面后这几项都不变，
+        // 一旦把「暂时没有封面」的默认色缓存进去，这首歌以后永远是默认紫，直到进程重启
+        if (color != null) synchronized(cache) { cache[key] = color }
+        return color ?: DEFAULT
+    }
+
+    /** 这首歌的封面刚被抽出来：把按旧 key 记下的结果作废，下次重新算 */
+    fun invalidate(track: Track?) {
+        if (track == null) return
+        val key = keyOf(track)
+        synchronized(cache) { cache.remove(key) }
     }
 
     /** 只查缓存，绝不做解码：通知栏重建时在主线程调它，不能读文件 */
@@ -52,8 +62,9 @@ object Skin {
         if (!pending.add(key)) return
         cc.fornow.music.App.scope.launch {
             try {
+                // 同上：null 表示封面还没抽出来，别把默认色缓存成这首歌的主色
                 val c = compute(ctx, track)
-                synchronized(cache) { cache[key] = c }
+                if (c != null) synchronized(cache) { cache[key] = c }
             } finally {
                 pending.remove(key)
             }
@@ -62,15 +73,18 @@ object Skin {
 
     private fun keyOf(t: Track): String = t.path + "|" + t.meta?.coverPath.orEmpty() + "|" + t.albumId
 
-    private fun compute(ctx: Context, track: Track): Int {
+    /** 算出主色；返回 null 表示「这张封面暂时还拿不到」，调用方不要缓存这个结果 */
+    private fun compute(ctx: Context, track: Track): Int? {
         val bmp = loadBitmap(ctx, track) ?: run {
             // 走到这里是"真的没有封面可算"（Android 10+ 的本地歌还没抽出内嵌封面）：
-            // 排一次提取，下次重建通知/换歌就算得出主色。原来只有 accentFor 会排，
-            // prefetch（通知栏最先走的那条）永远拿不到
-            if (track.meta?.coverPath.isNullOrBlank()) Covers.ensureAsync(ctx, track)
-            return DEFAULT
+            // 排一次提取，抽出来以后把这首歌的旧结论作废，下次重建通知/换歌就算出主色
+            if (track.meta?.coverPath.isNullOrBlank()) {
+                Covers.ensureAsync(ctx, track) { invalidate(track) }
+            }
+            return null
         }
         return try {
+            // 图有了但算不出主色（纯黑/纯白封面）是真结论，给默认色并由调用方缓存
             dominant(bmp) ?: DEFAULT
         } catch (e: Exception) {
             DEFAULT
