@@ -48,12 +48,18 @@ object Fade {
             val dur = p.duration
             val pos = p.currentPosition
             var gain = 1f
-            if (dur > 0 && pos > dur - fadeMs) {
-                gain = ((dur - pos).toFloat() / fadeMs).coerceIn(0f, 1f)
-            }
-            if (pos >= 0 && pos < fadeMs) {
-                // 起手不要从绝对 0 开始，否则会有一小段"没声音"的错觉
-                gain = minOf(gain, (pos.toFloat() / fadeMs).coerceIn(0.04f, 1f))
+            // 淡变时长不能超过歌长的 1/3：设了 5 秒淡变去放一段 3 秒的提示音时，
+            // 原来整首都落在淡出/淡入区间里，音量最高只有 30%，听起来像"这歌声音特别小"。
+            // 按歌长压缩之后，短歌中间至少有 1/3 是满音量
+            val fade = if (dur > 0) minOf(fadeMs, dur / 3) else fadeMs
+            if (fade > 0L) {
+                if (dur > 0 && pos > dur - fade) {
+                    gain = ((dur - pos).toFloat() / fade).coerceIn(0f, 1f)
+                }
+                if (pos >= 0 && pos < fade) {
+                    // 起手不要从绝对 0 开始，否则会有一小段"没声音"的错觉
+                    gain = minOf(gain, (pos.toFloat() / fade).coerceIn(0.04f, 1f))
+                }
             }
             PlayerHub.applyVolume(gain)
             // 暂停/缓冲时不要继续空转，否则一暂停就永远每 120ms 醒一次

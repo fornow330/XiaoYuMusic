@@ -132,8 +132,13 @@ object M3u {
         }
 
         val hit = LinkedHashSet<String>()
+        // 同一路径出现多次时不重复匹配，命中与否按"路径"记一次：
+        // 以前 miss 是「去重路径数 - 命中首数」，两条不同的路径命中同一首歌时
+        // （比如一条完整路径、一条只说文件名的）会误报"1 首没找到"
+        val resolved = HashMap<String, Boolean>()
         for ((rawPath, extinf) in entries) {
             val n = normalize(rawPath)
+            if (resolved.containsKey(n)) continue
             var t = byPath[n] ?: byTail[tail2(n)]
             if (t == null) {
                 val cands = byName[n.substringAfterLast('/').ifBlank { n }]
@@ -141,6 +146,7 @@ object M3u {
                     t = if (cands.size == 1) cands[0] else pickByInfo(cands, extinf)
                 }
             }
+            resolved[n] = t != null
             if (t != null) hit.add(t.path)
         }
         if (hit.isEmpty()) {
@@ -152,8 +158,8 @@ object M3u {
         hit.forEach { Collect.addTo(name, it) }
         Collect.flushNow()
         // 同一个文件里的重复行不该算成"没找到"，按去重后的路径数报
-        val uniqueCount = entries.map { normalize(it.first) }.toSet().size
-        val miss = uniqueCount - hit.size
+        val uniqueCount = resolved.size
+        val miss = resolved.count { !it.value }
         val tail = if (miss > 0) "，$miss 首没在曲库找到" else ""
         return ImportResult(name, uniqueCount, hit.size, "已导入 ${hit.size} 首到歌单「$name」$tail")
     }

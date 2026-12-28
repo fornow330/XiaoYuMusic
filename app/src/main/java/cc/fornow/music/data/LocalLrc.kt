@@ -69,6 +69,14 @@ object LocalLrc {
             cache[path] = text
             stamp[path] = mtime
             checkedAt[path] = now
+            // cache 只有 24 条上限（LRU），stamp/checkedAt 却是只增不减的：
+            // 一边听歌一边换歌，播过几百首之后这两张表就攒着几百个再也不会用到的路径。
+            // 趁插入时顺手清掉已经被 LRU 淘汰的键
+            if (checkedAt.size > 64) {
+                val alive = cache.keys
+                stamp.keys.retainAll(alive)
+                checkedAt.keys.retainAll(alive)
+            }
         }
         return text
     }

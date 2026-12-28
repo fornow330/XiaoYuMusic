@@ -174,6 +174,14 @@ object Backup {
         ReplayGain.clear()
         Library.refreshMeta()
         Library.rebuild(s)
+        // 这几项是"播放器实例状态"，只把设置写进去不会动到正在跑的播放器：
+        // 以前恢复完备份，播放速度还是旧值、均衡器还是旧曲线、回放增益开关也要重启才生效，
+        // 用户会以为"从备份恢复没恢复全"
+        cc.fornow.music.play.PlayerHub.exoOrNull?.let { p ->
+            runCatching { p.setPlaybackSpeed(s.playbackSpeed) }
+        }
+        cc.fornow.music.play.Eq.applyAll()
+        cc.fornow.music.play.PlayerHub.refreshGain()
         return Result(
             true,
             "已恢复：设置、收藏 ${favs.size} 首、歌单 ${pls.size} 个、补全 ${meta.size} 首"
