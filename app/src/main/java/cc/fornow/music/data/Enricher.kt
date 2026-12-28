@@ -15,6 +15,12 @@ import java.io.File
 object Enricher {
     private const val TAG = "Enricher"
 
+    /** 三处正则提到对象级：批量补全时每首歌都会走 cleanTitle，以前每次都重新编译三遍模式串 */
+    private val BRACKET_RE = Regex("""[（(\[【][^）)\]】]*[）)\]】]""")
+    private val NOISE_RE =
+        Regex("""(?i)\b(feat\.?|ft\.|featuring|remix|live|cover|instrumental|remaster(ed)?)\b.*$""")
+    private val SPACE_RE = Regex("""\s+""")
+
     /** 一组查询条件，penalty = 这条备选路线允许的分数折扣 */
     private data class Query(
         val title: String,
@@ -75,9 +81,9 @@ object Enricher {
     /** 去掉括号内的补充说明和后缀噪声，只留下最可能命中的歌名 */
     private fun cleanTitle(raw: String): String {
         var s = raw
-        s = s.replace(Regex("""[（(\[【][^）)\]】]*[）)\]】]"""), " ")
-        s = s.replace(Regex("""(?i)\b(feat\.?|ft\.|featuring|remix|live|cover|instrumental|remaster(ed)?)\b.*$"""), " ")
-        return s.replace(Regex("""\s+"""), " ").trim()
+        s = s.replace(BRACKET_RE, " ")
+        s = s.replace(NOISE_RE, " ")
+        return s.replace(SPACE_RE, " ").trim()
     }
 
     /** 只补歌词，不动其它字段（播放页「联网获取歌词」用） */

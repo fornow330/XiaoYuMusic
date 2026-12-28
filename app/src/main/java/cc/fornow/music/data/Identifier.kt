@@ -48,9 +48,15 @@ object Identifier {
     fun nameless(track: Track): Boolean =
         track.meta?.title.isNullOrBlank() && isUnknown(track.title)
 
-    /** 识别一首：本地线索 -> 联网核对 -> 分数够才算认出来 */
-    suspend fun identify(track: Track): Match? {
-        val local = localGuess(track)
+    /**
+     * 识别一首：本地线索 -> 联网核对 -> 分数够才算认出来。
+     *
+     * @param known 调用方已经读好的本地线索。播放页/对话框的「识别」流程会先读一遍拿给用户看
+     *              （读懂一个 MP3 的 ID3 要打开文件、读到标签末尾，十兆的歌不是几次 read 的事），
+     *              不传的话这里会再读一遍 —— 同一份标签读两次纯属白耗。
+     */
+    suspend fun identify(track: Track, known: List<Guess>? = null): Match? {
+        val local = known ?: localGuess(track)
         if (local.isEmpty()) return null
         // 「歌手 - 歌名」和「歌名 - 歌手」两种命名都常见，两种都拿去核对，谁分高用谁
         val guesses = ArrayList<Guess>()

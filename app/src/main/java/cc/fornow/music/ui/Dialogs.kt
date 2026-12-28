@@ -748,7 +748,8 @@ object Dialogs {
         }
         val dlg = progress(activity, "正在识别「${track.fileName}」…")
         activity.lifecycleScope.launch {
-            val r = withProgress(dlg) { cc.fornow.music.data.Identifier.identify(track) }
+            // 本地线索上面已经读过一遍了（identify() 里再读一次等于把 ID3 标签读两遍）
+            val r = withProgress(dlg) { cc.fornow.music.data.Identifier.identify(track, local) }
             if (activity.isFinishing ||
                 (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
             ) return@launch

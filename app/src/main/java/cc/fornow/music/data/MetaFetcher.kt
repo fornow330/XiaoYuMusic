@@ -107,6 +107,9 @@ object MetaFetcher {
     ): List<Candidate> {
         // 歌名是空的就没法打分，任何结果都会因为"包含空串"拿到高分，宁可不查
         if (title.isBlank()) return emptyList()
+        // displayArtist 没有歌手时会兜底成「未知艺术家」，原样丢给音源等于让它们按这个假名字去搜，
+        // 命中率直接归零。这里统一按"没有歌手"处理：既影响早退阈值，也影响真正发出去的查询词
+        val ar = if (isUnknown(artist)) "" else artist.trim()
         val ch = Channel<List<Candidate>>(Channel.UNLIMITED)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -122,18 +125,18 @@ object MetaFetcher {
             }
         }
 
-        fire("itunes") { fromItunes(title, artist, durationSec) }
-        fire("deezer") { fromDeezer(title, artist, durationSec) }
-        fire("netease") { fromNetEase(title, artist, durationSec) }
-        fire("kugou") { fromKugou(title, artist, durationSec) }
-        fire("musicbrainz") { fromMusicBrainz(title, artist, durationSec) }
-        fire("lrclib") { fromLrcLib(title, artist, album, durationSec) }
+        fire("itunes") { fromItunes(title, ar, durationSec) }
+        fire("deezer") { fromDeezer(title, ar, durationSec) }
+        fire("netease") { fromNetEase(title, ar, durationSec) }
+        fire("kugou") { fromKugou(title, ar, durationSec) }
+        fire("musicbrainz") { fromMusicBrainz(title, ar, durationSec) }
+        fire("lrclib") { fromLrcLib(title, ar, album, durationSec) }
 
         val acc = ArrayList<Candidate>()
         val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
         // 歌手未知时最高只能拿「歌名全对 60 + 时长接近 16」= 76，用 86 的阈值就永远等不到早退，
         // 每首都白等满 4.5 秒——"补全慢"有一大半是这么来的
-        val earlyOk = if (artist.isBlank() || isUnknown(artist)) 76 else EARLY_OK
+        val earlyOk = if (ar.isEmpty()) 76 else EARLY_OK
         var done = 0
         var bestScore = 0
         try {

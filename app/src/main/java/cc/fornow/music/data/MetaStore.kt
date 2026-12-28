@@ -170,6 +170,7 @@ object MetaStore {
     fun prune(alive: Set<String>): Int {
         if (alive.isEmpty()) return 0
         var n = 0
+        val covers = ArrayList<String>()
         synchronized(lock) {
             // 只在"当前能看到的那几块存储"上判失效：
             // 外置 SD 卡没挂载时，卡上的歌不会出现在 alive 里，但它们的补全记录、
@@ -182,7 +183,8 @@ object MetaStore {
             version++
             dead.forEach {
                 // 记录删了，它下载的封面也别留在私有目录里，不然越清越大
-                map.remove(it)?.coverPath?.let { cp -> runCatching { File(cp).delete() } }
+                // 但删除本身是磁盘 IO，先只把路径收起来，出锁再删
+                map.remove(it)?.coverPath?.let { cp -> covers.add(cp) }
                 dirty.add(shardOf(it))
             }
             n = dead.size
@@ -190,6 +192,8 @@ object MetaStore {
         // save() 必须放在锁外：它在锁内拿到重入锁后照样"持锁"做序列化与写盘，
         // 几千条时主线程列表每行 onBind 的 get() 全得排队等磁盘写完
         save()
+        // 删封面同样是系统调用：几百上千个文件在锁内删，照样会顶着补全表把主线程卡住
+        covers.forEach { cp -> runCatching { File(cp).delete() } }
         return n
     }
 
