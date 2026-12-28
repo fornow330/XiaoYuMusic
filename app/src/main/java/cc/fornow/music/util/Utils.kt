@@ -55,20 +55,34 @@ fun md5(s: String): String {
     }
 }
 
+/**
+ * 标签里的"占位值"：各家打标工具写的占位串不统一，以前只认 <unknown>/unknown/未知/未知艺术家，
+ * 中文工具常见的「未知歌手」「未知作者」没被拦住，会当成真歌手显示、还会拿去联网搜。
+ */
+private val UNKNOWN_VALUES = setOf(
+    "<unknown>", "unknown", "no artist", "unknown artist", "unknown album",
+    "<unknown artist>", "<unknown album>", "未知", "未知歌手", "未知作者",
+    "未知艺术家", "未知专辑", "未知演唱者"
+)
+
 fun isUnknown(s: String?): Boolean {
     if (s.isNullOrBlank()) return true
-    val v = s.trim().lowercase(Locale.ROOT)
-    return v == "<unknown>" || v == "unknown" || v == "未知" || v == "未知艺术家" || v == "未知专辑"
+    return UNKNOWN_VALUES.contains(s.trim().lowercase(Locale.ROOT))
 }
+
+/** 每次调用都 new 一个 Regex 等于重新编译一遍模式串：提到顶层只编译一次 */
+private val LRC_TAG = Regex("\\[\\d{1,2}:\\d{1,2}([.:]\\d{1,3})?]")
+private val LRC_META_LINE = Regex("^\\[[a-zA-Z]+:.*]$")
+private val BLANK_LINES = Regex("\\n{3,}")
 
 /** 去掉 LRC 时间标签，只留纯文本 */
 fun stripLrc(s: String?): String {
     if (s.isNullOrBlank()) return ""
-    val noTime = s.replace(Regex("\\[\\d{1,2}:\\d{1,2}([.:]\\d{1,3})?]"), "")
+    val noTime = s.replace(LRC_TAG, "")
     // 去掉 [ar:xxx] 这类元信息行
     return noTime.lines()
-        .filter { !it.trim().matches(Regex("^\\[[a-zA-Z]+:.*]$")) }
+        .filter { !it.trim().matches(LRC_META_LINE) }
         .joinToString("\n")
-        .replace(Regex("\n{3,}"), "\n\n")
+        .replace(BLANK_LINES, "\n\n")
         .trim()
 }

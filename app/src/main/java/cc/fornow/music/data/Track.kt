@@ -2,6 +2,7 @@ package cc.fornow.music.data
 
 import cc.fornow.music.util.isUnknown
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * 联网补全或手动编辑得到的信息。不修改原文件，只保存在应用内。
@@ -84,7 +85,9 @@ data class Track(
 
     val fileName: String get() = path.substringAfterLast('/')
 
-    val ext: String get() = fileName.substringAfterLast('.', "").lowercase()
+    // 必须带 Locale.ROOT：无参 lowercase() 跟系统 Locale 走，土耳其语环境里 "I" 会变成 "ı"，
+    // 带大写 I 的扩展名（如 .MIDI）就判断不出来
+    val ext: String get() = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
     val displayTitle: String
         get() = meta?.title?.takeIf { it.isNotBlank() }
@@ -129,7 +132,7 @@ data class Track(
             // 「未知艺术家」「未知专辑」，拿它们比的话搜"未知"会把大半个库都命中
             val k = (displayTitle + '\u0000' + (m?.artist?.takeIf { it.isNotBlank() } ?: artist) +
                 '\u0000' + (m?.album?.takeIf { it.isNotBlank() } ?: album) +
-                '\u0000' + fileName).lowercase()
+                '\u0000' + fileName).lowercase(Locale.ROOT)
             searchKeyCache = k
             searchKeyStamp = m
             return k
