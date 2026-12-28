@@ -169,6 +169,7 @@ object MetaStore {
      */
     fun prune(alive: Set<String>): Int {
         if (alive.isEmpty()) return 0
+        var n = 0
         synchronized(lock) {
             // 只在"当前能看到的那几块存储"上判失效：
             // 外置 SD 卡没挂载时，卡上的歌不会出现在 alive 里，但它们的补全记录、
@@ -184,9 +185,12 @@ object MetaStore {
                 map.remove(it)?.coverPath?.let { cp -> runCatching { File(cp).delete() } }
                 dirty.add(shardOf(it))
             }
-            save()
-            return dead.size
+            n = dead.size
         }
+        // save() 必须放在锁外：它在锁内拿到重入锁后照样"持锁"做序列化与写盘，
+        // 几千条时主线程列表每行 onBind 的 get() 全得排队等磁盘写完
+        save()
+        return n
     }
 
     /**
@@ -213,8 +217,10 @@ object MetaStore {
             map.clear()
             dirty.clear()
             for (i in 0 until SHARDS) dirty.add(i)
-            save()
         }
+        // 同上：写盘放锁外。清除补全是几千条一起重写 8 个分片，
+        // 持锁做这件事会把主线程所有 get() 卡住好几秒
+        save()
     }
 
     /**

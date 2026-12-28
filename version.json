@@ -1,11 +1,10 @@
 {
-  "versionCode": 103,
-  "versionName": "0.5.70",
+  "versionCode": 104,
+  "versionName": "0.5.71",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修复带大 ID3 标签 / 大 FLAC 注释块的歌曲识别不出歌名歌手：以前标签体只读到前一段就解析，TIT2/TPE1 在断点之后",
-    "均衡器滑块拖动中不再每动一格就写一次设置（只实时推效果器，松手才落盘）",
-    "点均衡器预设不再重复读写同一份设置",
-    "ReplayGain 遇到异常帧长时不再静默失效整首歌的增益"
+    "修复外置 SD 卡上的音乐目录在文件夹页完全不显示：以前按「斜杠数≤3 当根目录」判断，把 /storage/1234-ABCD/Music 这类一级目录也一起丢掉了",
+    "清除补全数据 / 清理失效记录不再持锁写盘：以前这两个动作会把补全表的锁压住整个写盘过程，主线程列表滚动跟着卡",
+    "文件夹页排序复用按线程缓存的 Collator，不再每次重算都重新加载一遍排序规则"
   ]
 }

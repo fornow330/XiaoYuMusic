@@ -188,6 +188,16 @@ object Library {
         return order.map { list[it] }
     }
 
+    /**
+     * 是不是某个存储卷的根目录本身（/storage/emulated/0、/storage/1234-ABCD）。
+     * 只有"根"该从文件夹页里隐掉，它下面的一级目录都要正常显示。
+     */
+    private fun isVolumeRoot(folder: String): Boolean {
+        val parts = folder.trim('/').split('/')
+        if (parts.size < 2 || parts[0] != "storage") return false
+        return if (parts.size >= 2 && parts[1] == "emulated") parts.size == 3 else parts.size == 2
+    }
+
     fun folderUnder(path: String, folder: String): Boolean {
         if (folder.isBlank()) return false
         val f = folder.trimEnd('/')
@@ -252,9 +262,12 @@ object Library {
         val list = ArrayList<FolderEntry>(map.size)
         for ((folder, items) in map) {
             // 存储根目录（/storage/emulated/0、/storage/1234-ABCD）本身不是"文件夹"：
-            // 直接放在根上的几首歌以前会冒出一个名字叫「0」或「1234-ABCD」的条目，
-            // 点进去还只能看到根目录那一层。真正的子目录都在 4 个以上分隔符
-            if (folder.isBlank() || folder.count { it == '/' } <= 3) continue
+            // 直接放在根上的几首歌会冒出一个名字叫「0」或「1234-ABCD」的条目。
+            // 以前这里用"斜杠数 ≤ 3 就跳过"，对内置存储刚好对（卷根 3 个斜杠、子目录 4 个），
+            // 但外置 SD 卡的根是 /storage/1234-ABCD 只有 2 个斜杠，它下面的一级目录
+            // /storage/1234-ABCD/Music 也才 3 个 —— 整张卡上的一级音乐目录被一起当成"根"丢掉了，
+            // 文件夹页根本看不到 SD 卡里的歌。现在按"是不是卷根"判断，不再数斜杠
+            if (folder.isBlank() || isVolumeRoot(folder)) continue
             list.add(
                 FolderEntry(
                     path = folder,
@@ -266,7 +279,9 @@ object Library {
                 )
             )
         }
-        val collator = Collator.getInstance(Locale.CHINA)
+        // 复用按线程缓存的 Collator：Collator.getInstance 每次都要加载一遍排序规则，
+        // 而 buildFolders 在每次扫描、每次改过滤/隐藏时都会跑
+        val collator = collators.get() ?: Collator.getInstance(Locale.CHINA)
         list.sortWith(Comparator<FolderEntry> { a, b -> collator.compare(a.path, b.path) })
         return list
     }
