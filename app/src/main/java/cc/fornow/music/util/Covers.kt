@@ -95,12 +95,14 @@ object Covers {
         synchronized(memCache) { memCache[track.path] }?.let { hit ->
             // 只判 exists() 是不够的：compress 失败或写盘被打断会留下 0 字节/半张图，
             // 这种文件一旦进了 memCache 就永远是"命中"，Coil 每次都解码失败，
-            // 封面永久停在默认图上，除非清数据。这里按长度验一次并踢掉坏的
-            if (hit.exists() && hit.length() > 512) return hit
+            // 封面永久停在默认图上，除非清数据。这里按长度验一次并踢掉坏的。
+            // 只判长度、不另外 exists()：文件不存在时 length() 就是 0，一个条件够了，
+            // 列表 onBind 每一行都要走这里，少一次系统调用
+            if (hit.length() > 512) return hit
             synchronized(memCache) { memCache.remove(track.path) }
         }
         val f = autoPath(track) ?: return null
-        if (f.exists() && f.length() > 512) {
+        if (f.length() > 512) {
             synchronized(memCache) { memCache[track.path] = f }
             return f
         }
@@ -214,8 +216,9 @@ object Covers {
         if (!p.isNullOrBlank()) {
             val f = File(p)
             // 小于 512 字节的必然是写了一半的残图：以前只判 length>0，
-            // 这种文件会让 Coil 报错后显示默认图，反而盖住了本来可用的专辑内嵌封面
-            if (f.exists() && f.length() > 512) return f
+            // 这种文件会让 Coil 报错后显示默认图，反而盖住了本来可用的专辑内嵌封面。
+            // 同上：不存在时 length() 为 0，不必再 exists() 一次
+            if (f.length() > 512) return f
         }
         if (Build.VERSION.SDK_INT >= 29) return cached(track)
         return albumArtUri(track.albumId)

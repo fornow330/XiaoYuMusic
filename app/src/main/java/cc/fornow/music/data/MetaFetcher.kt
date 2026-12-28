@@ -19,6 +19,7 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -51,6 +52,10 @@ object MetaFetcher {
 
     /** 早退阈值：歌名 + 歌手都完全对上（60 + 26）就认定命中，不等其它源 */
     private const val EARLY_OK = 86
+
+    /** 搜索同时问几个源 / 歌词同时问几个源：全部回来就收工，不再干等满预算 */
+    private const val SEARCH_SOURCES = 6
+    private const val LYRIC_SOURCES = 3
 
     /**
      * 同一次补全里，搜索和抓歌词都会问酷狗/LRCLIB："补全"先搜元数据，紧接着又抓歌词，
@@ -129,14 +134,22 @@ object MetaFetcher {
         // 歌手未知时最高只能拿「歌名全对 60 + 时长接近 16」= 76，用 86 的阈值就永远等不到早退，
         // 每首都白等满 4.5 秒——"补全慢"有一大半是这么来的
         val earlyOk = if (artist.isBlank() || isUnknown(artist)) 76 else EARLY_OK
+        var done = 0
+        var bestScore = 0
         try {
-            while (true) {
+            // 以前只按"分数够不够早退"和"总预算到没到"结束：一首根本没搜到的歌，
+            // 六个源可能 0.4 秒就全回了空结果，剩下 4.1 秒就纯属干等——批量补全时
+            // 几百首"搜不到"的歌每首白占 4.5 秒。现在数回收了几个源，全都回完就收工
+            while (done < SEARCH_SOURCES) {
                 val left = deadline - System.currentTimeMillis()
                 if (left <= 0) break
                 val got = withTimeoutOrNull(left) { ch.receiveCatching().getOrNull() } ?: break
+                done++
                 if (got.isEmpty()) continue
                 acc += got
-                if ((acc.maxOfOrNull { it.score } ?: 0) >= earlyOk) break
+                val m = got.maxOfOrNull { it.score } ?: 0
+                if (m > bestScore) bestScore = m
+                if (bestScore >= earlyOk) break
             }
         } finally {
             // 独立作用域：这里 cancel 掉就不再等慢源，也不会拖住调用方
@@ -161,7 +174,8 @@ object MetaFetcher {
         durationSec: Long
     ): Lyrics? {
         if (title.isBlank()) return null
-        val ch = Channel<Lyrics>(Channel.UNLIMITED)
+        // 可空：抓不到也要回一个 null，好让下面知道"这个源已经答过了"
+        val ch = Channel<Lyrics?>(Channel.UNLIMITED)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         fun fire(name: String, block: () -> Lyrics?) {
@@ -172,7 +186,7 @@ object MetaFetcher {
                     Log.w(TAG, "$name lyrics fail", e)
                     null
                 }
-                if (r != null) runCatching { ch.send(r) }
+                runCatching { ch.send(r) }
             }
         }
 
@@ -181,14 +195,19 @@ object MetaFetcher {
         fire("kugou") { lyricsKugou(title, artist, durationSec) }
 
         var fallback: Lyrics? = null
+        var done = 0
         val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
         try {
-            while (true) {
+            // 同 search：三家都回完了就结束。以前抓不到歌词时 null 根本不发进 channel，
+            // 于是 receive 会一直等到 4.5 秒预算耗尽，纯文本兜底也要白等
+            while (done < LYRIC_SOURCES) {
                 val left = deadline - System.currentTimeMillis()
                 if (left <= 0) break
-                val got = withTimeoutOrNull(left) { ch.receiveCatching().getOrNull() } ?: continue
+                val res = withTimeoutOrNull(left) { ch.receiveCatching() } ?: break
+                if (res.isClosed) break
+                done++
                 // 「纯音乐，请欣赏」这类占位文本带不带时间轴都不算歌词
-                val c = got.dropPlaceholder() ?: continue
+                val c = res.getOrNull().dropPlaceholder() ?: continue
                 if (!c.synced.isNullOrBlank()) return c
                 if (fallback == null) fallback = c
             }
@@ -729,6 +748,9 @@ object MetaFetcher {
         var s = 0
         val nq = norm(qTitle)
         val nt = norm(title)
+        // 源没给歌名（或剥完括号变成空串）时，下面的 contains 会变成 "xx".contains("") == true，
+        // 白送 36 分，加上歌手 26 + 时长 16 就过了 45 分线——错的信息就是这么补进来的
+        if (nt.isEmpty()) return 0
         if (nt == nq) s += 60
         else if (nt.contains(nq) || nq.contains(nt)) s += 36
 
@@ -764,7 +786,9 @@ object MetaFetcher {
     }
 
     private fun norm(s: String): String {
-        return s.lowercase()
+        // 必须显式 Locale.ROOT：默认 Locale 下（例如土耳其语）"I".lowercase() 会变成 "ı"，
+        // 同一首歌的歌名在两边算出不同的规范形，匹配直接失效
+        return s.lowercase(Locale.ROOT)
             .replace(Regex("[（(\\[【].*?[）)\\]】]"), "")
             .replace(Regex("[\\s\\-_.,;:!?·'\"~|/\\\\+&]"), "")
     }

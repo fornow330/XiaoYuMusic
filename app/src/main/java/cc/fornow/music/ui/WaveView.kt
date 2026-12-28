@@ -90,8 +90,13 @@ class WaveView @JvmOverloads constructor(
     private var gradH = 0
     private var gradColor = 0
 
-    /** 平滑后的电平，起快落慢，避免噪点一样的抖动 */
-    private var env = 0f
+    /**
+     * 平滑后的电平，起快落慢，避免噪点一样的抖动。
+     * 每一段各一份：以前整帧共用一个 env，4 段是"接力"平滑的——后一段从上一次的
+     * 电平接着走，低段的高电平会被高段继承、高段的低电平又被拖回去，画出来四段的
+     * 起伏互相粘连，看着像一条从左往右渐变糊掉的带子，而不是同一瞬间的声纹。
+     */
+    private val envs = FloatArray(CHUNK)
 
     fun setColor(c: Int) {
         if (c == color) return
@@ -126,9 +131,11 @@ class WaveView @JvmOverloads constructor(
             val n = (to - from).coerceAtLeast(1)
             val rms = sqrt(sum.toDouble() / n) / 128.0
             val e = (rms * 3.2).coerceIn(0.0, 1.0).toFloat().pow(0.85f)
-            // 起快落慢：鼓点立刻冒头，收尾慢慢回落，像真的电平表
-            env = if (e > env) e else env * 0.72f + e * 0.28f
-            vals[c] = env
+            // 起快落慢：鼓点立刻冒头，收尾慢慢回落，像真的电平表；每段各自平滑
+            val prev = envs[c]
+            val sm = if (e > prev) e else prev * 0.72f + e * 0.28f
+            envs[c] = sm
+            vals[c] = sm
         }
         post {
             System.arraycopy(history, CHUNK, history, 0, POINTS - CHUNK)
@@ -176,7 +183,7 @@ class WaveView @JvmOverloads constructor(
             fftPeak.fill(0f)
             histFilled = false
             fftFilled = false
-            env = 0f
+            envs.fill(0f)
             invalidate()
         }
     }
