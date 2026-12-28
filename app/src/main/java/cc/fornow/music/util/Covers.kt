@@ -41,6 +41,30 @@ object Covers {
     private val failCount = HashMap<String, Int>()
     private const val MAX_FAIL_RETRY = 2
     private val waiters = HashMap<String, MutableList<(File?) -> Unit>>()
+    /**
+     * 封面文件长度校验的短窗缓存。
+     * cached()/source() 在列表每一行 onBind 里都会走一次 length()，而它是一次 stat 系统调用：
+     * 快速滑动时一帧几十行就是几十次 stat。文件刚校验过 >512 字节的，
+     * [LEN_TTL_MS] 内直接放行不再 stat；sweep 删文件后最多一个窗口内会拿到失效路径，
+     * Coil 解码失败会走 error 占位图，下一次校验即自愈。
+     */
+    private val lenOk = HashMap<String, Long>()
+    private const val LEN_TTL_MS = 10_000L
+
+    private fun alive(f: File): Boolean {
+        val now = System.currentTimeMillis()
+        synchronized(lenOk) {
+            val t = lenOk[f.path]
+            if (t != null && now - t < LEN_TTL_MS) return true
+        }
+        val ok = f.length() > 512
+        synchronized(lenOk) {
+            if (ok) lenOk[f.path] = now else lenOk.remove(f.path)
+            if (lenOk.size > 1024) lenOk.clear()
+        }
+        return ok
+    }
+
     private val memCache = object : LinkedHashMap<String, File>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, File>?): Boolean =
             size > 200
@@ -52,8 +76,12 @@ object Covers {
     fun init(ctx: Context) {
         dir = File(ctx.filesDir, "covers").apply { runCatching { mkdirs() } }
         // 抽出来的内嵌封面是按歌累积的，删歌后没人回收就会一直涨。
-        // 启动时在后台按数量封顶（留最新的 1000 张），不必反查每首歌还在不在
-        runCatching { exec.execute { sweep() } }
+        // 启动时在后台按数量封顶（留最新的 1000 张），不必反查每首歌还在不在。
+        // 单独开线程：以前挂在封面抽取的单线程队列上，几千个文件列目录+按时间排序
+        // 会把首屏几百行的封面抽取全部排在它后面
+        runCatching {
+            Thread({ runCatching { sweep() } }, "cover-sweep").apply { isDaemon = true }.start()
+        }
     }
 
     private fun sweep() {
@@ -98,11 +126,11 @@ object Covers {
             // 封面永久停在默认图上，除非清数据。这里按长度验一次并踢掉坏的。
             // 只判长度、不另外 exists()：文件不存在时 length() 就是 0，一个条件够了，
             // 列表 onBind 每一行都要走这里，少一次系统调用
-            if (hit.length() > 512) return hit
+            if (alive(hit)) return hit
             synchronized(memCache) { memCache.remove(track.path) }
         }
         val f = autoPath(track) ?: return null
-        if (f.length() > 512) {
+        if (alive(f)) {
             synchronized(memCache) { memCache[track.path] = f }
             return f
         }
@@ -218,7 +246,7 @@ object Covers {
             // 小于 512 字节的必然是写了一半的残图：以前只判 length>0，
             // 这种文件会让 Coil 报错后显示默认图，反而盖住了本来可用的专辑内嵌封面。
             // 同上：不存在时 length() 为 0，不必再 exists() 一次
-            if (f.length() > 512) return f
+            if (alive(f)) return f
         }
         if (Build.VERSION.SDK_INT >= 29) return cached(track)
         return albumArtUri(track.albumId)

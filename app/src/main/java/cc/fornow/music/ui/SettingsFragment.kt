@@ -368,6 +368,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     private fun rescan() {
         if (!isAdded || scanning) return
+        // 用户可能刚改完最短时长/排除词就点了「重新扫描」，而这一下并不离开页面，
+        // onPause 不会触发，表单没落盘的话扫描用的还是旧条件——改完规则点扫描像没生效。
+        // 这里先按表单落一次（正则/时长写错时 saveFilters 自己会 toast 并返回 false）
+        if (!saveFilters()) return
         scanning = true
         val appCtx = requireContext().applicationContext
         libInfo.text = "正在扫描…"
