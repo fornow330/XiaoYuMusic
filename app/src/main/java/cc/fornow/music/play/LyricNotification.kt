@@ -167,8 +167,22 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
                     BitmapFactory.Options().apply { inSampleSize = scale }
                 )
             }
-            is android.net.Uri -> ctx.contentResolver.openInputStream(src)?.use { input ->
-                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = 2 })
+            // 同 Skin：content:// 的封面可能几千像素，固定 2 倍降采样后仍是一张上千万像素的位图，
+            // 塞进通知大图纯属浪费内存（还可能 OOM）。先读图头，再按 512px 目标选采样倍数
+            is android.net.Uri -> {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(src)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                if (bounds.outWidth <= 0) return@runCatching null
+                var uriScale = 1
+                while (bounds.outWidth / uriScale > 512) uriScale *= 2
+                ctx.contentResolver.openInputStream(src)?.use { input ->
+                    BitmapFactory.decodeStream(
+                        input, null,
+                        BitmapFactory.Options().apply { inSampleSize = uriScale }
+                    )
+                }
             }
             else -> null
         }
@@ -176,13 +190,20 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
 
     private fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
+        // 通知每 800ms 就会重建一次，getNotificationChannel 是跨进程调用：
+        // 建过一次就记下来，别每轮都去问一遍系统
+        if (channelReady) return
         val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (mgr.getNotificationChannel(CHANNEL) != null) return
+        if (mgr.getNotificationChannel(CHANNEL) != null) {
+            channelReady = true
+            return
+        }
         val ch = NotificationChannel(CHANNEL, "歌词通知", NotificationManager.IMPORTANCE_LOW).apply {
             setShowBadge(false)
             description = "在通知栏显示当前播放的歌词行"
         }
         mgr.createNotificationChannel(ch)
+        channelReady = true
     }
 
     companion object {
@@ -195,6 +216,9 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
         private var coverCache: Bitmap? = null
         /** 已经排队在后台解的封面键，避免每 800ms 重复排队 */
         private val coverPending = java.util.Collections.synchronizedSet(HashSet<String>())
+        /** 通知渠道已确认存在，避免每条通知重建都做一次跨进程查询 */
+        @Volatile
+        private var channelReady = false
     }
 }
 

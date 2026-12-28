@@ -48,6 +48,13 @@ class MainActivity : AppCompatActivity() {
     private var miniBound = false
     private var miniCoverKey: String? = null
 
+    /**
+     * 主题色跟随封面用的键。以前列表页的主色只在 onResume 重染：
+     * 停在歌曲列表时从通知栏或耳机线控切歌，底部导航、选中项、播放按钮全是上一首的颜色，
+     * 必须切走再回来才更新。现在切歌就同步一次。
+     */
+    private var themeKey: String? = null
+
     private companion object {
         const val KEY_TAB = "tab"
     }
@@ -325,6 +332,26 @@ class MainActivity : AppCompatActivity() {
         miniPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         val songs = supportFragmentManager.findFragmentByTag("f0")
         if (songs is SongsFragment) songs.highlightPlaying(track.path)
+        syncTheme(track)
+    }
+
+    /**
+     * 全 App 主色跟随当前封面的主色。
+     * 播放页自己算完后会写进 Themer，这里只补「播放页不在前台时切歌」的那一半：
+     * 后台算一次主色（命中播放页/通知栏已算好的缓存就不再解码），变了才重染当前界面。
+     */
+    private fun syncTheme(t: cc.fornow.music.data.Track?) {
+        val key = t?.let { it.path + "|" + it.meta?.coverPath.orEmpty() + "|" + it.albumId }
+        if (key == themeKey) return
+        themeKey = key
+        if (t == null) return
+        val appCtx = applicationContext
+        App.scope.launch {
+            val c = cc.fornow.music.util.Skin.accentFor(appCtx, t)
+            if (c == cc.fornow.music.util.Themer.accent) return@launch
+            cc.fornow.music.util.Themer.set(appCtx, c)
+            runOnUiThread { if (!isFinishing && !isDestroyed) applyAccent() }
+        }
     }
 
     override fun onStart() {

@@ -93,9 +93,23 @@ object Skin {
                         BitmapFactory.Options().apply { inSampleSize = scale }
                     )
                 }
-                is Uri -> ctx.contentResolver.openInputStream(src)?.use { input ->
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                    BitmapFactory.decodeStream(input, null, opts)
+                // content:// 的曲子（媒体库里的文件）封面可能三四千像素，以前固定按 4 倍降采样，
+                // 4000px 的图降完还有 1000px（约 4MB 位图），只是算个主色完全没必要。
+                // 这里先只读图头拿尺寸，再按目标 96px 选 2 的幂次，开两次流是 content URI 的常态代价
+                is Uri -> {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    ctx.contentResolver.openInputStream(src)?.use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    }
+                    if (bounds.outWidth <= 0) return null
+                    var uriScale = 1
+                    while (bounds.outWidth / uriScale > 96) uriScale *= 2
+                    ctx.contentResolver.openInputStream(src)?.use { input ->
+                        BitmapFactory.decodeStream(
+                            input, null,
+                            BitmapFactory.Options().apply { inSampleSize = uriScale }
+                        )
+                    }
                 }
                 else -> null
             }
