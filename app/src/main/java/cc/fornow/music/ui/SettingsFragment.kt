@@ -378,6 +378,16 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) { Library.scan(appCtx, App.settings) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 同 MainActivity：权限被收回/卷被卸载时查询会抛异常，以前会直接崩，
+                // 而且 libInfo 永远停在「正在扫描…」
+                // 崩在 requireContext 上就白改了：页面可能已经 detached
+                val c = context
+                if (::libInfo.isInitialized) libInfo.text = "扫描失败：${e.message ?: "未知错误"}"
+                if (c != null) Dialogs.toast(c, "扫描失败：${e.message ?: "未知错误"}")
+                return@launch
             } finally {
                 scanning = false
             }

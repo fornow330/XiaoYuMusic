@@ -3,6 +3,8 @@ package cc.fornow.music.play
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -90,10 +92,23 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
-    /** 歌词行变了：让系统重建前台通知（走公开的 onUpdateNotification，不自己 notify） */
+    /**
+     * 歌词行变了：让系统重建前台通知（走公开的 onUpdateNotification，不自己 notify）。
+     *
+     * Media3 的 onUpdateNotification 必须主线程调用。调用方不止 LyricTicker（主线程 Handler），
+     * 还有通知大图的后台解码回调；在 IO 线程直接调会被 runCatching 静默吞掉，
+     * 表现为「只有第一首有封面，之后换的歌大图一直不出现」。这里统一派发到主线程。
+     */
     fun refreshNotification() {
         val s = mediaSession ?: return
-        runCatching { onUpdateNotification(s) }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runCatching { onUpdateNotification(s) }
+        } else {
+            mainHandler.post {
+                // 期间服务可能已销毁，重新取一次
+                mediaSession?.let { runCatching { onUpdateNotification(it) } }
+            }
+        }
     }
 
     /** 设置里切换「通知栏歌词」后立刻生效，不用重启服务 */
@@ -130,6 +145,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        private val mainHandler = Handler(Looper.getMainLooper())
+
         const val ACTION_LIKE = "cc.fornow.music.LIKE"
 
         @Volatile

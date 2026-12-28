@@ -258,6 +258,14 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) { Library.scan(applicationContext, App.settings) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 权限被收回、存储卷被卸载时 MediaStore 查询会抛异常。
+                // 以前只有 finally，异常直接冒到 lifecycleScope 的默认处理器，应用当场崩；
+                // 这里吞成一条提示，用户还能自己去设置里重新授权
+                Dialogs.toast(this@MainActivity, "扫描失败：${e.message ?: "未知错误"}")
+                return@launch
             } finally {
                 scanningLibrary = false
             }

@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.82
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.82
+极简安卓本地音乐播放器。当前版本 v0.5.83
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.83
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1028,6 +1028,10 @@ P
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
 
+## v0.5.83（2026-12-28）
+
+- 通知栏歌词大图从第二首起不出现：`PlaybackService.refreshNotification()` 直接调 Media3 的 `onUpdateNotification`，而这个方法必须主线程调用；调用方里有通知大图的后台解码回调（`LyricNotificationProvider.coverBitmap` 在 IO 线程解完图要刷新一次通知），那一次被 `runCatching` 静默吞掉。现在非主线程统一 `mainHandler.post` 派发，并在 post 里重新取一次 session 防服务已销毁
+- 扫描媒体库异常直接把应用崩掉：`MainActivity.rescanLibrary` 与设置页 `rescan` 都只有 `finally` 没有 `catch`，权限被收回/存储卷被卸载时 MediaStore 查询抛出的异常会冒到 `lifecycleScope` 的默认处理器；现在吞成一条「扫描失败：…」，设置页也不会再卡在「正在扫描…」，且取提示文案时用 `context` 而不用 `requireContext()`（页面已 detached 时后者会再抛一次）
 ## v0.5.82（2026-12-28）
 
 - 清除单曲补充信息时回收联网封面文件：`MetaStore.remove` 只把 meta 置空，私有目录里那张 `md5_时间戳.jpg` 没人再引用；而 `sweep()` 只认 `auto_` 前缀（本地内嵌抽出来的那批），这类文件永远回收不到，清一次就永久多留一张。新增 `Covers.discard(path)`，只删 covers 目录内确已存在的文件（按 canonicalPath 前缀校验，防越界），同时清掉 `memCache`/`lenOk` 里的旧条目；「歌词归零导致整条删除」和「手动修改判空整条删除」两处都接上了
