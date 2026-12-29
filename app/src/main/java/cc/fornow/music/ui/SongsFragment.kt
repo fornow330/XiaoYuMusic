@@ -403,7 +403,20 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         // 必须和 searchKey 用同一个 Locale.ROOT：一边跟系统 Locale 转、一边按 ROOT 转，
         // 土耳其语这类 Locale 下 "I" 会被转成 "ı"，索引里却是 "i"，搜索直接什么都搜不到
         val qLower = q.lowercase(java.util.Locale.ROOT)
-        shown = if (q.isEmpty()) base else base.filter { it.searchKey.contains(qLower) }
+        // 空格分隔的多个词按"全部命中"处理：「周杰伦 晴天」能收窄到那一首，
+        // 以前整串（含空格）当子串比，几乎什么都搜不到
+        val tokens = qLower.split(' ').filter { it.isNotEmpty() }
+        shown = when {
+            tokens.isEmpty() -> base
+            tokens.size == 1 -> base.filter { it.searchKey.contains(tokens[0]) }
+            else -> base.filter { t ->
+                var hit = true
+                for (i in tokens.indices) {
+                    if (!t.searchKey.contains(tokens[i])) { hit = false; break }
+                }
+                hit
+            }
+        }
         if (selecting) {
             val alive = shown.mapTo(HashSet()) { it.path }
             selected.retainAll(alive)

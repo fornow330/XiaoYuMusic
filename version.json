@@ -1,8 +1,9 @@
 {
-  "versionCode": 137,
-  "versionName": "0.5.104",
+  "versionCode": 138,
+  "versionName": "0.5.105",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增：文件夹页右上「批量」，可一键全选（白名单全部保留/黑名单全部屏蔽）、全部取消、反转选择"
+    "新增：搜索支持多个关键词（空格分开，全部命中），如「周杰伦 晴天」",
+    "修复：联网补全时用候选值直接查歌词，候选缺歌名/歌手时会查空；单曲抓歌词也把兜底的「未知专辑」当成了筛选条件"
   ]
 }

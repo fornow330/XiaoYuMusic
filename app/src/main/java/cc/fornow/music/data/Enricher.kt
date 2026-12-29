@@ -95,8 +95,13 @@ object Enricher {
 
     /** 只补歌词，不动其它字段（播放页「联网获取歌词」用） */
     suspend fun fetchLyrics(track: Track): Boolean = withContext(Dispatchers.IO) {
+        // album 和 autoEnrich 一样只用真值：displayAlbum 在没有专辑时会兜底成「未知专辑」，
+        // 拿它去过滤音源，lrclib 那边直接命中不了
+        val album = track.meta?.album?.takeIf { it.isNotBlank() }
+            ?: track.album.takeIf { !isUnknown(it) }
+            ?: ""
         val l = MetaFetcher.lyrics(
-            track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
+            track.displayTitle, track.displayArtist, album, track.duration / 1000
         ) ?: return@withContext false
         val text = l.synced?.ifBlank { null } ?: l.plain?.ifBlank { null } ?: return@withContext false
         val old = track.meta?.copy() ?: MetaOverride()
@@ -139,9 +144,16 @@ object Enricher {
                 val coverJob = c.artworkUrl?.takeIf { it.isNotBlank() }?.let { url ->
                     async(Dispatchers.IO) { fetchCover(ctx, track, url) }
                 }
+                // 查询用落库后的值：有些源只回歌名不回歌手、或反过来，
+                // 直接把 c.title/c.artist 丢给音源，空的那一项等于让搜索必然落空
+                // MetaOverride 的三个字段都是可空的：空的那一项回落到本地解析出来的名字，
+                // 否则 curl 出来的查询词会缺一半（title 为空时 MetaFetcher 直接不查）
+                val qTitle = o.title?.takeIf { it.isNotBlank() } ?: track.displayTitle
+                val qArtist = o.artist?.takeIf { it.isNotBlank() } ?: track.displayArtist
+                val qAlbum = o.album.orEmpty().takeIf { !isUnknown(it) } ?: ""
                 val lyricJob = if (o.lyrics.isNullOrBlank()) {
                     async(Dispatchers.IO) {
-                        MetaFetcher.lyrics(c.title, c.artist, c.album, track.duration / 1000)
+                        MetaFetcher.lyrics(qTitle, qArtist, qAlbum, track.duration / 1000)
                     }
                 } else {
                     null
