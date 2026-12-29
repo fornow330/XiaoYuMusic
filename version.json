@@ -1,9 +1,9 @@
 {
-  "versionCode": 122,
-  "versionName": "0.5.89",
+  "versionCode": 123,
+  "versionName": "0.5.90",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "批量补全里的「停止」以前点了还不真停，现在立即中断剩余识别",
-    "清理失效收藏后，列表星标不再残留「已收藏」"
+    "多选时同时切歌，行的勾选状态有时不刷新（「✓」和半透明要滚出去再滚回来才出现）",
+    "文件夹页每刷一次都给每个目录重新分配三个点击监听器，改成只在建行时挂一次"
   ]
 }

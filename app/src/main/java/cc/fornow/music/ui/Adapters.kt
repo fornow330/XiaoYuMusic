@@ -176,24 +176,30 @@ class TrackAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
         val t = items[position]
-        if (payloads.isNotEmpty() && payloads[0] == PAYLOAD_PLAYING) {
-            // 只更新"是不是这一首在播"相关的两处，其它内容（封面/标题/收藏前缀）都不动
-            holder.title.setTextColor(
-                if (t.path == playingPath) Themer.accent else 0xFFF1F1F4.toInt()
-            )
-            holder.playingBar.visibility =
-                if (t.path == playingPath && !selectionMode) View.VISIBLE else View.INVISIBLE
-            return
-        }
-        if (payloads.isNotEmpty() && payloads[0] == PAYLOAD_SELECT) {
-            // 同上下面的整行绑定，勾选会影响的三处：右侧「✓/时长」、整行透明度、「⋮」按钮
-            val checked = selectionMode && selected.contains(t.path)
-            holder.duration.text = if (checked) "✓" else fmtTime(t.duration)
-            holder.duration.setTextColor(
-                if (checked) Themer.accent else 0xFF83838E.toInt()
-            )
-            holder.itemView.alpha = if (checked) 0.6f else 1f
-            holder.more.visibility = if (selectionMode) View.GONE else View.VISIBLE
+        // 同一行在同一帧里被要求刷两次时（比如多选模式下正好切歌），RecyclerView 会把
+        // 两个 payload 合到一个 list 里一起送过来。以前只认 payloads[0]，
+        // 另一件事就被整个跳过：勾了行却看不到「✓」、透明度也没变，得滚出去再滚回来才对
+        val hasPlaying = payloads.contains(PAYLOAD_PLAYING)
+        val hasSelect = payloads.contains(PAYLOAD_SELECT)
+        if (payloads.isNotEmpty() && (hasPlaying || hasSelect)) {
+            if (hasPlaying) {
+                // 只更新"是不是这一首在播"相关的两处，其它内容（封面/标题/收藏前缀）都不动
+                holder.title.setTextColor(
+                    if (t.path == playingPath) Themer.accent else 0xFFF1F1F4.toInt()
+                )
+                holder.playingBar.visibility =
+                    if (t.path == playingPath && !selectionMode) View.VISIBLE else View.INVISIBLE
+            }
+            if (hasSelect) {
+                // 同下面的整行绑定，勾选会影响的三处：右侧「✓/时长」、整行透明度、「⋮」按钮
+                val checked = selectionMode && selected.contains(t.path)
+                holder.duration.text = if (checked) "✓" else fmtTime(t.duration)
+                holder.duration.setTextColor(
+                    if (checked) Themer.accent else 0xFF83838E.toInt()
+                )
+                holder.itemView.alpha = if (checked) 0.6f else 1f
+                holder.more.visibility = if (selectionMode) View.GONE else View.VISIBLE
+            }
             return
         }
         val fav = Collect.isFavorite(t.path)
@@ -306,24 +312,30 @@ class FolderAdapter(
         holder.action.setTextColor(
             if (f.selected) Themer.accent else 0xFF83838E.toInt()
         )
-        holder.itemView.setOnClickListener {
-            val i = holder.bindingAdapterPosition
-            if (i != RecyclerView.NO_POSITION) onToggle(i)
-        }
-        holder.action.setOnClickListener {
-            val i = holder.bindingAdapterPosition
-            if (i != RecyclerView.NO_POSITION) onToggle(i)
-        }
-        holder.itemView.setOnLongClickListener { v ->
-            val i = holder.bindingAdapterPosition
-            if (i != RecyclerView.NO_POSITION) onLongPress(i, v)
-            true
-        }
     }
 
-    class VH(v: View) : RecyclerView.ViewHolder(v) {
+    /**
+     * 监听器在持有者创建时挂一次，位置现取 bindingAdapterPosition。
+     * 以前挂在 onBindViewHolder 里：文件夹页一次刷新就是每个目录重新 new 三个 lambda
+     * 再 set 三遍监听器，和 TrackAdapter 里已经改掉的做法不一致。
+     */
+    inner class VH(v: View) : RecyclerView.ViewHolder(v) {
         val name: TextView = v.findViewById(R.id.name)
         val detail: TextView = v.findViewById(R.id.detail)
         val action: TextView = v.findViewById(R.id.action)
+
+        init {
+            val click = View.OnClickListener {
+                val i = bindingAdapterPosition
+                if (i != RecyclerView.NO_POSITION) onToggle(i)
+            }
+            v.setOnClickListener(click)
+            action.setOnClickListener(click)
+            v.setOnLongClickListener { view ->
+                val i = bindingAdapterPosition
+                if (i != RecyclerView.NO_POSITION) onLongPress(i, view)
+                true
+            }
+        }
     }
 }

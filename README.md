@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.89
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.89
+极简安卓本地音乐播放器。当前版本 v0.5.90
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.90
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1028,6 +1028,10 @@ P
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
 
+## v0.5.90（2026-12-29）
+
+- **多选时切歌，勾选状态不刷新**：同一行在同一帧被要求刷两次（多选模式下正好切歌）时，RecyclerView 会把两个 payload 合成一个 list 一起送来，而 `onBindViewHolder` 只认 `payloads[0]`，另一件事被整个跳过——勾了行看不到「✓」、整行也没变半透明，得滚出去再滚回来才对。现在两个 payload 都处理
+- **文件夹页每绑一行都新分配三个监听器**：`FolderAdapter` 在 `onBindViewHolder` 里 new 两个点击 lambda + 一个长按 lambda 再 set 三遍，每次刷新整个文件夹列表都是几百份临时对象。改成在 `VH.init` 里挂一次，位置现取 `bindingAdapterPosition`（和 `TrackAdapter` 的做法一致）
 ## v0.5.89（2026-12-29）
 
 - **批量补全的「停止」按了不停**：识别无名歌那段用的是 `forEach` + `return@forEach`，那只是跳过当前这一首，后面几十首照样一首首去多源联网识别（每首 4.5 秒预算），框上一直写着"正在识别"，实际停不下来。改成可以 `break` 的 for
