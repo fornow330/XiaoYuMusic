@@ -291,7 +291,13 @@ object Collect {
                 }
             }
         }
-        if (removed > 0) scheduleSave()
+        // 收藏变了就必须换一份无锁快照：favSnap 是列表每绑一行读的那个，
+        // 不同步的话已经清掉的路径在界面上还显示成"已收藏"，点一下星标反而
+        // 又把它写回 favorites，清理等于白做
+        if (removed > 0) {
+            favSnap = HashSet(favorites)
+            scheduleSave()
+        }
         return removed
     }
 

@@ -1,9 +1,9 @@
 {
-  "versionCode": 121,
-  "versionName": "0.5.88",
+  "versionCode": 122,
+  "versionName": "0.5.89",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "波形页在部分机型上会每半秒重建一次无效的音频效果器，改成失败后退避 15 秒再试",
-    "文件名线索不再覆盖已经补全好的歌名（MediaStore 标题与补全一致时曾被当成弱线索）"
+    "批量补全里的「停止」以前点了还不真停，现在立即中断剩余识别",
+    "清理失效收藏后，列表星标不再残留「已收藏」"
   ]
 }

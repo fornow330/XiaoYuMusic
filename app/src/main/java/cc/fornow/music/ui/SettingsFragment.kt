@@ -696,10 +696,13 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                         if (dlg.isShowing) dlg.setMessage("0 / $total\n先识别 ${nameless.size} 首没有名字的歌…")
                     }
                     withContext(Dispatchers.IO) {
-                        nameless.forEach { t ->
-                            if (stopEnrich) return@forEach
+                        // 这里必须用可以 break 的 for：以前是 forEach + return@forEach，
+                        // 那只是跳过当前这一首，点了「停止」后面几十首照样一首首去联网识别，
+                        // 每首最长 4.5 秒预算，框上写着"正在识别"，实际停不下来
+                        for (t in nameless) {
+                            if (stopEnrich) break
                             val m = runCatching { cc.fornow.music.data.Identifier.identify(t) }.getOrNull()
-                                ?: return@forEach
+                                ?: continue
                             if (Enricher.apply(appCtx, t, m.candidate)) {
                                 okC.incrementAndGet()
                                 // 已经识别并落库了：从补全队列里拿掉，否则下一阶段会用同一首
