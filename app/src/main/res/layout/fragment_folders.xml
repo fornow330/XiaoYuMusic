@@ -25,6 +25,17 @@
             android:textSize="11.5sp" />
 
         <TextView
+            android:id="@+id/batchBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:padding="8dp"
+            android:text="批量"
+            android:tag="accent_text"
+            android:textColor="@color/accent"
+            android:textSize="12sp" />
+
+        <TextView
             android:id="@+id/modeBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

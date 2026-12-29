@@ -1,8 +1,8 @@
 {
-  "versionCode": 136,
-  "versionName": "0.5.103",
+  "versionCode": 137,
+  "versionName": "0.5.104",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增：歌曲页筛选里加了「最近播放」，按最近听的在最上面排，可一键清空"
+    "新增：文件夹页右上「批量」，可一键全选（白名单全部保留/黑名单全部屏蔽）、全部取消、反转选择"
   ]
 }

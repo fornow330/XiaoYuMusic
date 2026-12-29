@@ -20,12 +20,15 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
     private lateinit var list: RecyclerView
     private lateinit var hint: TextView
     private lateinit var modeBtn: TextView
+    private lateinit var batchBtn: TextView
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         list = view.findViewById(R.id.list)
         hint = view.findViewById(R.id.hint)
         modeBtn = view.findViewById(R.id.modeBtn)
+        batchBtn = view.findViewById(R.id.batchBtn)
+        batchBtn.setOnClickListener { batchMenu() }
 
         adapter = FolderAdapter(
             onToggle = { index -> toggle(index) },
@@ -87,6 +90,50 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         }
         modeBtn.text = if (s.onlySelectedFolders) "白名单" else "黑名单"
         adapter.submit(Library.folders, s.onlySelectedFolders)
+    }
+
+    /**
+     * 批量改文件夹规则。
+     * 白名单模式下一个目录一个目录点太慢（尤其第一次用、几十个目录时），
+     * 这里给三个动作：全选（白名单=全部保留 / 黑名单=全部屏蔽）、全部取消、反转。
+     * 只认当前列表里真实存在的目录，避免把早就删掉的旧路径一起写进设置。
+     */
+    private fun batchMenu() {
+        val white = App.settings.onlySelectedFolders
+        val all = Library.folders.map { it.path }
+        val popup = android.widget.PopupMenu(requireContext(), batchBtn)
+        popup.menu.add(0, 1, 0, if (white) "全部保留（${all.size} 个）" else "全部屏蔽（${all.size} 个）")
+        popup.menu.add(0, 2, 1, "全部取消")
+        popup.menu.add(0, 3, 2, "反转选择")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> {
+                    applyBatch(all)
+                    Dialogs.toast(
+                        requireContext(),
+                        if (white) "已保留全部 ${all.size} 个文件夹" else "已屏蔽全部 ${all.size} 个文件夹"
+                    )
+                }
+                2 -> {
+                    applyBatch(emptyList())
+                    Dialogs.toast(requireContext(), "已清空文件夹规则")
+                }
+                3 -> {
+                    val cur = if (white) App.settings.includedFolders else App.settings.excludedFolders
+                    applyBatch(all.filter { it !in cur })
+                    Dialogs.toast(requireContext(), "已反转选择：${all.count { it !in cur }} 个")
+                }
+            }
+            true
+        }
+        runCatching { popup.show() }
+    }
+
+    private fun applyBatch(paths: List<String>) {
+        val s = App.settings
+        val set = paths.toMutableSet()
+        if (s.onlySelectedFolders) s.includedFolders = set else s.excludedFolders = set
+        rescan()
     }
 
     /** 长按文件夹：直接按这个目录建队列播放，或整目录收进播放列表 */
