@@ -94,6 +94,14 @@ class PlayerActivity : AppCompatActivity() {
     /** 拾音波形的数据源：只在波形页可见且拿到麦克风权限时才建立 */
     private var visualizer: android.media.audiofx.Visualizer? = null
     private var visualizerSession = -1
+    /**
+     * 上次挂 Visualizer 失败的时刻（0 = 没失败过）。
+     * 有的 ROM 直接禁用 AudioEffect：以前失败后 visualizer 还是 null、session 还是旧值，
+     * ticker 每 500ms 就重新 new 一个 Visualizer 再抛一次异常 —— 波形页挂着不动也在
+     * 一直建对象 + 刷日志。失败后退避一段时间再来。
+     */
+    private var visualizerFailAt = 0L
+    private val VISUALIZER_RETRY_MS = 15_000L
     /** 合并页标题上次的文本，避免每次进度刷新都 setText */
     private var mixTitleText: String? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -179,6 +187,10 @@ class PlayerActivity : AppCompatActivity() {
     private fun maybeRebindVisualizer() {
         if (!inited || currentPage() != Page.MIX) return
         if (visualizer == null || visualizerSession > 0) return
+        // 刚失败过就别每 tick 重建：不支持 AudioEffect 的机器上这一步只会一路抛异常
+        if (visualizerFailAt > 0 &&
+            android.os.SystemClock.uptimeMillis() - visualizerFailAt < VISUALIZER_RETRY_MS
+        ) return
         val now = runCatching { PlayerHub.exoOrNull?.audioSessionId ?: 0 }.getOrDefault(0)
         if (now > 0) {
             releaseVisualizer()
@@ -468,6 +480,9 @@ class PlayerActivity : AppCompatActivity() {
     private val rebindVisualizer = Runnable {
         if (isFinishing || isDestroyed) return@Runnable
         if (!inited || currentPage() != Page.MIX) return@Runnable
+        if (visualizerFailAt > 0 &&
+            android.os.SystemClock.uptimeMillis() - visualizerFailAt < VISUALIZER_RETRY_MS
+        ) return@Runnable
         val now = runCatching { PlayerHub.player(this).audioSessionId }.getOrDefault(0)
         if (now > 0 && now != visualizerSession) {
             releaseVisualizer()
@@ -512,9 +527,11 @@ class PlayerActivity : AppCompatActivity() {
             v.enabled = true
             visualizer = v
             visualizerSession = sid
+            visualizerFailAt = 0L
             waveHint.visibility = View.GONE
         }.onFailure {
-            // 部分 ROM 会直接拒绝：如实提示，不要装成"已开启"
+            // 部分 ROM 会直接拒绝：如实提示，不要装成"已开启"，也别马上重试
+            visualizerFailAt = android.os.SystemClock.uptimeMillis()
             waveHint.text = "这台设备不支持读取音频波形（${it.javaClass.simpleName}）"
             waveHint.visibility = View.VISIBLE
         }

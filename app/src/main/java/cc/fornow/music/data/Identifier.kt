@@ -424,12 +424,14 @@ object Identifier {
             }
         }
         if (old.source == "手动") return
-        val base = track.fileName.substringBeforeLast('.')
         var changed = false
         // 只有"现在的歌名等于文件名/未知/空"时才用解析结果替换，
-        // 文件标签里写好的真歌名不能被文件名盖掉
+        // 文件标签里写好的真歌名不能被文件名盖掉。
+        // 这里不能拿 track.title（MediaStore 的标题）当"弱"的依据：写完标签/补全之后
+        // MediaStore 的标题会和真歌名一致，一旦把它算成弱，文件名里的噪声版本就会
+        // 反过来覆盖掉刚补全好的名字
         val titleIsWeak = old.title.isNullOrBlank() || isUnknown(old.title) ||
-            sameText(old.title, base) || sameText(old.title, track.title)
+            sameText(old.title, baseName)
         if (titleIsWeak && info.title.isNotBlank() && !sameText(info.title, old.title ?: "")) {
             old.title = info.title
             changed = true

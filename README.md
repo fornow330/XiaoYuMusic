@@ -1,7 +1,7 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.87
-包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.87
+极简安卓本地音乐播放器。当前版本 v0.5.88
+包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.88
 
 ## 更新（v0.1.0 新增版本更新）
 
@@ -1028,6 +1028,10 @@ P
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
 
+## v0.5.88（2026-12-28）
+
+- **波形页在禁用 AudioEffect 的机型上每 500ms 空转一次**：`attachVisualizer` 失败时只弹一句提示，`visualizer` 仍是 null、`visualizerSession` 还是旧值，于是 `maybeRebindVisualizer` 每个 tick 都重新 `new Visualizer(...)` 再抛一次异常——波形页停在那里不动也在持续建对象、刷日志。现在记下失败时刻，15 秒内不再重试
+- **文件名线索会盖掉刚补全好的歌名**：`applyFileNameHint` 把「meta 里的歌名 == MediaStore 的标题」也算成"弱线索"。写完标签或补全之后 MediaStore 标题本来就会和真歌名一致，于是文件名里的噪声版本（`01. xx - xx (320k)`）反过来覆盖掉补全结果。现在只认「等于文件名」这一种弱线索
 ## v0.5.87（2026-12-28）
 
 - **「重新获取歌词」会抹掉已校准的偏移**：`Dialogs.fetchLyrics` 与 `Enricher.fetchLyrics` 都是无条件 `lyrOffsetMs = 0`。用户辛苦对齐好偏移之后，手滑点一下「重新获取」、抓回来的是同一份词，校准照样没了。现在只有歌词文本真的变了才清偏移
