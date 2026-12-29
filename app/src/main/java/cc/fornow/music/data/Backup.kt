@@ -176,7 +176,11 @@ object Backup {
         MetaStore.flush()
         // 换了一整套记录，回放增益的缓存也可能对应旧文件，清掉重算
         ReplayGain.clear()
-        Library.refreshMeta()
+        // 把新记录绑回曲库里的每个 Track 实例，再按新设置一次性重算过滤/排序/文件夹。
+        // 以前 refreshMeta() 与 rebuild() 连着调：两次全表 pass、两次 buildFolders，
+        // 几千首时恢复要多花几百毫秒，而它们的产物是同一个
+        val bound = MetaStore.all()
+        Library.allTracks.forEach { it.meta = bound[it.path] }
         Library.rebuild(s)
         // 这几项是"播放器实例状态"，只把设置写进去不会动到正在跑的播放器：
         // 以前恢复完备份，播放速度还是旧值、均衡器还是旧曲线、回放增益开关也要重启才生效，

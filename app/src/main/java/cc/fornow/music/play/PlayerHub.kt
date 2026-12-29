@@ -36,12 +36,25 @@ object PlayerHub {
     var rgGain: Float = 1f
         private set
 
+    /** 上次真正写进播放器的音量与对应的播放器实例（见 applyVolume） */
+    private var volApplied = -1f
+    private var volOwner: ExoPlayer? = null
+
     /** 统一音量入口：factor 是"淡入淡出/渐弱"的相对量，rgGain 是曲子固有增益 */
     fun applyVolume(factor: Float) {
         val want = (factor * rgGain).coerceAtLeast(0f)
         // volume 只能表达 0~1，正增益（factor>1，比如 ReplayGain 的 +6dB）以前被这里
         // 的 coerceIn 静默吃掉，"回放增益"实际只降不升。超出的部分交给会话级增益
-        exo?.volume = want.coerceIn(0f, 1f)
+        val v = want.coerceIn(0f, 1f)
+        val p = exo
+        // 淡入淡出每 120ms 调一次，而歌中间那段增益恒为 1：以前每拍都往 ExoPlayer 写一次
+        // 一模一样的 volume（内部会走一遍音量变更并通知事件）。数值没变、播放器也没换就不写。
+        // 播放器被重建时 volume 会回到 1，所以还要比实例，不能只看数值
+        if (p !== volOwner || v != volApplied) {
+            volOwner = p
+            volApplied = v
+            p?.volume = v
+        }
         RgBoost.setGain(want)
     }
 

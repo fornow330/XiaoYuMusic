@@ -1,8 +1,9 @@
 {
-  "versionCode": 133,
-  "versionName": "0.5.100",
+  "versionCode": 134,
+  "versionName": "0.5.101",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "播放页控制区只在状态真变时重绘，切歌暂停时不再整片重画"
+    "交叉淡入淡出的定时器在歌中间不再每 120 毫秒空转，音量也不再重复写同一个值",
+    "恢复备份只重算一遍曲库过滤与文件夹"
   ]
 }

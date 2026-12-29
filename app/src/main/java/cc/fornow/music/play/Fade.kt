@@ -17,6 +17,16 @@ object Fade {
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
 
+    /**
+     * 一拍的间隔。
+     * 真正在淡入/淡出时才需要 120ms 的细腻度；歌中间那两三分钟增益恒为 1，
+     * 以前照样每 120ms 醒一次去读 position/duration 再写一遍同样的音量——
+     * 一首 4 分钟的歌有 3 分半都是这种空转。非淡变区放慢到 500ms，
+     * 进入淡出窗口最多晚半拍，按 3 秒淡变算就是音量从 1.0 起跳差一档，听不出来。
+     */
+    private const val TICK_FAST = 120L
+    private const val TICK_IDLE = 500L
+
     /** 表在不在跑：别的模块改完增益要判断"能不能立刻写音量"，别把淡变打断 */
     val isRunning: Boolean get() = running
 
@@ -55,18 +65,25 @@ object Fade {
             // 原来整首都落在淡出/淡入区间里，音量最高只有 30%，听起来像"这歌声音特别小"。
             // 按歌长压缩之后，短歌中间至少有 1/3 是满音量
             val fade = if (dur > 0) minOf(fadeMs, dur / 3) else fadeMs
+            var inFade = false
             if (fade > 0L) {
                 if (dur > 0 && pos > dur - fade) {
                     gain = ((dur - pos).toFloat() / fade).coerceIn(0f, 1f)
+                    inFade = true
                 }
                 if (pos >= 0 && pos < fade) {
                     // 起手不要从绝对 0 开始，否则会有一小段"没声音"的错觉
                     gain = minOf(gain, (pos.toFloat() / fade).coerceIn(0.04f, 1f))
+                    inFade = true
                 }
             }
             PlayerHub.applyVolume(gain)
-            // 暂停/缓冲时不要继续空转，否则一暂停就永远每 120ms 醒一次
-            if (running && p.isPlaying) handler.postDelayed(this, 120) else running = false
+            // 暂停/缓冲时不要继续空转；不在淡变区间时放慢到 500ms（见 TICK_IDLE）
+            if (running && p.isPlaying) {
+                handler.postDelayed(this, if (inFade) TICK_FAST else TICK_IDLE)
+            } else {
+                running = false
+            }
         }
     }
 
