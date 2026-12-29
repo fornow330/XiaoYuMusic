@@ -862,6 +862,12 @@ class PlayerActivity : AppCompatActivity() {
         lyricsPage.visibility = View.VISIBLE
         lyricsPage.animate().alpha(1f).setDuration(160).start()
         updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
+        // 歌词页刚从 GONE 变回可见的这一帧，滚动区还没测量完（height=0），
+        // scrollToLine 会直接放弃，于是划开时停在顶部而不是当前正在唱的那一行。
+        // 等一次布局再定位，和首次建行时的那次 post 一个道理
+        lyricsScroll.post {
+            updateLyricHighlight(PlayerHub.player(this@PlayerActivity).currentPosition, force = true)
+        }
     }
 
     private fun closeLyricsPage() = showPage(Page.COVER)
