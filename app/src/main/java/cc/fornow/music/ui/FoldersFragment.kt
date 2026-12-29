@@ -79,8 +79,15 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
                 hint.text = "还没有扫描过本地音频。点下面的「重新扫描媒体库」开始第一次扫描。"
             Library.allTracks.isEmpty() ->
                 hint.text = "扫描已完成，但手机媒体库里没有可识别的音频文件。可以点下面的「重新扫描媒体库」再试一次。"
-            Library.folders.isEmpty() ->
-                hint.text = "当前过滤规则下没有可用的音频，文件夹列表为空。"
+            Library.folders.isEmpty() -> {
+                // 黑名单把全部目录都屏蔽过之后列表本身也会空掉：这里必须给出撤回入口，
+                // 否则看着像"文件夹页坏了"
+                val n = if (s.onlySelectedFolders) s.includedFolders.size else s.excludedFolders.size
+                hint.text = if (n > 0)
+                    "当前规则下没有可用的音频，文件夹列表为空。点右上「批量 → 全部取消」可以清空规则重来。"
+                else
+                    "当前过滤规则下没有可用的音频，文件夹列表为空。"
+            }
             s.onlySelectedFolders -> {
                 hint.text = "白名单模式：只保留选中的文件夹（含子目录）。点一下切换选中。"
             }
@@ -150,6 +157,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         popup.menu.add(0, 1, 0, "播放此文件夹（${tracks.size} 首）")
         popup.menu.add(0, 2, 1, "随机播放此文件夹")
         popup.menu.add(0, 3, 2, "整个文件夹加入播放列表")
+        popup.menu.add(0, 4, 3, "只保留这个文件夹")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1, 2 -> {
@@ -164,10 +172,27 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
                     (activity as? MainActivity)?.openPlayer()
                 }
                 3 -> addFolderToPlaylist(tracks)
+                4 -> onlyThisFolder(f)
             }
             true
         }
         runCatching { popup.show() }
+    }
+
+    /**
+     * 把筛选一口气收成"只留这个目录"。
+     * 只设白名单是不够的：黑名单里若还留着它的某个子目录（甚至它自己），
+     * 那个目录在排除阶段会先被挡掉，白名单也就形同虚设 —— 所以要把被它覆盖的排除项一起清掉。
+     */
+    private fun onlyThisFolder(f: cc.fornow.music.data.FolderEntry) {
+        val s = App.settings
+        s.includedFolders = mutableSetOf(f.path)
+        s.excludedFolders = s.excludedFolders
+            .filterNot { Library.folderUnder(it, f.path) }
+            .toMutableSet()
+        s.onlySelectedFolders = true
+        Dialogs.toast(requireContext(), "已改为只保留「${f.name}」（含子目录）")
+        rescan()
     }
 
     private fun addFolderToPlaylist(tracks: List<cc.fornow.music.data.Track>) {

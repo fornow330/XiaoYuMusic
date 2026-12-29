@@ -1,8 +1,9 @@
 {
-  "versionCode": 139,
-  "versionName": "0.5.106",
+  "versionCode": 140,
+  "versionName": "0.5.107",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增：歌曲右侧「⋮」菜单里的「下一首播放」，把这首歌插到当前正在播的下一首，不打断当前播放"
+    "新增：文件夹长按菜单「只保留这个文件夹」，一次把筛选收成只看该目录（含子目录）",
+    "修复：黑名单把目录全屏蔽后文件夹列表会变空，提示里补上「批量 → 全部取消」的撤回入口"
   ]
 }
