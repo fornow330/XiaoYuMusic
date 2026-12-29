@@ -1,9 +1,9 @@
 {
-  "versionCode": 130,
-  "versionName": "0.5.97",
+  "versionCode": 131,
+  "versionName": "0.5.98",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "扫描不再逐首 stat 找歌词，改成按目录列一次，几千首时 IO 次数降一个量级",
-    "搜索、切列表、重算过滤不再反复建整表集合和临时字符串"
+    "进度条和播放时间只在真的变了才刷，迷你播放条也不再重复刷同一份文字",
+    "波形页两路回调合并到每帧最多重绘一次"
   ]
 }

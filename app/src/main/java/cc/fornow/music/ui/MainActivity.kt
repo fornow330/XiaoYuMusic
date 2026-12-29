@@ -47,6 +47,11 @@ class MainActivity : AppCompatActivity() {
     private var currentTab = -1
     private var miniBound = false
     private var miniCoverKey: String? = null
+    // 迷你播放条每次播放事件都会刷一遍（缓冲状态变化、切歌、暂停），文本/图标没变就别再
+    // setText/setImageResource：后者会连带着一次 measure+draw，事件密集时白掉帧
+    private var miniTextCache: String? = null
+    private var miniPlaying: Boolean? = null
+    private var miniHighlighted: String? = null
 
     /**
      * 主题色跟随封面用的键。以前列表页的主色只在 onResume 重染：
@@ -334,11 +339,18 @@ class MainActivity : AppCompatActivity() {
         if (track == null) {
             miniPlayer.visibility = View.GONE
             miniCoverKey = null
+            miniTextCache = null
+            miniHighlighted = null
+            miniPlaying = null
             return
         }
         miniPlayer.visibility = View.VISIBLE
-        miniTitle.text = track.displayTitle
-        miniArtist.text = track.displayArtist
+        val text = track.displayTitle + "\u0001" + track.displayArtist
+        if (text != miniTextCache) {
+            miniTextCache = text
+            miniTitle.text = track.displayTitle
+            miniArtist.text = track.displayArtist
+        }
         val key = track.path + "|" + track.meta?.coverPath.orEmpty()
         if (key != miniCoverKey) {
             miniCoverKey = key
@@ -346,9 +358,17 @@ class MainActivity : AppCompatActivity() {
         }
         // 缓冲中也算"在播"，否则刚点播放时图标还显示成三角
         val playing = PlayerHub.isActiveNow()
-        miniPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
-        val songs = supportFragmentManager.findFragmentByTag("f0")
-        if (songs is SongsFragment) songs.highlightPlaying(track.path)
+        if (playing != miniPlaying) {
+            miniPlaying = playing
+            miniPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        }
+        // 高亮一次要遍历整个歌曲列表找上下两行，事件密集时（缓冲/播放状态来回切）
+        // 同一首歌会被反复扫几千项，路径没变就跳过
+        if (track.path != miniHighlighted) {
+            miniHighlighted = track.path
+            val songs = supportFragmentManager.findFragmentByTag("f0")
+            if (songs is SongsFragment) songs.highlightPlaying(track.path)
+        }
         syncTheme(track)
     }
 

@@ -804,9 +804,23 @@ class PlayerActivity : AppCompatActivity() {
         val pos = p.currentPosition.coerceAtLeast(0)
         updateLyricHighlight(pos)
         if (dragging) return
-        curTime.text = fmtTime(pos)
-        seek.progress = (pos / 1000).toInt().coerceAtLeast(0)
+        // 500ms 一个 tick，秒数每两个 tick 才变一次；以前每个 tick 都无条件 setText、
+        // 都写一次 SeekBar 的 progress（内部会 invalidate 整条进度条），一半是白做
+        val txt = fmtTime(pos)
+        if (txt != lastPosText) {
+            lastPosText = txt
+            curTime.text = txt
+        }
+        val sec = (pos / 1000).toInt().coerceAtLeast(0)
+        if (sec != lastSeekSec) {
+            lastSeekSec = sec
+            seek.progress = sec
+        }
     }
+
+    /** 上一次真正写进界面的进度文本/秒数，用来跳过无变化的刷新 */
+    private var lastPosText: String? = null
+    private var lastSeekSec = -1
 
     override fun onStart() {
         super.onStart()

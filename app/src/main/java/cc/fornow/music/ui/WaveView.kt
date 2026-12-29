@@ -141,7 +141,9 @@ class WaveView @JvmOverloads constructor(
             System.arraycopy(history, CHUNK, history, 0, POINTS - CHUNK)
             System.arraycopy(vals, 0, history, POINTS - CHUNK, CHUNK)
             histFilled = true
-            invalidate()
+            // 波形与 FFT 是两路独立回调，常在同一帧前后脚到达：原来各自 invalidate 一次，
+            // 一帧里白走两遍失效流程。按动画帧合并，一帧最多重绘一次
+            postInvalidateOnAnimation()
         }
     }
 
@@ -171,7 +173,7 @@ class WaveView @JvmOverloads constructor(
                 fftPeak[i] = max(out[i], fftPeak[i] * 0.90f)
             }
             fftFilled = true
-            invalidate()
+            postInvalidateOnAnimation()
         }
     }
 
@@ -184,7 +186,7 @@ class WaveView @JvmOverloads constructor(
             histFilled = false
             fftFilled = false
             envs.fill(0f)
-            invalidate()
+            postInvalidateOnAnimation()
         }
     }
 

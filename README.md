@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.97
+极简安卓本地音乐播放器。当前版本 v0.5.98
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,14 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.98（2026-12-29）
+
+又是一版纯性能，行为不变。
+
+- 快：播放页 `syncProgress()` 加变化检测。ticker 是 500ms 一次，秒数每两个 tick 才变一次，以前每个 tick 都无条件 `curTime.text = ...`、都写一次 `seek.progress`（ProgressBar 内部会 invalidate 整条进度条），一半是白做。现在文本/秒数没变就不碰控件。
+- 快：迷你播放条 `updateMini()` 加缓存。缓冲状态、播放状态、切歌事件都调它，以前每次都 `setText` 两个标签、`setImageResource` 图标（各带一次 measure+draw）、还会遍历几千项歌曲列表去改高亮。现在文本没变不 set、图标状态没变不 set、高亮路径没变不遍历。
+- 快：`WaveView` 里波形与 FFT 两路回调原先各自 `invalidate()`，同一帧前后脚到达就白走两遍失效流程；改成 `postInvalidateOnAnimation()`，按动画帧合并成每帧最多一次重绘（渐变/Path/Paint 仍是字段复用，绘制侧零分配）。
 
 ## v0.5.97（2026-12-29）
 
