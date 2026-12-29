@@ -123,7 +123,8 @@ object Enricher {
                 val o = old.copy(
                     title = c.title.ifBlank { old.title },
                     artist = c.artist.ifBlank { old.artist },
-                    album = c.album.ifBlank { old.album },
+                    // 源里也有把专辑写成「未知专辑」「Unknown」的，这种别覆盖用户本地的真实值
+                    album = c.album.takeIf { it.isNotBlank() && !isUnknown(it) } ?: old.album,
                     year = if (c.year > 0) c.year else old.year,
                     genre = c.genre.ifBlank { old.genre },
                     source = c.source

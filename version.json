@@ -1,9 +1,9 @@
 {
-  "versionCode": 126,
-  "versionName": "0.5.93",
+  "versionCode": 127,
+  "versionName": "0.5.94",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "补全不再把「未知专辑」当专辑名去查，搜歌/搜词命中率回升",
-    "歌词源查询同样忽略兜底专辑名"
+    "搜索结果同分同名时先按分数排序再去重，不再被先回来的低分版本顶掉",
+    "专辑名现在真的参与 lrclib 打分，同专辑优先；源里的「未知专辑」不再覆盖本地值"
   ]
 }

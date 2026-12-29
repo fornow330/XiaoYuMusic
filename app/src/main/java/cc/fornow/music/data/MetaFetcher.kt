@@ -162,8 +162,11 @@ object MetaFetcher {
             scope.cancel()
             ch.close()
         }
-        return acc.distinctBy { it.title + "|" + it.artist }
-            .sortedByDescending { it.score }
+        // 先按分排再去重：反过来时 distinctBy 保留的是"最先收到"的那条，
+        // 同一首同名同歌手的现场版/原版并存时，先回的低分条目会把高分那条顶掉，
+        // 于是时长、专辑、封面都被改成错版本
+        return acc.sortedByDescending { it.score }
+            .distinctBy { it.title + "|" + it.artist }
             .take(12)
     }
 
@@ -349,6 +352,10 @@ object MetaFetcher {
                     // 同理：只扣 15 分时同名不同歌手仍有 45 分，轻松越过 20 分门槛
                     else s -= 45
                 }
+                // 同名同歌手的多个版本（同专辑的正版 vs 精选集里的现场版）只能靠专辑分：
+                // 专辑对得上就加一档，同一张就不加不减，免得扣分把本来够格的词挤掉
+                val bonus = albumBonus(album, o.optString("albumName"))
+                if (bonus > 0) s += bonus
                 if (s > bestScore) {
                     bestScore = s
                     best = o
@@ -696,7 +703,6 @@ object MetaFetcher {
 
     // ---------- LRCLIB 当元数据源（歌名/歌手/专辑/时长都有） ----------
 
-    @Suppress("UNUSED_PARAMETER")
     private fun fromLrcLib(
         title: String,
         artist: String,
@@ -707,13 +713,33 @@ object MetaFetcher {
             .filter { it.isNotBlank() && !isUnknown(it) }
             .joinToString(" ")
         if (q.isBlank()) return emptyList()
-        return memoValue("lrs|$q") { lrcLibSearch(q, title, artist, durationSec) } ?: emptyList()
+        // 专辑以前是收着没用（只是签名里挂着），同名同歌手的多个版本只能靠时长区分。
+        // 库里已经有专辑名时就把它当决胜项：同分条目优先选专辑对得上的那条
+        val memoKey = "lrs|$q|" + (if (isUnknown(album)) "" else album.trim())
+        return memoValue(memoKey) {
+            lrcLibSearch(q, title, artist, album, durationSec)
+        } ?: emptyList()
+    }
+
+    /** 目标专辑与源专辑的吻合度：对得上加分，明显不是同一张才扣分 */
+    private fun albumBonus(album: String, candidateAlbum: String): Int {
+        if (album.isBlank() || isUnknown(album)) return 0
+        val na = norm(candidateAlbum)
+        if (na.isEmpty()) return 0
+        val qa = norm(album)
+        if (qa.isEmpty()) return 0
+        return when {
+            na == qa -> 8
+            na.contains(qa) || qa.contains(na) -> 4
+            else -> -6
+        }
     }
 
     private fun lrcLibSearch(
         q: String,
         title: String,
         artist: String,
+        album: String,
         durationSec: Long
     ): List<Candidate> {
         val body = httpGet("https://lrclib.net/api/search?q=${urlEnc(q)}") ?: return emptyList()
@@ -737,7 +763,7 @@ object MetaFetcher {
                     artworkUrl = null,
                     source = "LRCLIB",
                     durationSec = dur,
-                    score = score(title, artist, durationSec, t, a, dur)
+                    score = score(title, artist, durationSec, t, a, dur) + albumBonus(album, al)
                 )
             )
         }
