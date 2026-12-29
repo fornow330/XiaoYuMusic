@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.101
+极简安卓本地音乐播放器。当前版本 v0.5.102
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,14 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.102（2026-12-29）
+
+文件夹页「x/y 首可用」的第二遍全表 pass。
+
+`buildFolders()` 里每行要按 `Filter.pass()` 统计可用首数，而 `scan()` / `rebuild()` / `seedFromCache()` / `refreshOne()` 在调它之前刚刚把整个库 `pass()` 过一遍——等于同样的过滤算了两遍。配了排除关键词或正则时 `pass()` 每条要 lowerCase + 多次 `contains` + 正则匹配，几千首就是几千次多余匹配。
+
+现在把这四处刚算出的结果折成路径集传进去，`included` 只做一次 hash 查。`refreshMeta()` 那条路没有现成结果，仍按原样自己算（语义不变）。
 
 ## v0.5.101（2026-12-29）
 

@@ -1,9 +1,8 @@
 {
-  "versionCode": 134,
-  "versionName": "0.5.101",
+  "versionCode": 135,
+  "versionName": "0.5.102",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "交叉淡入淡出的定时器在歌中间不再每 120 毫秒空转，音量也不再重复写同一个值",
-    "恢复备份只重算一遍曲库过滤与文件夹"
+    "扫描、重扫、改过滤条件时，文件夹页的可用数量不再把整库过滤算第二遍"
   ]
 }

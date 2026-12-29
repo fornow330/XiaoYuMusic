@@ -63,7 +63,7 @@ object Library {
         val filter = Filter(settings)
         val passed = list.filter { filter.pass(it) }
         tracks = sortTracks(passed, settings.sortMode)
-        folders = buildFolders(list, filter)
+        folders = buildFolders(list, filter, pathsOf(passed))
         scannedOnce = true
         // 队列里是重扫前的旧 Track，换成新实例，正在播放的标题/封面才会跟着补全结果更新
         PlayerHub.refreshQueueMeta()
@@ -97,8 +97,9 @@ object Library {
         cached.forEach { it.meta = metas[it.path] }
         val f = Filter(App.settings)
         allTracks = cached
-        tracks = sortTracks(cached.filter { f.pass(it) }, App.settings.sortMode)
-        folders = buildFolders(cached, f)
+        val kept = cached.filter { f.pass(it) }
+        tracks = sortTracks(kept, App.settings.sortMode)
+        folders = buildFolders(cached, f, pathsOf(kept))
         permissionDenied = false
         scannedOnce = true
         Log.i(TAG, "seedFromCache: cached=${cached.size} kept=${tracks.size}")
@@ -124,8 +125,9 @@ object Library {
         list[i] = fresh
         allTracks = list
         val f = Filter(settings)
-        tracks = sortTracks(list.filter { f.pass(it) }, settings.sortMode)
-        folders = buildFolders(list, f)
+        val kept = list.filter { f.pass(it) }
+        tracks = sortTracks(kept, settings.sortMode)
+        folders = buildFolders(list, f, pathsOf(kept))
         // 正在播放的那首也得换成新实例，标题/封面才会跟着变
         PlayerHub.refreshQueueMeta()
         return true
@@ -144,7 +146,7 @@ object Library {
         val filter = Filter(settings)
         val passed = list.filter { filter.pass(it) }
         tracks = sortTracks(passed, settings.sortMode)
-        folders = buildFolders(list, filter)
+        folders = buildFolders(list, filter, pathsOf(passed))
     }
 
     @Synchronized
@@ -292,7 +294,25 @@ object Library {
             else excludedPre.none { (f, pre) -> under(folder, f, pre) }
     }
 
-    private fun buildFolders(all: List<Track>, f: Filter): List<FolderEntry> {
+    /**
+     * @param passedPaths 调用方刚算过的"通过过滤"的路径集合。
+     *                    文件夹页那行「x/y 首可用」要按 pass() 统计，而 scan/rebuild 在调它之前
+     *                    刚刚把整个库 pass 过一遍；不传的话这几行数字又要全表重算第二遍。
+     *                    传了就只做一次 hash 查，pass() 里那几次字符串匹配全省掉。
+     *                    为 null 时退回自己算（refreshMeta 那条路没有现成的结果）。
+     */
+    /** 把"通过过滤"的结果折成路径集，交给 buildFolders 复用（一次 put 换掉一次 pass） */
+    private fun pathsOf(list: List<Track>): HashSet<String> {
+        val out = HashSet<String>(list.size * 2)
+        for (t in list) out.add(t.path)
+        return out
+    }
+
+    private fun buildFolders(
+        all: List<Track>,
+        f: Filter,
+        passedPaths: Set<String>? = null
+    ): List<FolderEntry> {
         val map = LinkedHashMap<String, MutableList<Track>>()
         for (t in all) {
             // 只统计"像首歌"的文件，避免铃声/微信语音目录把文件夹页刷爆
@@ -314,7 +334,8 @@ object Library {
                     name = folder.substringAfterLast('/').ifBlank { folder },
                     total = items.size,
                     // 与 pass() 同一套前缀规则，避免父目录屏蔽、子目录还显示"已选"
-                    included = items.count { f.pass(it) },
+                    included = if (passedPaths != null) items.count { it.path in passedPaths }
+                    else items.count { f.pass(it) },
                     selected = f.folderSelected(folder)
                 )
             )
