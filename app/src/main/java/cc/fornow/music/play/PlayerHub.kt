@@ -159,6 +159,9 @@ object PlayerHub {
                     // 增益是逐曲的，切歌必须先算好再让淡入淡出按新基准走
                     refreshGain()
                     Fade.refresh()
+                    // 最近播放：mediaId 就是文件路径，只记真的切过去的那一首。
+                    // 翻列表、开菜单都不走这里，不会污染记录
+                    mediaItem?.mediaId?.let { cc.fornow.music.data.Recent.mark(it) }
                 }
             })
             // 播放器建出来之后，把界面那边早就注册的监听一次挂上

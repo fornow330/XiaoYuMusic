@@ -3,6 +3,7 @@ package cc.fornow.music
 import android.app.Application
 import cc.fornow.music.data.Collect
 import cc.fornow.music.data.MetaStore
+import cc.fornow.music.data.Recent
 import cc.fornow.music.data.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ class App : Application() {
         settings = Settings(this)
         MetaStore.init(this)
         Collect.init(this)
+        Recent.init(this)
         cc.fornow.music.util.Covers.init(this)
         cc.fornow.music.util.Themer.load(this)
     }
