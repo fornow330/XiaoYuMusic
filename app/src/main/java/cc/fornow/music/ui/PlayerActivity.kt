@@ -111,6 +111,14 @@ class PlayerActivity : AppCompatActivity() {
     /** 用户刚手动滚动过歌词，这段时间内不要再自动跳行，否则手指一动就被拽回去 */
     private var userScrollUntil = 0L
     private var coverKey: String? = null
+    /** 下面几个都是 syncUi 的"上次写进控件的值"，用来跳过无变化的刷新 */
+    private var titleText: String? = null
+    private var subTextKey: String? = null
+    private var playIconActive: Boolean? = null
+    private var shuffleOn: Boolean? = null
+    private var repeatModeShown = -1
+    private var totalText: String? = null
+    private var seekMax = -1
     /** 队列为空会直接 finish()，此时视图还没建，onStart 里不能再碰控件 */
     private var inited = false
 
@@ -755,13 +763,23 @@ class PlayerActivity : AppCompatActivity() {
         val t = currentTrack()
         if (lyricsPage.visibility == View.VISIBLE) refreshMixTitle()
         if (t != null) {
-            title.text = t.displayTitle
-            val parts = ArrayList<String>()
-            parts.add(t.displayArtist)
-            // displayAlbum 在没专辑时会兜底成"未知专辑"，别把它当专辑名显示出来
-            if (!isUnknown(t.meta?.album ?: t.album)) parts.add(t.displayAlbum)
-            if (t.displayYear > 0) parts.add(t.displayYear.toString())
-            artist.text = parts.joinToString(" · ")
+            // 播放/暂停/缓冲/临时中断都会走 onEvents → syncUi，同一首歌这几秒里要被刷十几遍。
+            // 以前每一遍都无条件 setText ×2、setImageResource、setColorFilter ×2、setMax，
+            // 每个都会各自触发一次测量或重绘，绝大多数是白画
+            if (t.displayTitle != titleText) {
+                titleText = t.displayTitle
+                title.text = t.displayTitle
+            }
+            val sub = subKeyOf(t)
+            if (sub != subTextKey) {
+                subTextKey = sub
+                val parts = ArrayList<String>()
+                parts.add(t.displayArtist)
+                // displayAlbum 在没专辑时会兜底成"未知专辑"，别把它当专辑名显示出来
+                if (!isUnknown(t.meta?.album ?: t.album)) parts.add(t.displayAlbum)
+                if (t.displayYear > 0) parts.add(t.displayYear.toString())
+                artist.text = parts.joinToString(" · ")
+            }
             val key = t.path + "|" + t.meta?.coverPath.orEmpty()
             if (key != coverKey) {
                 coverKey = key
@@ -771,32 +789,53 @@ class PlayerActivity : AppCompatActivity() {
             }
             // 歌词页开着就每次都试一次：buildLyrics 自己按「路径+歌词原文」早退，
             // 但以前这句挂在封面 key 变化里，补全拿到新歌词而封面没变时永远不刷新
-            if (inited && lyricsPage.visibility == View.VISIBLE) buildLyrics(t)
+            if (lyricsPage.visibility == View.VISIBLE) buildLyrics(t)
         }
-        btnPlay.setImageResource(if (PlayerHub.isActiveNow()) R.drawable.ic_pause else R.drawable.ic_play)
-        btnShuffle.setColorFilter(
-            if (p.shuffleModeEnabled) accent else 0xFF83838E.toInt()
-        )
+        val active = PlayerHub.isActiveNow()
+        if (active != playIconActive) {
+            playIconActive = active
+            btnPlay.setImageResource(if (active) R.drawable.ic_pause else R.drawable.ic_play)
+        }
+        val shuffle = p.shuffleModeEnabled
+        if (shuffle != shuffleOn) {
+            shuffleOn = shuffle
+            btnShuffle.setColorFilter(if (shuffle) accent else 0xFF83838E.toInt())
+        }
         // 循环三态：图标本身要能区分「列表循环」和「单曲循环」
-        btnRepeat.setImageResource(
-            if (p.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat
-        )
-        btnRepeat.contentDescription = when (p.repeatMode) {
-            Player.REPEAT_MODE_ONE -> "单曲循环"
-            Player.REPEAT_MODE_ALL -> "列表循环"
-            else -> "顺序播放"
-        }
-        btnRepeat.setColorFilter(
-            when (p.repeatMode) {
-                Player.REPEAT_MODE_OFF -> 0xFF83838E.toInt()
-                else -> accent
+        val rm = p.repeatMode
+        if (rm != repeatModeShown) {
+            repeatModeShown = rm
+            btnRepeat.setImageResource(
+                if (rm == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat
+            )
+            btnRepeat.contentDescription = when (rm) {
+                Player.REPEAT_MODE_ONE -> "单曲循环"
+                Player.REPEAT_MODE_ALL -> "列表循环"
+                else -> "顺序播放"
             }
-        )
+            btnRepeat.setColorFilter(
+                if (rm == Player.REPEAT_MODE_OFF) 0xFF83838E.toInt() else accent
+            )
+        }
         val duration = if (p.duration > 0) p.duration else (t?.duration ?: 0L)
-        totalTime.text = fmtTime(duration)
-        if (!dragging) seek.max = (duration / 1000).toInt().coerceAtLeast(0)
+        val durText = fmtTime(duration)
+        if (durText != totalText) {
+            totalText = durText
+            totalTime.text = durText
+        }
+        if (!dragging) {
+            val mx = (duration / 1000).toInt().coerceAtLeast(0)
+            if (mx != seekMax) {
+                seekMax = mx
+                seek.max = mx
+            }
+        }
         syncProgress()
     }
+
+    /** 副标题只由这几项拼成：任何一项变了才需要重建字符串 */
+    private fun subKeyOf(t: Track): String =
+        t.path + '\u0001' + t.displayArtist + '\u0001' + t.displayAlbum + '\u0001' + t.displayYear
 
     private fun syncProgress() {
         if (!inited) return

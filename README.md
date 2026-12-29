@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.99
+极简安卓本地音乐播放器。当前版本 v0.5.100
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,14 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.100（2026-12-29）
+
+继续是纯性能，播放页控制区。
+
+`syncUi()` 挂在 `Player.Listener.onEvents` 上：播放、暂停、缓冲、seek、临时中断每次都会进来，同一首歌几秒里被刷十几遍。以前每一遍都无条件执行 `title.text = ...`、`artist.text = parts.joinToString(...)`（每次都新建 ArrayList + 拼串）、`btnPlay.setImageResource`、`btnShuffle.setColorFilter`、`btnRepeat.setImageResource` + `setColorFilter`、`totalTime.text = ...`、`seek.max = ...`——每个都会各自触发一次测量或重绘，而绝大多数时候值根本没变。
+
+现在每处先比对上次写进控件的值：歌名按文本比、副标题按「路径+歌手+专辑+年份」组合键比、播放图标按 isActive 布尔比、随机/循环按模式值比、总时长按文本比、进度条上限按秒数比。没变就不碰控件。`applyAccent` 换主题色时仍会直接把两个模式按钮染成新色，不受这层缓存影响。
 
 ## v0.5.99（2026-12-29）
 
