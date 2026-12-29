@@ -445,6 +445,8 @@ object Dialogs {
     fun trackMenu(activity: Activity, anchor: View, track: Track, onChanged: () -> Unit) {
         val popup = PopupMenu(activity, anchor)
         val fav = Collect.isFavorite(track.path)
+        // 插播放最上面：它是最"当场就要用"的一个动作，藏在高亮/校准后面不好找
+        popup.menu.add(0, 10, 0, "下一首播放")
         popup.menu.add(0, 6, 0, if (fav) "取消收藏" else "收藏")
         popup.menu.add(0, 7, 1, "加入播放列表")
         popup.menu.add(0, 9, 2, "识别歌名/歌手")
@@ -466,6 +468,11 @@ object Dialogs {
                 7 -> act?.let { addToPlaylist(it, track, onChanged) }
                 8 -> act?.let { lyricOffset(it, track, onChanged) }
                 9 -> act?.let { identify(it, track, onChanged) }
+                10 -> if (PlayerHub.insertNext(activity, track)) {
+                    toast(activity, "已插到下一首：${track.displayTitle}")
+                } else {
+                    toast(activity, "插入失败，先放一首歌再试")
+                }
             }
             true
         }

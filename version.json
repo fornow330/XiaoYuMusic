@@ -1,9 +1,8 @@
 {
-  "versionCode": 138,
-  "versionName": "0.5.105",
+  "versionCode": 139,
+  "versionName": "0.5.106",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增：搜索支持多个关键词（空格分开，全部命中），如「周杰伦 晴天」",
-    "修复：联网补全时用候选值直接查歌词，候选缺歌名/歌手时会查空；单曲抓歌词也把兜底的「未知专辑」当成了筛选条件"
+    "新增：歌曲右侧「⋮」菜单里的「下一首播放」，把这首歌插到当前正在播的下一首，不打断当前播放"
   ]
 }

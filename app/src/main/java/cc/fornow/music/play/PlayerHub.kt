@@ -363,6 +363,30 @@ object PlayerHub {
         return true
     }
 
+    /**
+     * 插播：把这歌放到"下一首"位置，不清空也不打断当前这首。
+     * 只用时间线下标 +1（随机播放时 queue 顺序和时间线顺序不是一回事，
+     * 拿队列下标去 add 会插到别处）；队列数组这边按当前曲在 queue 里的位置 +1 同步。
+     * 没有播放器/队列为空时退回成"直接放这一首"。
+     */
+    fun insertNext(context: Context, track: Track): Boolean {
+        appCtx = context.applicationContext
+        val p = exo
+        if (p == null || p.mediaItemCount == 0 || queue.isEmpty()) {
+            play(context, listOf(track), 0)
+            return true
+        }
+        val cur = currentIndex(context)
+        val at = if (cur in queue.indices) cur + 1 else queue.size
+        val tlAt = (p.currentMediaItemIndex + 1).coerceIn(0, p.mediaItemCount)
+        if (runCatching { p.addMediaItem(tlAt, toMediaItem(context, track)) }.isFailure) return false
+        val m = queue.toMutableList()
+        m.add(at.coerceIn(0, m.size), track)
+        queue = m
+        startService(context)
+        return true
+    }
+
     /** 队列里点一首直接跳过去播 */
     fun jumpToQueue(context: Context, index: Int) {
         if (index !in queue.indices) return
