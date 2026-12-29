@@ -1,10 +1,9 @@
 {
-  "versionCode": 124,
-  "versionName": "0.5.91",
+  "versionCode": 125,
+  "versionName": "0.5.92",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "播放队列里删掉或拖动歌曲后，「正在播放」高亮会停在错误的那一行",
-    "队列里同一首歌出现两次时，两行都被点亮",
-    "划开歌词页时偶尔停在顶部，不再自动定位到正在唱的那一句"
+    "多选页的「全选」再点一次现在是取消全选，以前只会越点越满、清不掉",
+    "批量收藏改成一次改完：几百首时不再重建几百次收藏快照、排几百次写盘"
   ]
 }

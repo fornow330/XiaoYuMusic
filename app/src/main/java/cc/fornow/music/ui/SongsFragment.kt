@@ -111,8 +111,12 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         selCount = view.findViewById(R.id.selCount)
         view.findViewById<View>(R.id.selCancel).setOnClickListener { exitSelection() }
         view.findViewById<View>(R.id.selAll).setOnClickListener {
+            // 已经是"全选"状态就反过来取消全选：以前这个按钮只会越点越满，
+            // 想清空选择只能一行行点回去（几百首时根本取消不掉）
+            val all = shown.map { it.path }
+            val allPicked = all.isNotEmpty() && selected.size == all.size && selected.containsAll(all)
             selected.clear()
-            selected.addAll(shown.map { it.path })
+            if (!allPicked) selected.addAll(all)
             if (selected.isEmpty()) exitSelection() else syncSelection()
         }
         view.findViewById<View>(R.id.selFav).setOnClickListener { batchFavorite() }
@@ -529,23 +533,15 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         val list = selectedTracks()
         if (list.isEmpty()) return
         val allFav = list.all { Collect.isFavorite(it.path) }
-        var added = 0
-        var removed = 0
-        list.forEach { t ->
-            // 全是已收藏 → 整批取消；否则整批收藏，本来就在的不动
-            val isFav = Collect.isFavorite(t.path)
-            if (allFav && isFav) {
-                Collect.toggleFavorite(t.path); removed++
-            } else if (!allFav && !isFav) {
-                Collect.toggleFavorite(t.path); added++
-            }
-        }
+        // 全是已收藏 → 整批取消；否则整批收藏，本来就在的不动。
+        // 一次交给 Collect 改完：以前逐首 toggle 会重建几百次收藏快照、排几百次写盘
+        val changed = Collect.setFavorite(list.map { it.path }, fav = !allFav)
         // 报"改动了几首"，不是"选了几首"：选中里本来就有收藏时，说已收藏 N 首是错的
         Dialogs.toast(
             requireContext(),
-            if (allFav) "已取消收藏 $removed 首"
-            else if (added == 0) "这 ${list.size} 首都已经收藏了"
-            else "已收藏 $added 首（${list.size - added} 首原本就在）"
+            if (allFav) "已取消收藏 $changed 首"
+            else if (changed == 0) "这 ${list.size} 首都已经收藏了"
+            else "已收藏 $changed 首（${list.size - changed} 首原本就在）"
         )
         // 批量收藏改的是几十上百条，全在 400ms 合并窗口里，退后台就可能整批丢
         App.scope.launch { runCatching { Collect.flushNow() } }

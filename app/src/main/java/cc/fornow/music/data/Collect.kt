@@ -157,6 +157,35 @@ object Collect {
         return added
     }
 
+    /**
+     * 批量设收藏（多选后一次收藏/取消几百首）。
+     *
+     * 以前界面里是逐首 toggleFavorite：锁内每首都要新建一份 HashSet 快照、还各排一次
+     * 合并写，几百首就是几百次整表复制，而且中间每一首都会让"已收藏 N 首"变一次。
+     * 这里一次改完、重建一次快照、只调一次 scheduleSave。
+     * @return 真正变了的条数
+     */
+    @Synchronized
+    fun setFavorite(paths: Collection<String>, fav: Boolean): Int {
+        var changed = 0
+        paths.forEach { p ->
+            if (p.isBlank()) return@forEach
+            val had = favorites.contains(p)
+            if (fav && !had) {
+                favorites.add(p)
+                changed++
+            } else if (!fav && had) {
+                favorites.remove(p)
+                changed++
+            }
+        }
+        if (changed > 0) {
+            favSnap = HashSet(favorites)
+            scheduleSave()
+        }
+        return changed
+    }
+
     @Synchronized
     fun favoritePaths(): List<String> = favorites.toList()
 
