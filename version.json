@@ -1,9 +1,9 @@
 {
-  "versionCode": 127,
-  "versionName": "0.5.94",
+  "versionCode": 128,
+  "versionName": "0.5.95",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "搜索结果同分同名时先按分数排序再去重，不再被先回来的低分版本顶掉",
-    "专辑名现在真的参与 lrclib 打分，同专辑优先；源里的「未知专辑」不再覆盖本地值"
+    "M4A/ALAC 的标签在文件末尾也能读到了，不再只认前 8MB",
+    "ID3 标签里一个大封面挡路就整首读不到标签的问题修掉了"
   ]
 }

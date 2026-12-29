@@ -25,6 +25,9 @@ object Identifier {
 
     private const val TAG = "Identifier"
 
+    /** 读标签的总上限：moov/ID3 都按这个封顶，避免大文件整段吃进内存 */
+    private const val MAX_TAG_BYTES = 8 * 1024 * 1024
+
     data class Guess(val title: String, val artist: String, val from: String)
 
     /** 识别结果：候选信息 + 是从哪认出来的 */
@@ -116,7 +119,7 @@ object Identifier {
             // 于是「文件里明明写了歌名却识别不出来」——本应用自己写回用的正是 v2.3。
             val size = if (major == 4) syncsafe(head, 6) else beInt(head, 6)
             if (size <= 0) return null
-            val body = ByteArray(size.coerceAtMost(2_000_000))
+            val body = ByteArray(size.coerceAtMost(4_000_000))
             // RandomAccessFile.read 不保证一次读满：标签有几百 KB（内嵌封面）时，
             // 以前这里只读到前一段就当整个标签，后面的 TIT2/TPE1 在断点之后，
             // 于是一首"文件里明明有歌名"的歌识别不出来
@@ -241,16 +244,16 @@ object Identifier {
     private fun mp4(track: Track): Guess? {
         val f = File(track.path)
         if (!f.isFile || f.length() <= 0) return null
-        val limit = minOf(f.length(), 8L * 1024 * 1024).toInt()
-        val bytes = ByteArray(limit)
-        RandomAccessFile(f, "r").use { raf ->
-            var off = 0
-            while (off < limit) {
-                val n = raf.read(bytes, off, limit - off)
-                if (n <= 0) break
-                off += n
-            }
-        }
+        val len = f.length()
+        val bytes = RandomAccessFile(f, "r").use { raf ->
+            // iTunes 起默认把 moov 放在文件末尾：无损 ALAC 动辄几十兆，
+            // 只读文件前 8MB 时里面只有 ftyp + mdat 的开头，ilst 永远搜不到，
+            // 这类文件的标签识别率是 0。先按顶层 box 走一遍定位 moov，
+            // 找不到（moov 在前面或结构不认识）才退回读文件头
+            val moov = findMoov(raf, len)
+            val fromMoov = moov?.let { (off, size) -> readRange(raf, off, size) }
+            fromMoov ?: readHead(raf, len)
+        } ?: return null
         val key = "ilst".toByteArray(Charsets.ISO_8859_1)
         val idx = indexOf(bytes, key)
         if (idx < 0) return null
@@ -269,7 +272,62 @@ object Identifier {
             }
             p += size
         }
+        if (title.isNullOrBlank() && artist.isNullOrBlank()) return null
         return makeGuess(title, artist, "文件标签")
+    }
+
+    /** 顶层 box 里转一圈找 moov，返回 (内容偏移, 内容长度) */
+    private fun findMoov(raf: RandomAccessFile, len: Long): Pair<Long, Int>? {
+        var off = 0L
+        val hdr = ByteArray(16)
+        var guard = 0
+        while (off + 8 <= len && guard++ < 64) {
+            raf.seek(off)
+            if (readFully(raf, hdr, 8) < 8) return null
+            var size = beInt(hdr, 0).toLong() and 0xFFFFFFFFL
+            val type = String(hdr, 4, 4, Charsets.ISO_8859_1)
+            var head = 8L
+            if (size == 1L) {
+                // 64 位 largesize：原生 MP4/大文件常见
+                if (readFully(raf, hdr, 16) < 16) return null
+                size = ((hdr[8].toLong() and 0xff) shl 56) or ((hdr[9].toLong() and 0xff) shl 48) or
+                    ((hdr[10].toLong() and 0xff) shl 40) or ((hdr[11].toLong() and 0xff) shl 32) or
+                    ((hdr[12].toLong() and 0xff) shl 24) or ((hdr[13].toLong() and 0xff) shl 16) or
+                    ((hdr[14].toLong() and 0xff) shl 8) or (hdr[15].toLong() and 0xff)
+                head = 16L
+            } else if (size == 0L) {
+                size = len - off   // size 0 表示延伸到文件末尾
+            }
+            if (size < head) return null
+            if (type == "moov") {
+                if (size - head > MAX_TAG_BYTES.toLong()) return null
+                return (off + head) to (size - head).toInt()
+            }
+            off += size
+        }
+        return null
+    }
+
+    /** 从指定偏移读最多 8MB，用于 moov 在文件末尾的情况 */
+    private fun readRange(raf: RandomAccessFile, off: Long, size: Int): ByteArray? {
+        val n = size.coerceAtMost(MAX_TAG_BYTES)
+        if (n <= 0) return null
+        val out = ByteArray(n)
+        raf.seek(off)
+        val got = readFully(raf, out)
+        if (got <= 0) return null
+        return if (got == n) out else out.copyOf(got)
+    }
+
+    /** 读文件头最多 8MB，moov 定位失败时的兜底 */
+    private fun readHead(raf: RandomAccessFile, len: Long): ByteArray? {
+        val limit = minOf(len, MAX_TAG_BYTES.toLong()).toInt()
+        if (limit <= 0) return null
+        val out = ByteArray(limit)
+        raf.seek(0)
+        val got = readFully(raf, out)
+        if (got <= 0) return null
+        return if (got == limit) out else out.copyOf(got)
     }
 
     /** ilst 子项里取 data atom 的 UTF-8 正文 */
@@ -278,7 +336,9 @@ object Identifier {
         val end = atomStart + atomSize
         while (p + 8 <= end && p + 8 <= b.size) {
             val size = beInt(b, p)
-            if (size < 8 || p + size > b.size) return null
+            // 坏 atom 只跳过这一项继续找 data：以前直接 return null，
+            // 排在前面的一个异常项就能让整首歌的标签全部读不到
+            if (size < 8 || p + size > b.size) break
             val type = String(b, p + 4, 4, Charsets.ISO_8859_1)
             if (type == "data") {
                 // data: size(4) "data"(4) 类型(4) 语言(4) 正文
