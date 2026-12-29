@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.98
+极简安卓本地音乐播放器。当前版本 v0.5.99
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,16 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.99（2026-12-29）
+
+一处并发 bug + 三处列表滚动热路径。
+
+- 修（真 bug）：`Covers.discard()` 里 `memCache.values.iterator()` 建在 `synchronized` 外面。抽封面线程会往 `memCache` put，主线程「清除补充信息」时正好走到这儿就是 `ConcurrentModificationException`。iterator 挪进锁内。
+- 快：`Covers.ensureAsync()` 的 FAIL 分支每次都要 `lastModified()` 判「文件有没有被换过」，而列表每一行 onBind 都会走到它——几百首本来就没有内嵌封面的歌，滑动时每帧几十次 stat。加 10 秒短窗（`stampChecked`），同一条目窗口内只真 stat 一次，换文件仍能被发现；`retryFailed()` 重新排队时顺手清掉窗口。
+- 省：`Covers` 的等封面回调（`waiters`）以前同一首正在抽取的歌被反复登记都不去重，滚出去滚回来、搜一下再搜回来就堆一串闭包，抽完挨个 invoke。改成每 key 最多留最近 4 个——更早的 ImageView 早被复用，回调里按 tag 判也只会丢弃。
+- 快：`TrackAdapter.submit()` 不再 `HashMap(boundInfo)` 拷一份几千项快照交给后台算 diff（搜索框每敲一个字就白拷一遍）。`boundInfo` 换成 `ConcurrentHashMap`，后台直接读，主线程 onBind 同时写也安全。
+- 快：diff 前先按位置把新表每行的内容算一遍（`tinfo`），`areContentsTheSame` 里不再每次 `buildString` + `isFavorite`——DiffUtil 会反复问同一对新旧项，以前同一个 b 被问几次就算几次。
 
 ## v0.5.98（2026-12-29）
 

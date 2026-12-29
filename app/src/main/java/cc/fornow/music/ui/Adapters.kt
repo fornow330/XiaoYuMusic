@@ -44,8 +44,13 @@ class TrackAdapter(
     private var selectionMode = false
     private val selected = HashSet<String>()
 
-    /** 上次绑定时这一行显示的内容快照，用来判断要不要重绑 */
-    private val boundInfo = HashMap<String, String>()
+    /**
+     * 上次绑定时这一行显示的内容快照，用来判断要不要重绑。
+     * 用 ConcurrentHashMap：diff 在 IO 线程读它，主线程的 onBind 同时在写它。
+     * 以前每次 submit 都先 `HashMap(boundInfo)` 拷一份几千项的副本交给后台，
+     * 搜索框每敲一个字就白拷一遍；换成并发容器后直接读，一次拷贝都不用做。
+     */
+    private val boundInfo = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /**
      * 一行上会变的所有可见内容。
@@ -93,14 +98,16 @@ class TrackAdapter(
         // 收藏判断直接走 Collect 的无锁快照（isFavorite 读 volatile 的 favSnap，
         // 不进锁）：以前这里先 favoritePaths().toHashSet() 建一份几千项的集，
         // 每次提交（包括每敲一个搜索字）都白分配一遍
-        // boundInfo 是主线程的 HashMap，后台算 diff 只能读副本
-        val snap = HashMap(boundInfo)
         App.scope.launch {
             // 排队期间已经有更新的提交了，这个连 diff 都不用算
             if (seq != submitSeq) return@launch
             // diff 本身在几千首时要几毫秒到几十毫秒（改排序时是全表位移），
             // 放主线程就是一次丢帧；挪到 IO，算完再回主线程只做 dispatch
             val diff = withContext(Dispatchers.IO) {
+                // 新表一行的可见内容只跟这一行有关，先按位置算一遍。
+                // 以前是在 areContentsTheSame 里现算 infoOf(b)：DiffUtil 会反复问同一对，
+                // 同一个 b 被问几次就 buildString + isFavorite 几次
+                val tinfo = Array(target.size) { infoOf(target[it]) }
                 DiffUtil.calculateDiff(object : DiffUtil.Callback() {
                     override fun getOldListSize(): Int = old.size
                     override fun getNewListSize(): Int = target.size
@@ -109,8 +116,7 @@ class TrackAdapter(
 
                     override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean {
                         val a = old[oldPos]
-                        val b = target[newPos]
-                        return (snap[a.path] ?: infoOf(a)) == infoOf(b)
+                        return (boundInfo[a.path] ?: infoOf(a)) == tinfo[newPos]
                     }
                 }, true)
             }
@@ -135,7 +141,7 @@ class TrackAdapter(
             val alive = HashSet<String>()
             cc.fornow.music.data.Library.allTracks.forEach { alive.add(it.path) }
             items.forEach { alive.add(it.path) }
-            boundInfo.keys.retainAll(alive)
+            boundInfo.keys.removeIf { it !in alive }
         }
     }
 

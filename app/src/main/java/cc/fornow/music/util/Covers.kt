@@ -49,6 +49,16 @@ object Covers {
      */
     private val failStamp = HashMap<String, Long>()
     private val waiters = HashMap<String, MutableList<(File?) -> Unit>>()
+    /** 同一首歌最多挂几个等封面的回调（见 addWaiter） */
+    private const val MAX_WAITERS = 4
+    /**
+     * "上次什么时候真 stat 过源文件 mtime"。
+     * ensureAsync 在 FAIL 分支每次都要 lastModified() 判断文件有没有被换过，
+     * 而列表 onBind 每行都会走到这里；几百首本来就没有内嵌封面的歌在滑动时
+     * 每帧几十次 stat。同一条目 [STAMP_TTL_MS] 内只真查一次。
+     */
+    private val stampChecked = HashMap<String, Long>()
+    private const val STAMP_TTL_MS = 10_000L
     /**
      * 封面文件长度校验的短窗缓存。
      * cached()/source() 在列表每一行 onBind 里都会走一次 length()，而它是一次 stat 系统调用：
@@ -107,8 +117,10 @@ object Covers {
         val real = runCatching { f.canonicalPath }.getOrNull()
         if (base == null || real == null || !real.startsWith(base + File.separator)) return
         val abs = f.absolutePath
-        val it = memCache.values.iterator()
+        // iterator 必须在锁内创建：extract() 在抽取线程上会往 memCache put，
+        // 锁外先建好 iterator 再进锁，遇到并发修改会直接抛 ConcurrentModificationException
         synchronized(memCache) {
+            val it = memCache.values.iterator()
             while (it.hasNext()) if (it.next().absolutePath == abs) it.remove()
         }
         synchronized(lenOk) { lenOk.remove(abs) }
@@ -184,7 +196,23 @@ object Covers {
                 if ((failCount[e.key] ?: 0) >= MAX_FAIL_RETRY) continue
                 it.remove()
                 failStamp.remove(e.key)
+                stampChecked.remove(e.key)
             }
+        }
+    }
+
+    /**
+     * 登记一个等封面的回调。
+     * 列表 onBind 每行都会调 ensureAsync，同一首正在抽的歌会被反复登记
+     * （滚出去再滚回来、搜一下再搜回来），旧闭包全堆在 list 里，抽完一次要挨个 invoke。
+     * 只留最近 [MAX_WAITERS] 个：更早的那些 ImageView 早已被复用，回调里按 tag 判也只会丢弃。
+     */
+    private fun addWaiter(key: String, onReady: ((File?) -> Unit)?) {
+        if (onReady == null) return
+        synchronized(lock) {
+            val l = waiters.getOrPut(key) { mutableListOf() }
+            if (l.size >= MAX_WAITERS) l.removeAt(0)
+            l.add(onReady)
         }
     }
 
@@ -204,12 +232,12 @@ object Covers {
                     -1
                 }
                 BUSY -> {
-                    if (onReady != null) waiters.getOrPut(key) { mutableListOf() }.add(onReady)
+                    addWaiter(key, onReady)
                     0
                 }
                 else -> {
                     state[key] = BUSY
-                    if (onReady != null) waiters.getOrPut(key) { mutableListOf() }.add(onReady)
+                    addWaiter(key, onReady)
                     1
                 }
             }
@@ -218,22 +246,36 @@ object Covers {
         if (act == -1) {
             // 上次抽失败留下的 FAIL 标记，只有"源文件确实还是原来那个"才认命
             if (checkStamp) {
-                val stamp = runCatching { File(key).lastModified() }.getOrDefault(0L)
-                val retry = synchronized(lock) {
-                    val old = failStamp[key] ?: 0L
-                    if (stamp > 0 && old > 0 && stamp != old) {
-                        state[key] = BUSY
-                        failCount.remove(key)
-                        failStamp[key] = stamp
-                        if (onReady != null) waiters.getOrPut(key) { mutableListOf() }.add(onReady)
+                // 这次 stat 不能每行都做：见 stampChecked 的注释
+                val now = System.currentTimeMillis()
+                val due = synchronized(lock) {
+                    val last = stampChecked[key] ?: 0L
+                    if (now - last >= STAMP_TTL_MS) {
+                        stampChecked[key] = now
                         true
                     } else {
                         false
                     }
                 }
-                if (retry) {
-                    enqueueExtract(ctx.applicationContext, track, key)
-                    return
+                if (due) {
+                    val stamp = runCatching { File(key).lastModified() }.getOrDefault(0L)
+                    val retry = synchronized(lock) {
+                        val old = failStamp[key] ?: 0L
+                        if (stamp > 0 && old > 0 && stamp != old) {
+                            state[key] = BUSY
+                            failCount.remove(key)
+                            failStamp[key] = stamp
+                            stampChecked.remove(key)
+                            addWaiter(key, onReady)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (retry) {
+                        enqueueExtract(ctx.applicationContext, track, key)
+                        return
+                    }
                 }
             }
             onReady?.invoke(null)

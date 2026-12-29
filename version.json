@@ -1,9 +1,9 @@
 {
-  "versionCode": 131,
-  "versionName": "0.5.98",
+  "versionCode": 132,
+  "versionName": "0.5.99",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "进度条和播放时间只在真的变了才刷，迷你播放条也不再重复刷同一份文字",
-    "波形页两路回调合并到每帧最多重绘一次"
+    "修：清除封面信息时可能因并发修改封面缓存而闪退",
+    "列表滚动不再对没有封面的歌反复查文件时间，搜索提交也不再整表拷一份快照"
   ]
 }
