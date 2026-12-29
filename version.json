@@ -1,9 +1,9 @@
 {
-  "versionCode": 128,
-  "versionName": "0.5.95",
+  "versionCode": 129,
+  "versionName": "0.5.96",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "M4A/ALAC 的标签在文件末尾也能读到了，不再只认前 8MB",
-    "ID3 标签里一个大封面挡路就整首读不到标签的问题修掉了"
+    "写完标签会通知系统重读，列表里的歌名歌手立刻跟着变",
+    "带扩展头的 MP3 标签写回后封面/歌词/作曲不再丢"
   ]
 }

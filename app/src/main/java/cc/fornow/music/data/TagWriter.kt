@@ -1,11 +1,15 @@
 package cc.fornow.music.data
 
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.coroutines.resume
 
 /**
  * 把补全结果写回音频文件自身（ID3v2.3）。
@@ -59,6 +63,11 @@ object TagWriter {
                 os.write(bytes)
                 os.flush()
             } ?: return@withContext "没有写入权限，请重试并在系统弹窗里点「允许」"
+            // 通知 MediaStore 重读这个文件：写的是文件标签，MediaStore 里缓存的
+            // title/artist 还是扫描时的旧值，不通知的话写完标签列表里一点变化都没有，
+            // 用户会以为"写入没生效"。等扫描回调（最多 3 秒）再返回，好让调用方
+            // 紧接着的 refreshOne 能读到新值
+            withTimeoutOrNull(3_000) { rescan(ctx, track.path) }
             "已写入文件标签：${track.displayTitle}"
         } catch (e: SecurityException) {
             "没有写入权限：Android 11 以上需要在弹窗里允许修改这个文件"
@@ -80,6 +89,20 @@ object TagWriter {
                 // 回写也失败，只能说清楚可能没写完，让用户重新扫描确认
                 "写入失败：$why（写入可能未完成，建议重新扫描曲库确认这首）"
             }
+        }
+    }
+
+    /**
+     * 让系统重新索引这个文件。MediaScannerConnection.scanFile 的回调不保证一定来，
+     * 所以外面套了超时；没回调也照样往下走，不能让一次写标签卡住整个界面。
+     */
+    private suspend fun rescan(ctx: Context, path: String) = suspendCancellableCoroutine<Unit> { cont ->
+        runCatching {
+            MediaScannerConnection.scanFile(ctx, arrayOf(path), null) { _, _ ->
+                if (cont.isActive) cont.resume(Unit)
+            }
+        }.onFailure {
+            if (cont.isActive) cont.resume(Unit)
         }
     }
 
@@ -209,16 +232,38 @@ object TagWriter {
         // 只有 v2.3 是普通 32 位。按 v2.3 解 v2.2 会把长度算成大几十倍，旧标签尾巴留在
         // 音频数据前面，播放或识别就乱了
         val size = if (major == 2 || major >= 4) sync else plain
+        // 带扩展头的标签，帧区起点不是 10：按 10 去解会把扩展头字节当成帧 ID，
+        // 第一个"帧"就判非法直接 break，旧标签里的封面/歌词/作曲全部丢掉，
+        // 写回后看起来就像"写标签把歌搞坏了"
+        val bodyFrom = extHeaderEnd(b, major, flags, 10 + size)
         var end = 10 + size
         if (flags and 0x10 != 0) end += 10          // footer present
         // 只有标签、没有音频数据（end 正好到文件尾）时，把整个文件当 payload 会让新标签
         // 后面再接一份旧标签，老播放器读到的是旧歌名，看起来像"写入没生效"
-        if (end == b.size) return OldTag(ByteArray(0), parseFrames(b, 10, end, major))
+        if (end == b.size) return OldTag(ByteArray(0), parseFrames(b, bodyFrom, end, major))
         if (end <= 0) return OldTag(b, emptyList())
         // 声明长度超过文件长度 = 文件被截断/标签损坏，交给调用方放弃写入
         if (end > b.size) return null
-        val frames = runCatching { parseFrames(b, 10, end, major) }.getOrDefault(emptyList())
+        val frames = runCatching { parseFrames(b, bodyFrom, end, major) }.getOrDefault(emptyList())
         return OldTag(stripId3v1(b.copyOfRange(end, b.size)), frames)
+    }
+
+    /**
+     * 算帧区起点。flags 的 0x40 位表示带扩展头：
+     * v2.3 的扩展头长度 = 4 字节 size 里声明的值 + 那 4 字节本身；
+     * v2.4 的扩展头长度 = 4 字节 syncsafe size（含自身）。
+     * 任何一步越界或数值不合理都退回 10，宁可少跳过也不要读错位。
+     */
+    private fun extHeaderEnd(b: ByteArray, major: Int, flags: Int, tagEnd: Int): Int {
+        if (flags and 0x40 == 0) return 10
+        if (b.size < 14) return 10
+        val plain = ((b[10].toInt() and 0xFF) shl 24) or ((b[11].toInt() and 0xFF) shl 16) or
+            ((b[12].toInt() and 0xFF) shl 8) or (b[13].toInt() and 0xFF)
+        val sync4 = ((b[10].toInt() and 0x7F) shl 21) or ((b[11].toInt() and 0x7F) shl 14) or
+            ((b[12].toInt() and 0x7F) shl 7) or (b[13].toInt() and 0x7F)
+        val from = if (major >= 4) 10 + sync4 else 10 + 4 + plain
+        if (from <= 10 || from >= tagEnd || from > b.size) return 10
+        return from
     }
 
     /**
