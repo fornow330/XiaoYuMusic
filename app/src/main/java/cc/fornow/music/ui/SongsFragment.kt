@@ -307,10 +307,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         // 收藏页/歌单页以前直接拿 Collect 里的顺序，于是顶部的排序按钮在这两页完全没反应；
         // 而且 Collect 里存的是自己的 Track 实例，补全后的新标题/封面到不了列表。
         // 改成"按 Library.tracks 的顺序过滤"，顺序跟着排序走、实例也是新的，还是一次遍历
-        1 -> {
-            val favs = Collect.favoriteTracks().mapTo(HashSet()) { it.path }
-            Library.tracks.filter { favs.contains(it.path) }
-        }
+        // 收藏档直接读 Collect 的无锁快照：以前先 favoriteTracks()（整库 associateBy +
+        // mapNotNull）再 mapTo 一个几千项 HashSet，敲一个字就白跑两遍全表
+        1 -> Library.tracks.filter { Collect.isFavorite(it.path) }
         2 -> {
             val inList = (filterPlaylist?.let { Collect.tracksOf(it) } ?: emptyList())
                 .mapTo(HashSet()) { it.path }

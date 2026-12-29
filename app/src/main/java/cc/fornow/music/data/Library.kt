@@ -246,6 +246,20 @@ object Library {
         val onlySelected: Boolean = s.onlySelectedFolders
         val included: Set<String> = s.includedFolders
         val excluded: Set<String> = s.excludedFolders
+        // 预先算好"规范化目录 + 目录/ 前缀"：pass() 每首歌对每条规则都要 trimEnd 一次、
+        // 再拼一次 "$f/"，3000 首 × 几条规则就是上万次临时字符串分配
+        private val includedPre: List<Pair<String, String>> = norm(included)
+        private val excludedPre: List<Pair<String, String>> = norm(excluded)
+
+        private fun norm(dirs: Collection<String>): List<Pair<String, String>> =
+            dirs.filter { it.isNotBlank() }.map { d ->
+                val f = d.trimEnd('/')
+                // f 为空（规则写成 "/"）时前缀仍是 "/"：与 folderUnder 的语义保持一致
+                f to if (f.isEmpty()) "/" else "$f/"
+            }
+
+        private fun under(path: String, f: String, pre: String): Boolean =
+            path == f || path.startsWith(pre)
 
         private fun compile(src: String): Regex? =
             if (src.isBlank()) null
@@ -269,13 +283,13 @@ object Library {
         /** 候选 + 文件夹规则，才是最终进列表的歌曲 */
         fun pass(t: Track): Boolean {
             if (!isCandidate(t)) return false
-            return if (onlySelected) included.any { Library.folderUnder(t.path, it) }
-            else excluded.none { Library.folderUnder(t.path, it) }
+            return if (onlySelected) includedPre.any { (f, pre) -> under(t.path, f, pre) }
+            else excludedPre.none { (f, pre) -> under(t.path, f, pre) }
         }
 
         fun folderSelected(folder: String): Boolean =
-            if (onlySelected) included.any { Library.folderUnder(folder, it) }
-            else excluded.none { Library.folderUnder(folder, it) }
+            if (onlySelected) includedPre.any { (f, pre) -> under(folder, f, pre) }
+            else excludedPre.none { (f, pre) -> under(folder, f, pre) }
     }
 
     private fun buildFolders(all: List<Track>, f: Filter): List<FolderEntry> {
@@ -413,8 +427,6 @@ object Library {
                         dateAdded = if (iDate >= 0) cursor.getLong(iDate) else 0L,
                         mime = if (iMime >= 0) cursor.getString(iMime) ?: "" else ""
                 )
-                // 顺手记下这支歌的同名 .lrc（只是几次 stat，几千首也就几十毫秒）
-                tr.lrcPath = LocalLrc.find(path)
                 result.add(tr)
             }
         } catch (e: SecurityException) {
@@ -428,6 +440,9 @@ object Library {
         } finally {
             cursor?.close()
         }
+        // 同名 .lrc 一次性批量挂上：以前每首在游标循环里各 stat 2~10 次，
+        // 几千首就是上万次 IO，扫描时间的一大半花在这上面
+        LocalLrc.attachAll(result)
         return result
     }
 }

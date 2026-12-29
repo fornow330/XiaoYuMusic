@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.96
+极简安卓本地音乐播放器。当前版本 v0.5.97
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,15 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.97（2026-12-29）
+
+这一版只做性能，行为与上一版一致。
+
+- 快：扫描时找同名 `.lrc` 改成按目录分组、每个目录 `list()` 一次建索引批量匹配（新增 `LocalLrc.attachAll`）。原来是每首 `find()` 逐个 `isFile`，`歌名.lrc`/`歌名.LRC` + 四个候选子目录各两个 = 每首 2~10 次 stat，三千首就是上万次 IO syscall，扫描时间的一大半花在这里。现在 IO 次数从"歌曲数 × 每首多次"降到"目录数 × 目录级几次"，量级差。匹配优先级仍是同级优先、再 `lyrics`→`lrc`，四个大小写候选都存在时会合并而不是只看第一个。
+- 快：`Filter` 里预计算规范化目录和 `目录/` 前缀（`includedPre`/`excludedPre`）。`pass()` 每首歌对每条规则都要 `trimEnd` 一次再拼一次 `"$f/"`，三千首 × 几条规则就是上万次临时字符串分配。语义不变（`/` 这种极端规则仍按原语义命中全部）。
+- 快：歌单/收藏页的基础列表直接用 `Collect.isFavorite`（读无锁 `favSnap` 快照），不再 `favoriteTracks()` + `mapTo(HashSet)` 每次重建一遍几千项集合。
+- 快：`TrackAdapter.submit` 去掉了每次提交都建的 `favoritePaths().toHashSet()`；`areContentsTheSame` 直接调 `infoOf()`，它本来就走无锁快照，注释里担心的"DiffUtil 里加锁上万次"在 `favSnap` 改造后已经不成立。
 
 ## v0.5.96（2026-12-29）
 

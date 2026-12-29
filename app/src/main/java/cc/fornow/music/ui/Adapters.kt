@@ -90,9 +90,9 @@ class TrackAdapter(
             return
         }
         val seq = ++submitSeq
-        // 收藏集合取一次：以前 areContentsTheSame 对 old/new 各调一次 isFavorite，
-        // 几千首时要在 DiffUtil 里加锁上万次
-        val favs = Collect.favoritePaths().toHashSet()
+        // 收藏判断直接走 Collect 的无锁快照（isFavorite 读 volatile 的 favSnap，
+        // 不进锁）：以前这里先 favoritePaths().toHashSet() 建一份几千项的集，
+        // 每次提交（包括每敲一个搜索字）都白分配一遍
         // boundInfo 是主线程的 HashMap，后台算 diff 只能读副本
         val snap = HashMap(boundInfo)
         App.scope.launch {
@@ -110,8 +110,7 @@ class TrackAdapter(
                     override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean {
                         val a = old[oldPos]
                         val b = target[newPos]
-                        return (snap[a.path] ?: infoOf(a, favs.contains(a.path))) ==
-                            infoOf(b, favs.contains(b.path))
+                        return (snap[a.path] ?: infoOf(a)) == infoOf(b)
                     }
                 }, true)
             }

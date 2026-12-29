@@ -1,9 +1,9 @@
 {
-  "versionCode": 129,
-  "versionName": "0.5.96",
+  "versionCode": 130,
+  "versionName": "0.5.97",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "写完标签会通知系统重读，列表里的歌名歌手立刻跟着变",
-    "带扩展头的 MP3 标签写回后封面/歌词/作曲不再丢"
+    "扫描不再逐首 stat 找歌词，改成按目录列一次，几千首时 IO 次数降一个量级",
+    "搜索、切列表、重算过滤不再反复建整表集合和临时字符串"
   ]
 }

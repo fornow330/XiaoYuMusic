@@ -42,6 +42,60 @@ object LocalLrc {
         return null
     }
 
+    /**
+     * 批量挂 .lrc。逐首 find() 是每首 2~10 次 stat：同级两个大小写 + 四个候选子目录各两个，
+     * 几千首就是上万次 stat，扫描慢的一大半在这里。改成按目录分组、每个目录 list 一次，
+     * 拿目录里的文件名建索引再 O(1) 命中，IO 次数从上万降到"目录数"级别。
+     * 匹配优先级与原 find() 一致：同级 .lrc / .LRC 优先，其次 lyrics/Lyrics/lrc/Lrc 子目录。
+     */
+    fun attachAll(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val groups = HashMap<String, MutableList<Track>>()
+        for (t in tracks) {
+            val i = t.path.lastIndexOf('/')
+            if (i <= 0 || i >= t.path.length - 1) continue
+            groups.getOrPut(t.path.substring(0, i)) { ArrayList<Track>() }.add(t)
+        }
+        for ((dir, items) in groups) {
+            val files = File(dir).list() ?: continue
+            if (files.isEmpty()) continue
+            val own = indexLrc(files, dir)
+            var sub: Map<String, String>? = null
+            for (t in items) {
+                if (!t.lrcPath.isNullOrBlank()) continue
+                val base = t.fileName.substringBeforeLast('.').lowercase(java.util.Locale.ROOT)
+                if (base.isEmpty()) continue
+                val ownHit = own[base]
+                if (ownHit != null) {
+                    t.lrcPath = ownHit
+                    continue
+                }
+                if (sub == null) {
+                    // 四个候选子目录都列一遍再合并：以前是"歌词在 lrc 里、lyrics 目录也在但没这首"
+                    // 的组合，只认第一个存在的目录会漏掉。putIfAbsent 保住 lyrics 优先的语义
+                    val m = HashMap<String, String>()
+                    for (sd in arrayOf("lyrics", "Lyrics", "lrc", "Lrc")) {
+                        val sf = File(dir, sd).list() ?: continue
+                        for ((k, v) in indexLrc(sf, "$dir/$sd")) m.putIfAbsent(k, v)
+                    }
+                    sub = m
+                }
+                sub[base]?.let { t.lrcPath = it }
+            }
+        }
+    }
+
+    /** 文件名数组 -> 小写文件名对应的绝对路径（只收 .lrc，大小写不论） */
+    private fun indexLrc(names: Array<String>, dir: String): HashMap<String, String> {
+        val out = HashMap<String, String>(names.size * 2 + 2)
+        for (n in names) {
+            if (n.length <= 4) continue
+            if (!n.regionMatches(n.length - 4, ".lrc", 0, 4, ignoreCase = true)) continue
+            out.putIfAbsent(n.lowercase(java.util.Locale.ROOT), "$dir/$n")
+        }
+        return out
+    }
+
     fun rawFor(path: String?): String? {
         if (path.isNullOrBlank()) return null
         val now = System.currentTimeMillis()
