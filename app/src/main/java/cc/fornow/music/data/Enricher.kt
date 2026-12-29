@@ -2,6 +2,7 @@ package cc.fornow.music.data
 
 import android.content.Context
 import android.util.Log
+import cc.fornow.music.util.isUnknown
 import cc.fornow.music.util.md5
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -45,9 +46,15 @@ object Enricher {
         val dur = track.duration / 1000
         val title = track.displayTitle
         val artist = track.displayArtist
+        // 专辑只用真值：displayAlbum 在没有专辑时会兜底成「未知专辑」，
+        // 传出去等于让音源按这个假专辑名过滤，lrclib 那边的命中率直接掉一半
+        val album = track.meta?.album?.takeIf { it.isNotBlank() }
+            ?: track.album.takeIf { !isUnknown(it) }
+            ?: ""
 
         val queries = ArrayList<Query>(2)
-        queries.add(Query(title, artist, track.displayAlbum, 0))
+        // 显式带上 album 名字：以前这里用 displayAlbum，把兜底值一起发了出去
+        queries.add(Query(title, artist, album, 0))
         val clean = cleanTitle(title)
         if (clean.isNotBlank() && clean != title) {
             // 文件名里常带 [320k]、(Live)、feat.xxx 之类噪声，去掉更容易命中

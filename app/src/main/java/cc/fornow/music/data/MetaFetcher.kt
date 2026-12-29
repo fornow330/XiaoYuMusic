@@ -110,6 +110,9 @@ object MetaFetcher {
         // displayArtist 没有歌手时会兜底成「未知艺术家」，原样丢给音源等于让它们按这个假名字去搜，
         // 命中率直接归零。这里统一按"没有歌手"处理：既影响早退阈值，也影响真正发出去的查询词
         val ar = if (isUnknown(artist)) "" else artist.trim()
+        // 同理：专辑名没信息时上游可能传「未知专辑」这种兜底值（displayAlbum 就会），
+        // 原样丢给 lrclib 的 album_name 参数只会把结果过得更少，统一按"没有专辑"处理
+        val al = if (isUnknown(album)) "" else album.trim()
         val ch = Channel<List<Candidate>>(Channel.UNLIMITED)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -130,7 +133,7 @@ object MetaFetcher {
         fire("netease") { fromNetEase(title, ar, durationSec) }
         fire("kugou") { fromKugou(title, ar, durationSec) }
         fire("musicbrainz") { fromMusicBrainz(title, ar, durationSec) }
-        fire("lrclib") { fromLrcLib(title, ar, album, durationSec) }
+        fire("lrclib") { fromLrcLib(title, ar, al, durationSec) }
 
         val acc = ArrayList<Candidate>()
         val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS

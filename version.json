@@ -1,9 +1,9 @@
 {
-  "versionCode": 125,
-  "versionName": "0.5.92",
+  "versionCode": 126,
+  "versionName": "0.5.93",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "多选页的「全选」再点一次现在是取消全选，以前只会越点越满、清不掉",
-    "批量收藏改成一次改完：几百首时不再重建几百次收藏快照、排几百次写盘"
+    "补全不再把「未知专辑」当专辑名去查，搜歌/搜词命中率回升",
+    "歌词源查询同样忽略兜底专辑名"
   ]
 }
