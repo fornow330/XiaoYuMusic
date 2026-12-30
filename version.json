@@ -1,9 +1,9 @@
 {
-  "versionCode": 148,
-  "versionName": "0.5.115",
+  "versionCode": 149,
+  "versionName": "0.5.116",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "歌曲菜单新增「只看这个文件夹（目录名）」：一步筛出这首歌所在目录（含子目录）的全部歌曲，排序按钮照样生效",
-    "筛选按钮显示当前目录名，想退出点筛选里的「全部歌曲」即可"
+    "修复：取不到封面 content:// 的歌以前每绑一次列表行都会重走一遍 FileProvider 并抛一次异常，现在失败一次就记住",
+    "歌词页新增双击回到正在唱的那一行（手滑滚开后想回来）"
   ]
 }

@@ -476,13 +476,23 @@ object PlayerHub {
         val src = Covers.source(track) ?: return null
         return when (src) {
             is Uri -> src
-            is File -> artCache.getOrPut(src.absolutePath) {
-                // 每次补全都会生成新路径的封面文件，旧键永不命中；不设上限这表只增不减
-                if (artCache.size > 3000) artCache.clear()
-                try {
-                    FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", src)
-                } catch (e: Exception) {
-                    null
+            is File -> {
+                val key = src.absolutePath
+                // 不能用 getOrPut：它是按 get(key) == null 判断"有没有"的，
+                // 而这里解析失败存的正是 null，于是每一首取不到 content:// 的歌
+                // 每绑一次行都要再走一遍 FileProvider、再抛一次异常。按 containsKey 判"问过没有"
+                if (artCache.containsKey(key)) {
+                    artCache[key]
+                } else {
+                    // 每次补全都会生成新路径的封面文件，旧键永不命中；不设上限这表只增不减
+                    if (artCache.size > 3000) artCache.clear()
+                    val uri = try {
+                        FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", src)
+                    } catch (e: Exception) {
+                        null
+                    }
+                    artCache[key] = uri
+                    uri
                 }
             }
             else -> null

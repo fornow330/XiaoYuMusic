@@ -291,6 +291,28 @@ class PlayerActivity : AppCompatActivity() {
         }
 
 
+        // 手滑把歌词滚到别处之后，想回到正在唱的那一行：双击即可。
+        // 不返回 true，让 ScrollView 自己继续处理滚动
+        val lyricsDoubleTap = android.view.GestureDetector(
+            this,
+            object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (!inited || currentPage() != Page.MIX) return false
+                    // 清掉"用户刚滚过"的窗口，否则 scrollToLine 会被它挡掉
+                    userScrollUntil = 0L
+                    updateLyricHighlight(
+                        PlayerHub.player(this@PlayerActivity).currentPosition, force = true
+                    )
+                    return true
+                }
+            }
+        )
+        lyricsScroll.setOnTouchListener { _, ev ->
+            lyricsDoubleTap.onTouchEvent(ev)
+            false
+        }
+
         lyricsScroll.setOnScrollChangeListener { _, _, _, _, _ ->
             // 程序自己滚的也会回调，用 "最近一次是自动滚动" 的标记区分
             if (System.currentTimeMillis() > autoScrollUntil) {
