@@ -128,7 +128,20 @@ class MainActivity : AppCompatActivity() {
         miniPlayer.setOnClickListener { miniTap() }
         miniCover.setOnClickListener { miniTap() }
         miniPlay.setOnClickListener { PlayerHub.toggle(this); updateMini() }
-        miniNext.setOnClickListener { PlayerHub.next(this) }
+        miniNext.setOnClickListener {
+            if (PlayerHub.current(this) == null) {
+                // 占位状态（上次播放）下没有队列：点"下一首"只会把播放器 create 出来又空转
+                Dialogs.toast(this, "还没有播放队列，先点左侧「继续上次播放」")
+            } else {
+                PlayerHub.next(this)
+            }
+        }
+        // 再点一次当前页签「歌曲」：滚到正在播放的那一行（几千首时靠手滑找不到）
+        bottomNav.setOnItemReselectedListener { item ->
+            if (item.itemId == R.id.nav_songs) {
+                (supportFragmentManager.findFragmentByTag("f0") as? SongsFragment)?.scrollToPlaying()
+            }
+        }
 
         // 旋转屏幕后回到原来的页签。
         // 注意：BottomNavigationView 默认就选中了第一项，把 selectedItemId 设成同一个值
@@ -383,15 +396,18 @@ class MainActivity : AppCompatActivity() {
                 miniCoverKey = rkey
                 miniCover.loadCover(last)
             }
-            // 占位不是"在播"：图标固定成播放键，也不去点亮列表里的当前行
+            // 占位不是"在播"：图标固定成播放键，也不去点亮列表里的当前行；
+            // 「下一首」在没有队列时点了没意义，一起置灰
             if (miniPlaying != false) {
                 miniPlaying = false
                 miniPlay.setImageResource(R.drawable.ic_play)
+                miniNext.alpha = 0.4f
             }
             miniHighlighted = null
             return
         }
         miniPlayer.visibility = View.VISIBLE
+        if (miniNext.alpha != 1f) miniNext.alpha = 1f
         val text = track.displayTitle + "\u0001" + track.displayArtist
         if (text != miniTextCache) {
             miniTextCache = text

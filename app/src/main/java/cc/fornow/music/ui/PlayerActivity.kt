@@ -877,6 +877,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        // 播放页在前台时 MainActivity 已经 stop 过了，它那次 capturePos 记的是旧进度；
+        // 这里补一次，冷启动「继续播放」才落在真正听到的位置
+        cc.fornow.music.play.PlayerHub.capturePos()
         handler.removeCallbacks(ticker)
         stopVisualizer()
         dragging = false   // 拖到一半被电话/切后台打断，别让进度一直冻住

@@ -1,8 +1,9 @@
 {
-  "versionCode": 142,
-  "versionName": "0.5.109",
+  "versionCode": 143,
+  "versionName": "0.5.110",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增：设置页「查找重复歌曲」，按同名+时长相差 3 秒内分组，可一键隐藏多余副本（不动文件，可全部恢复）"
+    "新增：再点一次底部「歌曲」页签，列表直接滚到正在播放的那一行",
+    "修复：续播占位状态下点「下一首」会建出一个空播放器，现在改提示且按钮置灰；播放页在前台时进度记录更准"
   ]
 }

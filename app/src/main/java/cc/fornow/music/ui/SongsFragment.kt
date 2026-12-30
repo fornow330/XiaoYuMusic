@@ -199,6 +199,27 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         adapter.playingPath = path
     }
 
+    /**
+     * 再点一次底部「歌曲」页签时调用：滚到正在播放的那一行。
+     * 列表几千首时手动找当前曲基本不可能，这是最常见的做法（网易云 / QQ 音乐同款交互）。
+     */
+    fun scrollToPlaying() {
+        if (!isAdded || !::adapter.isInitialized) return
+        val path = PlayerHub.mediaIdOf()
+        if (path == null) {
+            Dialogs.toast(requireContext(), "还没有在播的歌")
+            return
+        }
+        val i = shown.indexOfFirst { it.path == path }
+        if (i < 0) {
+            // 当前曲被搜索词/筛选挡住时，滚不过去也不能一声不响
+            Dialogs.toast(requireContext(), "当前播放的歌不在这个列表里（可能被搜索或筛选挡住了）")
+            return
+        }
+        (list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(i, 0)
+        highlightPlaying(path)
+    }
+
     private fun sortLabel(mode: Int): String = when (mode) {
         1 -> "歌手"
         2 -> "最近"
