@@ -1,9 +1,9 @@
 {
-  "versionCode": 146,
-  "versionName": "0.5.113",
+  "versionCode": 147,
+  "versionName": "0.5.114",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "设置页新增「播放页歌词字号」四档（小/标准/大/特大），滑到歌词页立即按新字号排，随备份一起保存",
-    "优化：多选全选/全不选几千首时，勾选刷新合并成一次，不再逐行排队几千条更新"
+    "歌曲页搜索框右侧新增「×」清除按钮，有输入才出现，点一下清空并保持输入焦点",
+    "优化：输入搜索词时不再每敲一个字就重建/重排基础列表，连续输入更跟手"
   ]
 }

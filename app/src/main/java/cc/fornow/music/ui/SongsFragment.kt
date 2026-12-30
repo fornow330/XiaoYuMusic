@@ -36,6 +36,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private lateinit var filterBtn: TextView
     private lateinit var emptyView: View
     private lateinit var emptyText: TextView
+    private lateinit var btnClearSearch: android.widget.ImageView
 
     private var shown: List<Track> = emptyList()
     /** 0 = 全部，1 = 收藏，2 = 某个歌单 */
@@ -62,6 +63,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         filterBtn = view.findViewById(R.id.btnFilter)
         emptyView = view.findViewById(R.id.emptyView)
         emptyText = view.findViewById(R.id.emptyText)
+        btnClearSearch = view.findViewById(R.id.btnClearSearch)
 
         adapter = TrackAdapter(
             onClick = { i -> playFrom(i) },
@@ -88,6 +90,10 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString().orEmpty()
+                // 有内容才露出「×」：以前想清空只能长按全选删，输入法收起后还得再点回输入框
+                if (::btnClearSearch.isInitialized) {
+                    btnClearSearch.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
+                }
                 // 每敲一个字就整表过滤 + DiffUtil 比对，几千首时会明显跟不上手；
                 // 合并成 180ms 一次，输入停下来才真正筛
                 list.removeCallbacks(searchDebounce)
@@ -97,6 +103,11 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         // 旋转屏幕/切语言后 EditText 的文字由系统恢复，但 query 字段是新实例的默认值 ""，
         // 不先对一次就会出现"框里写着关键词、列表却是全部歌曲"
         query = searchInput.text?.toString().orEmpty()
+        btnClearSearch.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
+        btnClearSearch.setOnClickListener {
+            searchInput.setText("")
+            // 清空后焦点留着，方便接着输入别的；列表在 TextWatcher 里已经重排
+        }
 
         filterBtn.setOnClickListener { showFilterMenu() }
         updateFilterLabel()
@@ -432,12 +443,38 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         }
     }
 
+    /**
+     * 输入过程中的 base 缓存。
+     * 以前每敲一个字都重算一遍 base：收藏档要过几千首、最近档要建一份路径表、
+     * 最常播放档还要整表排序，180ms 一次全部白跑。键里带上会让 base 变的所有东西，
+     * 空搜索词时不用缓存（那时本来就要重算一次，缓存只会让收藏变动看起来慢半拍）。
+     */
+    private var baseCache: List<Track>? = null
+    private var baseCacheKey: String? = null
+
+    private fun cachedBase(): List<Track> {
+        val key = buildString {
+            append(filterKind).append('|').append(filterPlaylist.orEmpty())
+                .append('|').append(App.settings.sortMode)
+                .append('|').append(System.identityHashCode(Library.tracks))
+                .append('|').append(Collect.favoritesCount())
+                .append('|').append(cc.fornow.music.data.Recent.count())
+                .append('|').append(cc.fornow.music.data.PlayCount.count())
+            if (filterPlaylist != null) append('|').append(Collect.playlistSize(filterPlaylist!!))
+        }
+        if (key == baseCacheKey) baseCache?.let { return it }
+        val b = baseList()
+        baseCache = b
+        baseCacheKey = key
+        return b
+    }
+
     private fun applyFilter() {
         refreshBase()
         val q = query.trim()
         // 以前这里给每档都传一个"全部曲库路径"的 HashSet，再在 baseList 里对它 contains，
         // 恒为 true：敲字时每 180ms 就白建一次几千项的集合，已经去掉
-        val base = baseList()
+        val base = if (q.isEmpty()) baseList() else cachedBase()
         // 预先把搜索词转成小写，和 Track.searchKey（全小写串）直接比：
         // 每次按键对几千首各做 4 次 ignoreCase 比较会明显卡输入
         // 必须和 searchKey 用同一个 Locale.ROOT：一边跟系统 Locale 转、一边按 ROOT 转，
