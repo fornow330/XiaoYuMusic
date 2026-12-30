@@ -157,10 +157,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         excludeRegex.setText(s.excludeRegex)
         includeRegex.setText(s.includeRegex)
         autoEnrich.isChecked = s.autoEnrich
-        autoEnrich.setOnCheckedChangeListener { _, checked ->
-            s.autoEnrich = checked
-            if (checked) Dialogs.toast(requireContext(), "已开启：打开歌曲列表时后台补全前 24 首缺封面或缺歌词的歌")
-        }
+        bindAutoEnrichSwitch()
 
         about.text = buildString {
             append("小羽音乐 v").append(BuildConfig.VERSION_NAME).append('\n')
@@ -238,33 +235,59 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.btnLyricFont).setOnClickListener { cycleLyricFont() }
         view.findViewById<MaterialSwitch>(R.id.notifyLyric).apply {
             isChecked = s.notifyLyric
-            setOnCheckedChangeListener { _, checked ->
-                s.notifyLyric = checked
-                // 服务在跑（有歌在放/暂停着）就立刻换通知样式
-                val svc = cc.fornow.music.play.PlaybackService.INSTANCE
-                if (svc != null) svc.applyNotifMode()
-                else Dialogs.toast(requireContext(), "已保存，下次播放时生效")
-                // 系统通知权限被关时，开了也是白开，别只回一句"已保存"
-                if (checked && !androidx.core.app.NotificationManagerCompat
-                        .from(requireContext()).areNotificationsEnabled()
-                ) {
-                    Dialogs.toast(
-                        requireContext(),
-                        "已开启，但系统里的通知权限是关闭的，通知栏歌词不会出现；到系统设置里允许本应用发通知"
-                    )
-                }
-            }
+            bindNotifyLyricSwitch(this)
         }
         view.findViewById<MaterialSwitch>(R.id.overlayAccent).apply {
             isChecked = s.overlayAccent
-            setOnCheckedChangeListener { _, checked ->
-                s.overlayAccent = checked
-                cc.fornow.music.play.DesktopLyrics.refreshNow()
-            }
+            bindOverlayAccentSwitch(this)
         }
 
         updateLibInfo()
         snapshot = formKey()
+    }
+
+    /**
+     * 开关的监听单独挂出来。
+     * reloadSettingsUi() 里直接给 isChecked 赋值同样会触发 OnCheckedChangeListener：
+     * 恢复备份时会莫名弹一句「已开启：打开歌曲列表时后台补全…」，通知歌词那边还会再跑一次
+     * applyNotifMode（甚至弹一次权限提示）。所以设值前先摘监听，设完再挂回来。
+     */
+    private fun bindAutoEnrichSwitch() {
+        autoEnrich.setOnCheckedChangeListener { _, checked ->
+            App.settings.autoEnrich = checked
+            if (checked) {
+                Dialogs.toast(
+                    requireContext(),
+                    "已开启：打开歌曲列表时后台补全前 24 首缺封面或缺歌词的歌"
+                )
+            }
+        }
+    }
+
+    private fun bindNotifyLyricSwitch(sw: MaterialSwitch) {
+        sw.setOnCheckedChangeListener { _, checked ->
+            App.settings.notifyLyric = checked
+            // 服务在跑（有歌在放/暂停着）就立刻换通知样式
+            val svc = cc.fornow.music.play.PlaybackService.INSTANCE
+            if (svc != null) svc.applyNotifMode()
+            else Dialogs.toast(requireContext(), "已保存，下次播放时生效")
+            // 系统通知权限被关时，开了也是白开，别只回一句"已保存"
+            if (checked && !androidx.core.app.NotificationManagerCompat
+                    .from(requireContext()).areNotificationsEnabled()
+            ) {
+                Dialogs.toast(
+                    requireContext(),
+                    "已开启，但系统里的通知权限是关闭的，通知栏歌词不会出现；到系统设置里允许本应用发通知"
+                )
+            }
+        }
+    }
+
+    private fun bindOverlayAccentSwitch(sw: MaterialSwitch) {
+        sw.setOnCheckedChangeListener { _, checked ->
+            App.settings.overlayAccent = checked
+            cc.fornow.music.play.DesktopLyrics.refreshNow()
+        }
     }
 
     private var snapshot = ""
@@ -417,9 +440,19 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         excludeKeywords.setText(s.excludeKeywords)
         excludeRegex.setText(s.excludeRegex)
         includeRegex.setText(s.includeRegex)
+        autoEnrich.setOnCheckedChangeListener(null)
         autoEnrich.isChecked = s.autoEnrich
-        view?.findViewById<MaterialSwitch>(R.id.notifyLyric)?.isChecked = s.notifyLyric
-        view?.findViewById<MaterialSwitch>(R.id.overlayAccent)?.isChecked = s.overlayAccent
+        bindAutoEnrichSwitch()
+        view?.findViewById<MaterialSwitch>(R.id.notifyLyric)?.let {
+            it.setOnCheckedChangeListener(null)
+            it.isChecked = s.notifyLyric
+            bindNotifyLyricSwitch(it)
+        }
+        view?.findViewById<MaterialSwitch>(R.id.overlayAccent)?.let {
+            it.setOnCheckedChangeListener(null)
+            it.isChecked = s.overlayAccent
+            bindOverlayAccentSwitch(it)
+        }
         snapshot = formKey()
         updateLibInfo()
     }
@@ -436,20 +469,67 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             .setTitle("管理播放列表")
             .setItems(labels) { _, which ->
                 val name = names[which]
+                // 以前点进去只能删，想改个名字只能先删再重建（里面的歌也跟着没了）
                 MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("删除「$name」")
-                    .setMessage("只删除这个播放列表，歌曲文件不受影响。")
-                    .setPositiveButton("删除") { _, _ ->
-                        cc.fornow.music.data.Collect.deletePlaylist(name)
-                        updateLibInfo()
-                        (activity as? MainActivity)?.refreshLibraryViews()
-                        Dialogs.toast(requireContext(), "已删除「$name」")
-                    }
+                    .setTitle(name)
+                    .setMessage("只改播放列表本身，歌曲文件不受影响。")
+                    .setPositiveButton("重命名") { _, _ -> renamePlaylist(name) }
+                    .setNeutralButton("删除") { _, _ -> deletePlaylistConfirm(name) }
                     .setNegativeButton("取消", null)
                     .show()
             }
             .setNegativeButton("关闭", null)
             .show()
+    }
+
+    private fun deletePlaylistConfirm(name: String) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("删除「$name」")
+            .setMessage("只删除这个播放列表，歌曲文件不受影响。")
+            .setPositiveButton("删除") { _, _ ->
+                cc.fornow.music.data.Collect.deletePlaylist(name)
+                updateLibInfo()
+                (activity as? MainActivity)?.refreshLibraryViews()
+                Dialogs.toast(requireContext(), "已删除「$name」")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun renamePlaylist(old: String) {
+        val et = EditText(requireContext()).apply {
+            setText(old)
+            setSingleLine(true)
+            setSelection(0, old.length)
+            setTextColor(0xFFF1F1F4.toInt())
+            setPadding(48, 24, 48, 8)
+        }
+        // 正按钮不挂回调：名字为空或重名时要留在框里改，而不是关掉重来
+        val dlg = MaterialAlertDialogBuilder(requireContext())
+            .setTitle("重命名播放列表")
+            .setView(et)
+            .setPositiveButton("保存", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val to = et.text.toString().trim()
+                when {
+                    to.isBlank() -> Dialogs.toast(requireContext(), "名称不能为空")
+                    to == old -> dlg.dismiss()
+                    cc.fornow.music.data.Collect.renamePlaylist(old, to) -> {
+                        dlg.dismiss()
+                        // 合并写：改完立刻被划掉也要真正落盘
+                        App.scope.launch { runCatching { cc.fornow.music.data.Collect.flushNow() } }
+                        updateLibInfo()
+                        (activity as? MainActivity)?.refreshLibraryViews()
+                        Dialogs.toast(requireContext(), "已改名为「$to」")
+                    }
+                    else -> Dialogs.toast(requireContext(), "已经有同名播放列表了，换一个名字")
+                }
+            }
+        }
+        dlg.show()
     }
 
     private fun pruneCollect() {
@@ -679,23 +759,28 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             // 每组留体积最大的那首（一般是无损/高码率），其余当多余副本
             val extras = ArrayList<cc.fornow.music.data.Track>()
             val sb = StringBuilder()
+            // 隐藏名单按"全部组"统计：明细只列前 12 组，以前连隐藏名单也只收前 12 组，
+            // 按钮写着「隐藏多余的 N 首」，点完列表里还剩一堆重复，看着像按钮没生效
+            groups.forEach { g ->
+                val keep = g.maxByOrNull { it.size } ?: g[0]
+                // 一组超过 3 个副本时，没列出来的那些也要算进"要隐藏"的名单
+                extras.addAll(g.filter { it !== keep })
+            }
             val shown = groups.take(12)
             shown.forEach { g ->
                 val keep = g.maxByOrNull { it.size } ?: g[0]
                 sb.append("· ").append(keep.displayTitle)
                     .append("（").append(g.size).append(" 个副本，留最大那个 ")
                     .append(cc.fornow.music.util.fmtSize(keep.size)).append("）\n")
-                val others = g.filter { it !== keep }
-                others.take(3).forEach {
+                g.filter { it !== keep }.take(3).forEach {
                     sb.append("    ").append(it.displayArtist.ifBlank { "未知歌手" })
                         .append(" · ").append(cc.fornow.music.util.fmtSize(it.size))
                         .append(" · ").append(it.ext.uppercase()).append('\n')
                 }
-                // 一组超过 3 个副本时，没列出来的那些也要算进"要隐藏"的名单
-                extras.addAll(others)
             }
             if (groups.size > shown.size) {
-                sb.append("…… 还有 ").append(groups.size - shown.size).append(" 组未列出\n")
+                sb.append("…… 还有 ").append(groups.size - shown.size)
+                    .append(" 组未列出（隐藏时会一并处理）\n")
             }
             sb.append("\n多余的副本共 ").append(extras.size)
                 .append(" 首，隐藏不会动文件，可在上面「全部恢复」找回。")

@@ -230,6 +230,28 @@ object Collect {
         scheduleSave()
     }
 
+    /**
+     * 重命名歌单：只改名字，里面的歌原样保留。
+     * 直接 remove + put 会把歌单挪到列表末尾（顺序是用户看得见的），所以整体重建一遍保持原位。
+     * @return false = 原名不存在，或新名为空/已重名
+     */
+    @Synchronized
+    fun renamePlaylist(old: String, new: String): Boolean {
+        val from = old.trim()
+        val to = new.trim()
+        if (from == to) return true
+        val list = playlists[from] ?: return false
+        if (to.isBlank() || playlists.containsKey(to)) return false
+        val rebuilt = LinkedHashMap<String, MutableList<String>>(playlists.size * 2)
+        for ((k, v) in playlists) {
+            if (k == from) rebuilt[to] = v else rebuilt[k] = v
+        }
+        playlists.clear()
+        playlists.putAll(rebuilt)
+        scheduleSave()
+        return true
+    }
+
     /** @return false = 已经在这个歌单里 */
     @Synchronized
     fun addTo(name: String, path: String): Boolean {

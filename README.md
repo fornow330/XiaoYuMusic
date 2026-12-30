@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.120
+极简安卓本地音乐播放器。当前版本 v0.5.121
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,13 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.121（2026-12-30）
+
+- 「管理播放列表」支持**重命名**：点歌单弹出「重命名 / 删除 / 取消」。以前想改名字只能先删再建，里面的歌跟着没了。改 key 时整体重建一遍 `LinkedHashMap`，歌单在列表里的位置不变；改完立刻 `flushNow()`，改完马上被划掉也不会丢。
+- 修「隐藏重复歌曲」只处理前 12 组：明细只列前 12 组，但隐藏名单以前也跟着只收前 12 组，按钮写着「隐藏多余的 N 首」，点完列表里还剩一堆重复，看着像按钮没生效。现在名单按全部组统计，未列出的部分也写明「隐藏时会一并处理」。
+- 修设置页开关自己触发监听：`reloadSettingsUi()` 里直接给 `isChecked` 赋值同样会走 `OnCheckedChangeListener`，恢复备份时莫名弹一句「已开启：打开歌曲列表时后台补全…」，通知歌词那个开关还会再跑一次 `applyNotifMode`（甚至弹权限提示）。三个开关的监听抽成独立方法，设值前先 `setOnCheckedChangeListener(null)`，设完再挂回。
+- 通读 `ui/SettingsFragment.kt` 883 行：扫描失败时用 `context` 而不是 `requireContext()`（页面已 detached 也不崩）、过滤表单只在值真变了才写、`enrichAll` 用可 break 的 `for` 让「停止」真能停、取消时走 `NonCancellable` 补一次 `refreshMeta`、清空补全后把 `covers` 目录立刻建回来——这些都对，未改动。
 
 ## v0.5.120（2026-12-30）
 
