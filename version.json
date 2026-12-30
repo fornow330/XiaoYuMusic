@@ -1,9 +1,10 @@
 {
-  "versionCode": 151,
-  "versionName": "0.5.118",
+  "versionCode": 152,
+  "versionName": "0.5.119",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "歌曲页筛选菜单新增「最近添加（近 7 天 N 首）」：只看这几天新进库的歌，最新的排最上面",
-    "修两处页面关掉后仍弹窗导致的闪退：联网拿到歌词后、识别保存封面歌词后"
+    "检查更新多加一条不易被 CDN 旧缓存干扰的线路，避免「明明有新版本却提示已是最新」",
+    "iTunes 的 CN/US 两个区改成同时查，英文歌搜索少一次串行等待",
+    "歌曲信息里显示「加入曲库」日期"
   ]
 }

@@ -531,6 +531,14 @@ object Dialogs {
         if (track.displayYear > 0) sb.append("年份：").append(track.displayYear).append('\n')
         if (track.displayGenre.isNotBlank()) sb.append("曲风：").append(track.displayGenre).append('\n')
         sb.append("时长：").append(fmtTime(track.duration)).append('\n')
+        // 加进曲库的日期：判断"这首是不是刚下进来的"比文件名靠谱，
+        // 有些机器读不到这列（为 0）时不显示，别摆一行 1970
+        if (track.dateAdded > 0) {
+            sb.append("加入曲库：").append(
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+                    .format(java.util.Date(track.dateAdded * 1000L))
+            ).append('\n')
+        }
         val played = cc.fornow.music.data.PlayCount.of(track.path)
         sb.append("播放次数：").append(if (played > 0) "$played 次" else "还没播放过").append('\n')
         sb.append("大小：").append(fmtSize(track.size)).append('\n')

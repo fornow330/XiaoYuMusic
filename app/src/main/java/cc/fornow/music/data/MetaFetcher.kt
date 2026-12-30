@@ -429,7 +429,11 @@ object MetaFetcher {
         }.trim()
         if (q.isBlank()) return emptyList()
         val term = URLEncoder.encode(q, "UTF-8")
-        val result = ArrayList<Candidate>()
+        // 两个区同时问：以前是"CN 分数不够才再查 US"，串行两次往返。
+        // 弱网下 CN 那次要拖到 connect+read 的超时才轮到 US，而外层 4.5 秒预算早结束了，
+        // 于是英文歌常常表现为"iTunes 这条线路一点结果都没有"。现在 US 另开一条线程同时发，
+        // CN 先回就先有结果，US 回得慢也不挡任何人；最多陪等 2 秒，不占满预算
+        val result = java.util.concurrent.ConcurrentLinkedQueue<Candidate>()
         fun query(country: String) {
             val body = httpGet("https://itunes.apple.com/search?term=$term&entity=song&limit=15&country=$country")
                 ?: return
@@ -461,10 +465,18 @@ object MetaFetcher {
                 )
             }
         }
-        query("CN")
-        // 中文库没有高分命中（比如英文歌）时，再查一次美区，别因为 CN 有低分结果就错过正确条目
-        if ((result.maxOfOrNull { it.score } ?: 0) < 60) query("US")
-        return result.distinctBy { it.title + "|" + it.artist }
+        val us = Thread { query("US") }.apply {
+            isDaemon = true
+            name = "itunes-us"
+            start()
+        }
+        try {
+            query("CN")
+        } finally {
+            // 不等满：拿不到就之后不用这块数据了，线程自己是 daemon，跑完即退
+            runCatching { us.join(2_000L) }
+        }
+        return result.toList().distinctBy { it.title + "|" + it.artist }
     }
 
     // ---------- 网易云公开检索（华语曲库全，封面/专辑/时长都能带出来） ----------

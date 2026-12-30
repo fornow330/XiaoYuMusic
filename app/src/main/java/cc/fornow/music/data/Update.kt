@@ -31,8 +31,14 @@ object Update {
 
     private const val RAW = "https://raw.githubusercontent.com/$REPO/main/version.json"
 
-    /** 8 个 CDN 镜像 + 官方原始链接 */
+    /**
+     * 镜像线路。踩过的坑：jsDelivr 那几条会缓存 @main 的旧清单（实测版本已经推到 151 了，
+     * 它还回 149），而它们是国内唯一稳定可达的线路。所以除了 raw，还加了 github.com 的
+     * /raw/ 路径——它走另一套缓存策略，实测能立刻拿到新版本；竞速里只要有一条拿到比本机
+     * 新的版本就收工，不会因为 jsDelivr 先回旧值就误报「已是最新」。
+     */
     private val SOURCES = listOf(
+        "https://github.com/$REPO/raw/main/version.json",
         "https://ghproxy.net/$RAW",
         "https://gh-proxy.com/$RAW",
         "https://ghfast.top/$RAW",
