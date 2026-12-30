@@ -161,7 +161,11 @@ object PlayerHub {
                     Fade.refresh()
                     // 最近播放：mediaId 就是文件路径，只记真的切过去的那一首。
                     // 翻列表、开菜单都不走这里，不会污染记录
-                    mediaItem?.mediaId?.let { cc.fornow.music.data.Recent.mark(it) }
+                    mediaItem?.mediaId?.let {
+                        cc.fornow.music.data.Recent.mark(it)
+                        // 冷启动"继续播放"靠这条路径；换歌时位置必须归零，所以 force
+                        cc.fornow.music.data.LastPlay.save(it, 0L, force = true)
+                    }
                 }
             })
             // 播放器建出来之后，把界面那边早就注册的监听一次挂上
@@ -385,6 +389,31 @@ object PlayerHub {
         queue = m
         startService(context)
         return true
+    }
+
+    /**
+     * 把当前曲目与进度记下来（退到后台/关界面时调）。
+     * 只读播放器内存值，不碰磁盘；写盘在 LastPlay 里异步做。
+     */
+    fun capturePos() {
+        val p = exo ?: return
+        val id = p.currentMediaItem?.mediaId ?: return
+        runCatching { cc.fornow.music.data.LastPlay.save(id, p.currentPosition) }
+    }
+
+    /** 冷启动续播：放这一首并从上次的位置开始，不重建整个曲库队列 */
+    fun resume(context: Context, track: Track, posMs: Long) {
+        appCtx = context.applicationContext
+        queue = listOf(track)
+        val p = player(context)
+        p.setMediaItem(toMediaItem(context, track))
+        p.prepare()
+        // 先 prepare 再 seek：一开始就 seek 会多一次取样，起播会晚一拍
+        runCatching { p.seekTo(posMs.coerceIn(0L, (track.duration - 1000L).coerceAtLeast(0L))) }
+        p.playWhenReady = true
+        refreshGain()
+        Fade.refresh()
+        startService(context)
     }
 
     /** 队列里点一首直接跳过去播 */

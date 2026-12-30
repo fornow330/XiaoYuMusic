@@ -1,9 +1,8 @@
 {
-  "versionCode": 140,
-  "versionName": "0.5.107",
+  "versionCode": 141,
+  "versionName": "0.5.108",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增：文件夹长按菜单「只保留这个文件夹」，一次把筛选收成只看该目录（含子目录）",
-    "修复：黑名单把目录全屏蔽后文件夹列表会变空，提示里补上「批量 → 全部取消」的撤回入口"
+    "新增：冷启动「继续播放」，杀掉应用再打开时底部会显示上次那首与进度，点一下接着放"
   ]
 }

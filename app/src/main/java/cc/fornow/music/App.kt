@@ -2,6 +2,7 @@ package cc.fornow.music
 
 import android.app.Application
 import cc.fornow.music.data.Collect
+import cc.fornow.music.data.LastPlay
 import cc.fornow.music.data.MetaStore
 import cc.fornow.music.data.Recent
 import cc.fornow.music.data.Settings
@@ -28,6 +29,7 @@ class App : Application() {
         MetaStore.init(this)
         Collect.init(this)
         Recent.init(this)
+        LastPlay.init(this)
         cc.fornow.music.util.Covers.init(this)
         cc.fornow.music.util.Themer.load(this)
     }

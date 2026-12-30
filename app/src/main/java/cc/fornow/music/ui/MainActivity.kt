@@ -125,8 +125,8 @@ class MainActivity : AppCompatActivity() {
         // 通知栏/锁屏点了「喜欢」时，列表星标和迷你播放条要立刻跟上
         cc.fornow.music.data.Collect.onFavoriteChanged = favCallback
 
-        miniPlayer.setOnClickListener { openPlayer() }
-        miniCover.setOnClickListener { openPlayer() }
+        miniPlayer.setOnClickListener { miniTap() }
+        miniCover.setOnClickListener { miniTap() }
         miniPlay.setOnClickListener { PlayerHub.toggle(this); updateMini() }
         miniNext.setOnClickListener { PlayerHub.next(this) }
 
@@ -333,15 +333,62 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, PlayerActivity::class.java))
     }
 
+    /** 迷你条点一下：没在播但有上次记录时用来"继续播放"，否则进播放页 */
+    private fun miniTap() {
+        if (PlayerHub.current(this) == null) {
+            val t = resumeTrack()
+            if (t != null) {
+                PlayerHub.resume(this, t, cc.fornow.music.data.LastPlay.pos())
+                updateMini()
+                return
+            }
+        }
+        openPlayer()
+    }
+
+    /** 上次播放的歌：优先当前过滤后的曲库，被隐藏/被规则挡掉的再退回全量里找 */
+    private fun resumeTrack(): cc.fornow.music.data.Track? {
+        val p = cc.fornow.music.data.LastPlay.path() ?: return null
+        return Library.tracks.firstOrNull { it.path == p }
+            ?: Library.allTracks.firstOrNull { it.path == p }
+    }
+
     private fun updateMini() {
         if (!miniBound) return
         val track = PlayerHub.current(this)
         if (track == null) {
-            miniPlayer.visibility = View.GONE
-            miniCoverKey = null
-            miniTextCache = null
+            // 没有在播的歌：若上次听过且文件还在，就把这条显示成「继续播放」，
+            // 冷启动后不用回列表里重新找那首（点它直接接着上次的进度放）
+            val last = resumeTrack()
+            if (last == null) {
+                miniPlayer.visibility = View.GONE
+                miniCoverKey = null
+                miniTextCache = null
+                miniHighlighted = null
+                miniPlaying = null
+                return
+            }
+            miniPlayer.visibility = View.VISIBLE
+            val pos = cc.fornow.music.data.LastPlay.pos()
+            val text = "resume\u0001" + last.path + "\u0001" + pos / 1000L
+            if (text != miniTextCache) {
+                miniTextCache = text
+                miniTitle.text = last.displayTitle
+                miniArtist.text = if (pos > 0)
+                    "继续上次播放 · " + cc.fornow.music.util.fmtTime(pos)
+                else "继续上次播放"
+            }
+            val rkey = last.path + "|" + last.meta?.coverPath.orEmpty()
+            if (rkey != miniCoverKey) {
+                miniCoverKey = rkey
+                miniCover.loadCover(last)
+            }
+            // 占位不是"在播"：图标固定成播放键，也不去点亮列表里的当前行
+            if (miniPlaying != false) {
+                miniPlaying = false
+                miniPlay.setImageResource(R.drawable.ic_play)
+            }
             miniHighlighted = null
-            miniPlaying = null
             return
         }
         miniPlayer.visibility = View.VISIBLE
@@ -432,6 +479,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         miniBound = false
+        // 退到后台先记一次进度：进程随时可能被系统回收，下次冷启动才能"继续播放"
+        PlayerHub.capturePos()
         // 从没播过歌的时候播放器并不存在，别为了摘监听把它创建出来
         PlayerHub.removeUiListener(playerListener)
         // 收藏/歌单是合并写（400ms 一次），退到后台时补一次落盘，免得这窗口里被杀就丢改动
