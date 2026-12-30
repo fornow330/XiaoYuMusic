@@ -442,7 +442,17 @@ object Dialogs {
         }
     }
 
-    fun trackMenu(activity: Activity, anchor: View, track: Track, onChanged: () -> Unit) {
+    /**
+     * @param onFolderOnly 非空时菜单里多一项「只看这个文件夹」。
+     *   歌曲页传进来，播放页「更多」不传——在那里切筛选会把人从播放页拽走，没意义。
+     */
+    fun trackMenu(
+        activity: Activity,
+        anchor: View,
+        track: Track,
+        onChanged: () -> Unit,
+        onFolderOnly: ((String) -> Unit)? = null
+    ) {
         val popup = PopupMenu(activity, anchor)
         val fav = Collect.isFavorite(track.path)
         // 插播放最上面：它是最"当场就要用"的一个动作，藏在高亮/校准后面不好找
@@ -455,6 +465,10 @@ object Dialogs {
         popup.menu.add(0, 3, 4, "查看歌词")
         popup.menu.add(0, 8, 5, "歌词校准")
         popup.menu.add(0, 4, 6, "隐藏这首歌")
+        if (onFolderOnly != null) {
+            val dir = track.folder
+            if (dir.isNotBlank()) popup.menu.add(0, 11, 8, "只看这个文件夹（${dir.substringAfterLast('/')}）")
+        }
         popup.menu.add(0, 5, 7, "复制文件路径")
         popup.setOnMenuItemClickListener { item ->
             val act = activity as? AppCompatActivity
@@ -468,6 +482,7 @@ object Dialogs {
                 7 -> act?.let { addToPlaylist(it, track, onChanged) }
                 8 -> act?.let { lyricOffset(it, track, onChanged) }
                 9 -> act?.let { identify(it, track, onChanged) }
+                11 -> onFolderOnly?.invoke(track.folder)
                 10 -> if (PlayerHub.insertNext(activity, track)) {
                     val hint = PlayerHub.insertHint()
                     toast(

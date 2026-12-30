@@ -1,9 +1,9 @@
 {
-  "versionCode": 147,
-  "versionName": "0.5.114",
+  "versionCode": 148,
+  "versionName": "0.5.115",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "歌曲页搜索框右侧新增「×」清除按钮，有输入才出现，点一下清空并保持输入焦点",
-    "优化：输入搜索词时不再每敲一个字就重建/重排基础列表，连续输入更跟手"
+    "歌曲菜单新增「只看这个文件夹（目录名）」：一步筛出这首歌所在目录（含子目录）的全部歌曲，排序按钮照样生效",
+    "筛选按钮显示当前目录名，想退出点筛选里的「全部歌曲」即可"
   ]
 }

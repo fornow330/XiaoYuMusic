@@ -42,6 +42,8 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     /** 0 = 全部，1 = 收藏，2 = 某个歌单 */
     private var filterKind = 0
     private var filterPlaylist: String? = null
+    /** filterKind == 5 时的目录（只看某个文件夹） */
+    private var filterFolder: String? = null
     private var query = ""
     private var loading = false
     /** 有权限但还是读不到媒体库（少数机型安全策略），避免反复自动重扫 */
@@ -69,11 +71,24 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             onClick = { i -> playFrom(i) },
             onMore = { i, anchor ->
                 val t = shown.getOrNull(i) ?: return@TrackAdapter
-                Dialogs.trackMenu(requireActivity(), anchor, t) {
-                    Library.refreshMetaAsync(viewLifecycleOwner.lifecycleScope) {
-                        if (isAdded) applyData()
+                Dialogs.trackMenu(
+                    requireActivity(), anchor, t,
+                    onChanged = {
+                        Library.refreshMetaAsync(viewLifecycleOwner.lifecycleScope) {
+                            if (isAdded) applyData()
+                        }
+                    },
+                    // 听到某张专辑/某个目录的歌，常想直接听这一整个目录：
+                    // 以前只能去文件夹页翻那一条，现在菜单里一步到位
+                    onFolderOnly = { dir ->
+                        if (dir == filterFolder && filterKind == 5) {
+                            Dialogs.toast(requireContext(), "已经只看这个文件夹了")
+                        } else {
+                            filterFolder = dir
+                            setFilter(5, null)
+                        }
                     }
-                }
+                )
             },
             onSelect = { i -> toggleSelect(i) }
         )
@@ -360,6 +375,12 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             for (t in Library.tracks) byPath[t.path] = t
             cc.fornow.music.data.Recent.list().mapNotNull { byPath[it] }
         }
+        // 只看某个文件夹（含子目录）：歌还是走 Library.tracks 的顺序，所以顶部排序照样生效
+        5 -> {
+            val dir = filterFolder
+            if (dir.isNullOrBlank()) Library.tracks
+            else Library.tracks.filter { Library.folderUnder(it.path, dir) }
+        }
         2 -> {
             val inList = (filterPlaylist?.let { Collect.tracksOf(it) } ?: emptyList())
                 .mapTo(HashSet()) { it.path }
@@ -375,6 +396,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             2 -> filterPlaylist ?: "歌单"
             3 -> "最近播放"
             4 -> "最常播放"
+            5 -> filterFolder?.substringAfterLast('/')?.ifBlank { "文件夹" } ?: "文件夹"
             else -> "全部"
         }
         filterBtn.setTextColor(
@@ -435,6 +457,10 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
 
     /** 歌单/收藏内容可能刚被改过，重新取一次并刷新数字 */
     private fun refreshBase() {
+        if (filterKind == 5 && filterFolder.isNullOrBlank()) {
+            filterKind = 0
+            updateFilterLabel()
+        }
         if (filterKind == 2 && filterPlaylist != null && Collect.playlistNames().none { it == filterPlaylist }) {
             // 歌单被删掉了，退回全部，别停在一个空列表上
             filterKind = 0
@@ -455,6 +481,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
     private fun cachedBase(): List<Track> {
         val key = buildString {
             append(filterKind).append('|').append(filterPlaylist.orEmpty())
+                .append('|').append(filterFolder.orEmpty())
                 .append('|').append(App.settings.sortMode)
                 .append('|').append(System.identityHashCode(Library.tracks))
                 .append('|').append(Collect.favoritesCount())
@@ -513,6 +540,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 filterKind == 2 -> "歌单「${filterPlaylist.orEmpty()}」还是空的\n在歌曲菜单里「加入播放列表」"
                 filterKind == 3 -> "还没有播放记录\n随便放一首歌，这里就会记下来"
                 filterKind == 4 -> "还没有播放次数\n同一首歌听过一遍，就会按次数排在这里"
+                filterKind == 5 -> "「${filterFolder?.substringAfterLast('/').orEmpty()}」里没有可播放的歌\n可能都被过滤或隐藏了"
                 App.settings.onlySelectedFolders && App.settings.includedFolders.isEmpty() ->
                     "现在是白名单模式，还没有选任何文件夹\n去「文件夹」页点选要保留的目录"
                 Library.allTracks.isEmpty() ->
