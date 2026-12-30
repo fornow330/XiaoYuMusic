@@ -39,6 +39,18 @@ object QueueSheet {
             setPadding(0, 6.dp(activity), 0, 6.dp(activity))
             clipToPadding = false
         }
+        // 对话框里的 RecyclerView 以前是 wrap_content：它会把每一行都量一遍，
+        // 队列有几千首时光打开这个弹窗就要建几千个 ViewHolder。给一个屏高 55% 的定高，
+        // 它才只测可见的十几行。
+        val dm = activity.resources.displayMetrics
+        val box = android.widget.FrameLayout(activity)
+        box.addView(
+            rv,
+            android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                (dm.heightPixels * 0.55f).toInt()
+            )
+        )
         val adapter = QueueAdapter(activity, items) { pos ->
             PlayerHub.jumpToQueue(activity, pos)
             Dialogs.toast(activity, "已跳到第 ${pos + 1} 首")
@@ -80,13 +92,13 @@ object QueueSheet {
         adapter.onStartDrag = { vh -> touch.startDrag(vh) }
 
         val dlg = MaterialAlertDialogBuilder(activity)
-            .setTitle(titleOf(items.size))
+            .setTitle(titleOf(items))
             .setMessage("拖动右侧图标排序，向左滑删除，点一首直接播放")
-            .setView(rv)
+            .setView(box)
             .setPositiveButton("关闭", null)
             .create()
         // 删掉一首后标题里的数量要跟着变，不然"（10 首）"配着一个 9 行的列表
-        adapter.onCountChanged = { dlg.setTitle(titleOf(items.size)) }
+        adapter.onCountChanged = { dlg.setTitle(titleOf(items)) }
         // 队列开着的时候自动播到下一首，「正在播放」那行的高亮要跟着走，
         // 以前只有重新打开弹窗才会更新，看着像高亮卡在上一首
         val listener = object : Player.Listener {
@@ -103,7 +115,13 @@ object QueueSheet {
         dlg.show()
     }
 
-    private fun titleOf(n: Int): String = "播放队列（$n 首）"
+    /** 标题带上总时长：排一列歌时最想知道的就是"这一批还要听多久" */
+    private fun titleOf(items: List<Track>): String {
+        var ms = 0L
+        items.forEach { ms += it.duration }
+        val t = if (ms > 0) " · " + cc.fornow.music.util.fmtTime(ms) else ""
+        return "播放队列（${items.size} 首$t）"
+    }
 
     private fun Int.dp(activity: AppCompatActivity): Int =
         (this * activity.resources.displayMetrics.density).toInt()

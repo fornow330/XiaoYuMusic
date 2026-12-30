@@ -31,12 +31,19 @@ object MetaStore {
         dir = ctx.filesDir
         legacy = File(dir, "meta_overrides.json")
         shards = Array(SHARDS) { File(dir, "meta_overrides_$it.json") }
-        synchronized(lock) { load() }
+        // 迁移用的落盘必须放到锁外：save() 先拿 saveLock 再拿 lock，
+        // 持着 lock 去调 save() 会在两个线程之间形成相反的加锁顺序
+        val needMigrate = synchronized(lock) { load() }
+        if (needMigrate) {
+            save()
+            runCatching { legacy.renameTo(File(dir, legacy.name + ".migrated")) }
+        }
     }
 
     private fun shardOf(path: String): Int = (path.hashCode() and 0x7fffffff) % SHARDS
 
-    private fun load() {
+    /** @return 是否把老的单文件并了进来（需要外面补一次落盘） */
+    private fun load(): Boolean {
         version++
         map.clear()
         shards.forEachIndexed { i, f ->
@@ -60,7 +67,7 @@ object MetaStore {
                 }
             }
         }
-        // 老版本的单文件：并进来后立刻按新格式落盘，成功就把原文件改名收起来
+        // 老版本的单文件：并进来后由 init 按新格式落盘，成功再把原文件改名收起来
         if (legacy.exists() && legacy.length() > 2) {
             try {
                 val root = JSONObject(legacy.readText())
@@ -76,12 +83,12 @@ object MetaStore {
                 }
                 dirty.clear()
                 for (i in 0 until SHARDS) dirty.add(i)
-                save()
-                legacy.renameTo(File(dir, legacy.name + ".migrated"))
+                return true
             } catch (e: Exception) {
                 Log.w(TAG, "migrate legacy fail", e)
             }
         }
+        return false
     }
 
     fun get(path: String): MetaOverride? = synchronized(lock) { map[path] }
@@ -235,42 +242,55 @@ object MetaStore {
      * 都压着 map 的锁，主线程任何 get()/put()（列表每行 onBind 都会 get 一次）
      * 都得等磁盘写完，表现就是补全时列表卡得动不了。
      */
+    /** save 串行闸：flush()（主线程 onStop）和后台合并写协程可能同时进来 */
+    private val saveLock = Any()
+
     private fun save() {
-        val todo: List<Int>
-        val entries: List<Map.Entry<String, MetaOverride>>
-        synchronized(lock) {
-            if (dirty.isEmpty()) return
-            todo = dirty.toList()
-            dirty.clear()
-            // 浅拷贝一次引用，锁外再按分片遍历，避免持锁遍历几千条 +
-            // 每条 toJson() 拼字符串
-            entries = ArrayList(map.entries)
-        }
-        for (i in todo) {
-            val f = shards.getOrNull(i) ?: continue
-            val root = JSONObject()
-            try {
-                for ((k, v) in entries) {
-                    if (shardOf(k) == i) root.put(k, v.toJson())
-                }
-                if (root.length() == 0) {
-                    f.delete()
-                    continue
-                }
-                // 先写临时文件再改名：写到一半被杀不会把原文件写坏
-                val tmp = File(dir, f.name + ".tmp")
-                tmp.writeText(root.toString())
-                if (!tmp.renameTo(f)) {
-                    f.delete()
-                    if (!tmp.renameTo(f)) {
-                        f.writeText(root.toString())
-                        tmp.delete()
+        synchronized(saveLock) {
+            val todo: List<Int>
+            val entries: List<Map.Entry<String, MetaOverride>>
+            synchronized(lock) {
+                if (dirty.isEmpty()) return
+                todo = dirty.toList()
+                dirty.clear()
+                // 浅拷贝一次引用，锁外再按分片遍历，避免持锁遍历几千条 +
+                // 每条 toJson() 拼字符串
+                entries = ArrayList(map.entries)
+            }
+            // 一次遍历把条目分到各自的分片桶里：以前是"每个脏分片都从头过滤一遍"，
+            // 8 片全脏时几千条要被扫 8 遍、每条算一次 hashCode，纯白烧
+            val buckets = arrayOfNulls<JSONObject>(SHARDS)
+            for ((k, v) in entries) {
+                val i = shardOf(k)
+                val b = buckets[i] ?: JSONObject().also { buckets[i] = it }
+                b.put(k, v.toJson())
+            }
+            val stamp = System.nanoTime()
+            for (i in todo) {
+                val f = shards.getOrNull(i) ?: continue
+                val root = buckets[i]
+                try {
+                    if (root == null || root.length() == 0) {
+                        f.delete()
+                        continue
                     }
+                    // 先写临时文件再改名：写到一半被杀不会把原文件写坏。
+                    // tmp 名带上本次时间戳：万一还是有两路写同一片，各自写各自的文件，
+                    // 共用一个固定 .tmp 会互相截断，最后落盘的是半截 JSON
+                    val tmp = File(dir, f.name + ".$stamp.tmp")
+                    tmp.writeText(root.toString())
+                    if (!tmp.renameTo(f)) {
+                        f.delete()
+                        if (!tmp.renameTo(f)) {
+                            f.writeText(root.toString())
+                            tmp.delete()
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "save shard $i fail", e)
+                    // 这片重新标脏，下次 put/flush 再试，别把记录丢在内存里
+                    synchronized(lock) { dirty.add(i) }
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "save shard $i fail", e)
-                // 这片重新标脏，下次 put/flush 再试，别把记录丢在内存里
-                synchronized(lock) { dirty.add(i) }
             }
         }
     }
