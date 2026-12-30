@@ -1,10 +1,9 @@
 {
-  "versionCode": 156,
-  "versionName": "0.5.123",
+  "versionCode": 157,
+  "versionName": "0.5.124",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "播放队列弹窗标题显示总时长（N 首 · 时长）",
-    "队列上千首时打开弹窗不再一次量满所有行，只建可见的几行",
-    "补全数据落盘：多分片只遍历一次、并发写不再互相踩坏临时文件"
+    "播放队列长按某行可直接「下一首播放」或「从队列移除」",
+    "修复补全信息中途退出后封面文件被误删、列表封面变空的问题"
   ]
 }

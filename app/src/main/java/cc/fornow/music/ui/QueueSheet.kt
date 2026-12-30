@@ -90,6 +90,33 @@ object QueueSheet {
 
         // 长按右侧图标进入拖动：普通条目长按留给"点击跳转"，避免误拖
         adapter.onStartDrag = { vh -> touch.startDrag(vh) }
+        // 长按这一行：「下一首播放」——队列里排着一堆歌时，最想要的就是把某一首提到
+        // 马上要放的位置，以前只能一行行拖着往上挪
+        adapter.onLongPress = { anchor, pos ->
+            val t = items.getOrNull(pos)
+            if (t != null) {
+                val popup = android.widget.PopupMenu(activity, anchor)
+                popup.menu.add(0, 1, 0, "下一首播放")
+                popup.menu.add(0, 2, 1, "从队列移除")
+                popup.setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        1 -> {
+                            if (PlayerHub.insertNext(activity, t)) {
+                                Dialogs.toast(activity, "下一首：「${t.displayTitle}」")
+                            } else {
+                                Dialogs.toast(activity, "插播失败")
+                            }
+                        }
+                        2 -> {
+                            if (PlayerHub.removeFromQueue(pos)) adapter.remove(pos)
+                            else Dialogs.toast(activity, "队列里只剩这一首了，不能删")
+                        }
+                    }
+                    true
+                }
+                runCatching { popup.show() }
+            }
+        }
 
         val dlg = MaterialAlertDialogBuilder(activity)
             .setTitle(titleOf(items))
@@ -134,6 +161,8 @@ object QueueSheet {
     ) : RecyclerView.Adapter<QueueAdapter.VH>() {
 
         var onStartDrag: ((RecyclerView.ViewHolder) -> Unit)? = null
+        /** 长按某行：传锚点 View 和该行在队列里的下标 */
+        var onLongPress: ((View, Int) -> Unit)? = null
         /** 列表条数变了（删除/拖动不会变条数，只有删除会）——给外面刷标题用 */
         var onCountChanged: (() -> Unit)? = null
         /**
@@ -201,6 +230,12 @@ object QueueSheet {
                 val pos = holder.bindingAdapterPosition
                 // 行正在被移除时 position 是 NO_POSITION，直接用会变成"已跳到第 0 首"
                 if (pos != RecyclerView.NO_POSITION) onJump(pos)
+            }
+            holder.itemView.setOnLongClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onLongPress?.invoke(holder.itemView, pos)
+                // 吃掉长按：不然松手时还会被当成一次点击，直接跳去放了这一首
+                true
             }
             holder.drag.setOnTouchListener { _, e ->
                 // 只在按下时起拖：以前每个 MOVE 事件都调一次 startDrag，

@@ -159,12 +159,14 @@ object Enricher {
                     null
                 }
 
+                // 旧封面先记下来、等记录真的落盘再删：以前是下完新封面立刻删旧文件，
+                // 要是后面抓歌词这一步被取消（退出播放页）或抛异常，这次 put 根本不会执行，
+                // 记录里 coverPath 还指着那个已经被删掉的文件，封面就直接空了
+                var staleCover: String? = null
                 coverJob?.await()?.let { newCover ->
                     val oldPath = o.coverPath
                     o.coverPath = newCover
-                    if (!oldPath.isNullOrBlank() && oldPath != newCover) {
-                        runCatching { File(oldPath).delete() }
-                    }
+                    if (!oldPath.isNullOrBlank() && oldPath != newCover) staleCover = oldPath
                 }
 
                 if (lyricJob != null) {
@@ -185,6 +187,8 @@ object Enricher {
                 }
                 MetaStore.put(track.path, o)
                 track.meta = o
+                // 新记录已经在内存里且标了脏，这时旧封面文件才真的没人引用了
+                staleCover?.let { runCatching { File(it).delete() } }
                 true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // 页面退出导致的取消必须原样抛出：被当成"保存失败"吞掉后，
