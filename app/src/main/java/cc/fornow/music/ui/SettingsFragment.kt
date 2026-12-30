@@ -201,6 +201,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.btnEnrichAll).setOnClickListener { enrichAll() }
         view.findViewById<View>(R.id.btnClearMeta).setOnClickListener { confirmClearMeta() }
         view.findViewById<View>(R.id.btnRestoreHidden).setOnClickListener { restoreHidden() }
+        view.findViewById<View>(R.id.btnDuplicates).setOnClickListener { showDuplicates() }
 
         collectInfo = view.findViewById(R.id.collectInfo)
         view.findViewById<View>(R.id.btnManagePlaylist).setOnClickListener { managePlaylists() }
@@ -606,6 +607,85 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    /**
+     * 找重复歌曲：同名（忽略大小写/首尾空白）+ 时长差 ≤3 秒就算同一首的不同副本。
+     * 只看「标题+时长」，不碰音质与文件名，判定保守一点——
+     * 宁可漏报也不要把 live 版和录音室版混成一组批量隐藏。
+     */
+    private fun findDuplicates(): List<List<cc.fornow.music.data.Track>> {
+        val out = ArrayList<List<cc.fornow.music.data.Track>>()
+        val byTitle = Library.tracks.groupBy {
+            it.displayTitle.trim().lowercase(java.util.Locale.ROOT)
+        }
+        for ((_, list) in byTitle) {
+            if (list.size < 2) continue
+            // 同一标题下按时长再聚一次：同名不同长的多半是不同版本，别归一组
+            val rest = ArrayList(list)
+            while (rest.isNotEmpty()) {
+                val base = rest.removeAt(0)
+                val group = ArrayList<cc.fornow.music.data.Track>(listOf(base))
+                val it2 = rest.iterator()
+                while (it2.hasNext()) {
+                    val o = it2.next()
+                    if (kotlin.math.abs(o.duration - base.duration) <= 3000L) {
+                        group.add(o)
+                        it2.remove()
+                    }
+                }
+                if (group.size > 1) out.add(group)
+            }
+        }
+        return out.sortedByDescending { it.size }
+    }
+
+    private fun showDuplicates() {
+        // 几千首分组 + 逐组按时长聚类，放主线程会顿一下：扔到 IO 算完再回主线程弹窗
+        viewLifecycleOwner.lifecycleScope.launch {
+            val groups = withContext(Dispatchers.IO) { findDuplicates() }
+            if (!isAdded) return@launch
+            if (groups.isEmpty()) {
+                Dialogs.toast(requireContext(), "没有发现重复歌曲（同名且时长相差 3 秒以内）")
+                return@launch
+            }
+            // 每组留体积最大的那首（一般是无损/高码率），其余当多余副本
+            val extras = ArrayList<cc.fornow.music.data.Track>()
+            val sb = StringBuilder()
+            val shown = groups.take(12)
+            shown.forEach { g ->
+                val keep = g.maxByOrNull { it.size } ?: g[0]
+                sb.append("· ").append(keep.displayTitle)
+                    .append("（").append(g.size).append(" 个副本，留最大那个 ")
+                    .append(cc.fornow.music.util.fmtSize(keep.size)).append("）\n")
+                val others = g.filter { it !== keep }
+                others.take(3).forEach {
+                    sb.append("    ").append(it.displayArtist.ifBlank { "未知歌手" })
+                        .append(" · ").append(cc.fornow.music.util.fmtSize(it.size))
+                        .append(" · ").append(it.ext.uppercase()).append('\n')
+                }
+                // 一组超过 3 个副本时，没列出来的那些也要算进"要隐藏"的名单
+                extras.addAll(others)
+            }
+            if (groups.size > shown.size) {
+                sb.append("…… 还有 ").append(groups.size - shown.size).append(" 组未列出\n")
+            }
+            sb.append("\n多余的副本共 ").append(extras.size)
+                .append(" 首，隐藏不会动文件，可在上面「全部恢复」找回。")
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("发现 ${groups.size} 组重复歌曲")
+                .setMessage(sb.toString())
+                .setPositiveButton("隐藏多余的 ${extras.size} 首") { _, _ ->
+                    val hidden = App.settings.hiddenPaths
+                    extras.forEach { hidden.add(it.path) }
+                    App.settings.hiddenPaths = hidden
+                    updateLibInfo()
+                    rebuild()
+                    Dialogs.toast(requireContext(), "已隐藏 ${extras.size} 首重复副本")
+                }
+                .setNegativeButton("只看不改", null)
+                .show()
+        }
     }
 
     private fun confirmClearMeta() {

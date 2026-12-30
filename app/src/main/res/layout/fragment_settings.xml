@@ -124,6 +124,15 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/btnDuplicates"
+            style="@style/SettingsButton"
+            android:tag="accent_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="查找重复歌曲" />
+
+        <TextView
             style="@style/SettingsHeader"
             android:tag="accent_text"
             android:text="歌曲信息补全" />

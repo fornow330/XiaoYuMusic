@@ -1,8 +1,8 @@
 {
-  "versionCode": 141,
-  "versionName": "0.5.108",
+  "versionCode": 142,
+  "versionName": "0.5.109",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增：冷启动「继续播放」，杀掉应用再打开时底部会显示上次那首与进度，点一下接着放"
+    "新增：设置页「查找重复歌曲」，按同名+时长相差 3 秒内分组，可一键隐藏多余副本（不动文件，可全部恢复）"
   ]
 }
