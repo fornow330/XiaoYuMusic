@@ -640,7 +640,7 @@ class PlayerActivity : AppCompatActivity() {
         if (cc.fornow.music.data.TagWriter.isSupported(t)) {
             popup.menu.add(0, 8, 7, "写入文件标签（MP3）")
         }
-        popup.menu.add(0, 9, 8, if (App.settings.let { cc.fornow.music.data.Collect.isFavorite(t.path) }) "取消收藏" else "收藏")
+        popup.menu.add(0, 9, 8, if (cc.fornow.music.data.Collect.isFavorite(t.path)) "取消收藏" else "收藏")
         popup.menu.add(0, 10, 9, "加入播放列表")
         popup.menu.add(0, 11, 10, "歌词校准")
         popup.menu.add(0, 12, 11, "播放队列（${PlayerHub.queue.size} 首）")
@@ -939,7 +939,11 @@ class PlayerActivity : AppCompatActivity() {
         // 键里直接放歌词原文而不是 hashCode：两份歌词撞哈希就会复用上一份的行视图，
         // 表现成"换了歌词但页面上还是旧词"（Lyrics.parseCached 之前踩过同一个坑）
         val key = t.path + "|" + (rawNow ?: "")
-        if (key == builtKey && lyricViews.isNotEmpty()) {
+        // 早退只看内容键。以前还要求 lyricViews 非空，可"无歌词"和"纯文本歌词"这两个分支
+        // 建出来的行虽然进了 lyricViews 却不会被 count 之外的地方记住——syncUi 在歌词页
+        // 可见时每次都调 buildLyrics，于是每次 onEvents（播放中一秒十几次）都把整段文本
+        // removeAllViews 再重建一遍；那个"联网获取歌词"按钮更是点着点着就被换掉了
+        if (key == builtKey) {
             refreshMixTitle()
             updateLyricHighlight(PlayerHub.player(this).currentPosition, force = true)
             return
@@ -1042,8 +1046,17 @@ class PlayerActivity : AppCompatActivity() {
             setTextColor(0xFFE8E8EE.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setLineSpacing(dp(4).toFloat(), 1.25f)
+            setPadding(dp(2), dp(9), dp(2), dp(9))
         }
-        lyricsBox.addView(tv)
+        // 不带 LayoutParams 的话是 WRAP_CONTENT：一整段无时间轴的歌词会被挤成窄窄一条，
+        // 长句既不撑满也不居中，和上面的逐行歌词对不齐
+        lyricsBox.addView(
+            tv,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
         lyricViews.add(tv)
     }
 

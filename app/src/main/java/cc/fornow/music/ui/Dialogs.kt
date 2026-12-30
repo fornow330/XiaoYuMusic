@@ -469,7 +469,11 @@ object Dialogs {
                 8 -> act?.let { lyricOffset(it, track, onChanged) }
                 9 -> act?.let { identify(it, track, onChanged) }
                 10 -> if (PlayerHub.insertNext(activity, track)) {
-                    toast(activity, "已插到下一首：${track.displayTitle}")
+                    val hint = PlayerHub.insertHint()
+                    toast(
+                        activity,
+                        "已插到下一首：${track.displayTitle}" + if (hint != null) "\n$hint" else ""
+                    )
                 } else {
                     toast(activity, "插入失败，先放一首歌再试")
                 }
@@ -512,6 +516,8 @@ object Dialogs {
         if (track.displayYear > 0) sb.append("年份：").append(track.displayYear).append('\n')
         if (track.displayGenre.isNotBlank()) sb.append("曲风：").append(track.displayGenre).append('\n')
         sb.append("时长：").append(fmtTime(track.duration)).append('\n')
+        val played = cc.fornow.music.data.PlayCount.of(track.path)
+        sb.append("播放次数：").append(if (played > 0) "$played 次" else "还没播放过").append('\n')
         sb.append("大小：").append(fmtSize(track.size)).append('\n')
         sb.append("格式：").append(track.ext.uppercase().ifBlank { "未知" }).append('\n')
         // 只知道有记录就写"已补全"会骗人：只存了歌词或歌词校准也算有记录

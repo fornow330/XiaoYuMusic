@@ -396,6 +396,20 @@ object PlayerHub {
     }
 
     /**
+     * 插播之后为什么可能听不到它：单曲循环只重复当前这一首，随机播放则会去挑别的，
+     * 两者都不会走到"下一首"那个位置。不提示的话，用户点了插播却始终播不到，
+     * 只会以为功能坏了。返回 null 表示当前模式会正常播到。
+     */
+    fun insertHint(): String? {
+        val p = exo ?: return null
+        if (p.repeatMode == Player.REPEAT_MODE_ONE) {
+            return "当前是单曲循环，切到列表循环或顺序播放才会播到它"
+        }
+        if (p.shuffleModeEnabled) return "当前开着随机播放，关掉随机才会按这个位置播"
+        return null
+    }
+
+    /**
      * 把当前曲目与进度记下来（退到后台/关界面时调）。
      * 只读播放器内存值，不碰磁盘；写盘在 LastPlay 里异步做。
      */
