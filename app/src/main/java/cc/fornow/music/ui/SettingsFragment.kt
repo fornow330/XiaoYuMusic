@@ -235,6 +235,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         overlayInfo = view.findViewById(R.id.overlayInfo)
         soundInfo = view.findViewById(R.id.soundInfo)
         view.findViewById<View>(R.id.btnOverlayFont).setOnClickListener { cycleOverlayFont() }
+        view.findViewById<View>(R.id.btnLyricFont).setOnClickListener { cycleLyricFont() }
         view.findViewById<MaterialSwitch>(R.id.notifyLyric).apply {
             isChecked = s.notifyLyric
             setOnCheckedChangeListener { _, checked ->
@@ -522,6 +523,30 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         Dialogs.toast(requireContext(), "桌面歌词字号 ${next}sp")
     }
 
+    /** 播放页歌词字号：四档循环，改完下次滑到歌词页就按新字号排 */
+    private fun cycleLyricFont() {
+        val s = App.settings
+        val next = ((s.lyricScale + 1) % 4)
+        s.lyricScale = next
+        requireView().findViewById<TextView>(R.id.btnLyricFont).text = lyricFontName(next)
+        Dialogs.toast(
+            requireContext(),
+            when (next) {
+                0 -> "播放页歌词：小字号"
+                2 -> "播放页歌词：大字号"
+                3 -> "播放页歌词：特大字号"
+                else -> "播放页歌词：标准字号"
+            }
+        )
+    }
+
+    private fun lyricFontName(v: Int): String = when (v) {
+        0 -> "小"
+        2 -> "大"
+        3 -> "特大"
+        else -> "标准"
+    }
+
     private fun updateLibInfo() {
         libInfo.text = buildString {
             append("已收录 ").append(Library.tracks.size).append(" 首")
@@ -572,6 +597,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                     if (s2.crossfadeSec == 0) "淡入淡出：关" else "淡入淡出：${s2.crossfadeSec}s"
                 requireView().findViewById<TextView>(R.id.btnReplayGain).text =
                     if (s2.replayGain) "回放增益：开" else "回放增益：关"
+                requireView().findViewById<TextView>(R.id.btnLyricFont).text =
+                    lyricFontName(s2.lyricScale)
             }
             // 设置里是"开"不等于浮窗真的在屏幕上：缺悬浮窗权限或服务没跑时都不显示，
             // 一律写"已开启"会骗人

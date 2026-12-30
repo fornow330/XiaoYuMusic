@@ -789,7 +789,13 @@ class PlayerActivity : AppCompatActivity() {
             }
             // 歌词页开着就每次都试一次：buildLyrics 自己按「路径+歌词原文」早退，
             // 但以前这句挂在封面 key 变化里，补全拿到新歌词而封面没变时永远不刷新
-            if (lyricsPage.visibility == View.VISIBLE) buildLyrics(t)
+            if (lyricsPage.visibility == View.VISIBLE) {
+                // 从设置页回来改了歌词字号：已建好的行是按旧字号量的，
+                // 内容键没变的早退会把它挡掉，这里主动作废一次让 buildLyrics 重排
+                val ls = App.settings.lyricScale
+                if (ls != lyricScaleShown) builtKey = null
+                buildLyrics(t)
+            }
         }
         val active = PlayerHub.isActiveNow()
         if (active != playIconActive) {
@@ -931,6 +937,20 @@ class PlayerActivity : AppCompatActivity() {
     /** 已建好的歌词对应哪一份内容：同一首同一份歌词不重复建视图 */
     private var builtKey: String? = null
 
+    /** 播放页歌词字号：跟设置页那四档走（小/标准/大/特大） */
+    private fun lyricBaseSp(): Float = when (App.settings.lyricScale) {
+        0 -> 13f
+        2 -> 16.5f
+        3 -> 19f
+        else -> 14.5f
+    }
+
+    /** 当前正在唱的那一行比其余行大一号，跟着基础字号一起缩放 */
+    private fun lyricActiveSp(): Float = lyricBaseSp() + 2.5f
+
+    /** 上次建行用的字号档位：设置页改过之后已建好的行要按新字重量一次 */
+    private var lyricScaleShown = -1
+
     private fun buildLyrics(t: Track) {
         val rawNow = t.lyricsRaw
         // 划开/划回歌词页、补全后刷新界面都会走到这里。一首 300 行的歌词要 new 300 个
@@ -949,6 +969,7 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         builtKey = key
+        lyricScaleShown = App.settings.lyricScale
         lyricsBox.removeAllViews()
         lyricViews.clear()
         lyricIndex = -1
@@ -972,9 +993,11 @@ class PlayerActivity : AppCompatActivity() {
                 text = l.text
                 gravity = android.view.Gravity.CENTER
                 setTextColor(0xFF83838E.toInt())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, lyricBaseSp())
                 setLineSpacing(dp(3).toFloat(), 1.15f)
-                setPadding(dp(2), dp(9), dp(2), dp(9))
+                // 行内上下留白随字号一起伸缩，特大米字不会挤成一坨
+                val padY = (dp(9) * lyricBaseSp() / 14.5f).toInt()
+                setPadding(dp(2), padY, dp(2), padY)
                 setOnClickListener {
                     // 显示用的时间轴是「原始时间 + 校准偏移」，点行跳转要跳回真实播放位置，
                     // 否则校准过 ±500ms 的歌，点哪一行都差半秒
@@ -1076,12 +1099,12 @@ class PlayerActivity : AppCompatActivity() {
     private fun styleLine(tv: TextView, active: Boolean) {
         if (active) {
             tv.setTextColor(accent)
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, lyricActiveSp())
             tv.setTypeface(null, Typeface.BOLD)
             tv.alpha = 1f
         } else {
             tv.setTextColor(0xFF83838E.toInt())
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, lyricBaseSp())
             tv.setTypeface(null, Typeface.NORMAL)
             tv.alpha = 0.92f
         }

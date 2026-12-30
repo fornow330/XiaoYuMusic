@@ -83,6 +83,14 @@ class Settings(context: Context) {
         get() = sp.getInt(KEY_OVERLAY_FONT, 16)
         set(v) = sp.edit().putInt(KEY_OVERLAY_FONT, v).apply()
 
+    /**
+     * 播放页歌词字号档位：0=小 1=标准 2=大 3=特大。
+     * 存档位而不是 sp 值：档位可以直接换算法，也不用担心老版本存进来的怪值。
+     */
+    var lyricScale: Int
+        get() = sp.getInt(KEY_LYRIC_SCALE, 1)
+        set(v) = sp.edit().putInt(KEY_LYRIC_SCALE, v).apply()
+
     /** 桌面歌词文字跟随封面主色 */
     var overlayAccent: Boolean
         get() = sp.getBoolean(KEY_OVERLAY_ACCENT, false)
@@ -122,6 +130,7 @@ class Settings(context: Context) {
         private const val KEY_EQ_BANDS = "eq_bands"
         private const val KEY_BASS = "bass_boost"
         private const val KEY_OVERLAY_FONT = "overlay_font"
+        private const val KEY_LYRIC_SCALE = "lyric_scale"
         private const val KEY_OVERLAY_ACCENT = "overlay_accent"
         private const val KEY_NOTIFY_LYRIC = "notify_lyric"
 

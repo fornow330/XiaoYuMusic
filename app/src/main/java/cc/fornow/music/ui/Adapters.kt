@@ -160,9 +160,20 @@ class TrackAdapter(
         // 只是勾选变了：只重绑状态真的变过的那几行，别整表刷。
         // 而且只走勾选 payload——无 payload 的 notifyItemChanged 会整行重绑，
         // 勾一下就把封面重新 loadCover、标题重设一遍（全选几百首时就是几百次）
+        // 变化的行很多（全选/全不选几千首）时，逐行 notifyItemChanged 会排几千条更新操作，
+        // 同一次布局里一条条消化掉是肉眼可见的卡顿；这种情况直接发一条整段更新，
+        // 反正 payload 只改文字和透明度，多刷几行不可见的没有代价
+        var changed = 0
         items.forEachIndexed { i, t ->
-            if (oldSel.contains(t.path) != selected.contains(t.path)) {
-                notifyItemChanged(i, PAYLOAD_SELECT)
+            if (oldSel.contains(t.path) != selected.contains(t.path)) changed++
+        }
+        if (changed > 32) {
+            notifyItemRangeChanged(0, items.size, PAYLOAD_SELECT)
+        } else {
+            items.forEachIndexed { i, t ->
+                if (oldSel.contains(t.path) != selected.contains(t.path)) {
+                    notifyItemChanged(i, PAYLOAD_SELECT)
+                }
             }
         }
     }
