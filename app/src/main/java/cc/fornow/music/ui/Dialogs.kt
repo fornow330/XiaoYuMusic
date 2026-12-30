@@ -737,6 +737,11 @@ object Dialogs {
                 MetaStore.flush()
                 Library.refreshMeta()
             }
+            // 落盘这一下要几十毫秒，期间用户可能已经退出去了；
+            // showLyrics 里是直接 popup 一个 AlertDialog，页面没了再 show() 会 BadTokenException 崩掉
+            if (activity.isFinishing ||
+                (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
+            ) return@launch
             onChanged()
             showLyrics(activity, track, onChanged)
         }
@@ -846,6 +851,19 @@ object Dialogs {
                         val ok = withProgress(p2) {
                             Enricher.apply(activity.applicationContext, track, c)
                         }.getOrDefault(false)
+                        // 和下面 enrich() 的同类分支保持一致：抓封面+歌词可能跑几秒，
+                        // 回来时页面已关就只把补全结果刷进库，不再对着销毁的 Activity 弹 toast。
+                        // 这里不能借 activity.lifecycleScope（已取消，合并窗口里的记录会丢），
+                        // 直接用 App.scope 落盘
+                        if (activity.isFinishing ||
+                            (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
+                        ) {
+                            App.scope.launch {
+                                runCatching { MetaStore.flush() }
+                                runCatching { Library.refreshMeta() }
+                            }
+                            return@launch
+                        }
                         toast(activity, if (ok) "已识别并保存：${c.title}" else "保存失败，请稍后再试")
                         // 统一入口：重读补全记录 + 重排 + 落盘，别让 400ms 合并窗口把改动吞掉
                         Library.refreshMetaAsync(activity.lifecycleScope, onChanged)

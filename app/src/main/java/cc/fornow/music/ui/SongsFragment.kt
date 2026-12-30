@@ -375,6 +375,17 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             for (t in Library.tracks) byPath[t.path] = t
             cc.fornow.music.data.Recent.list().mapNotNull { byPath[it] }
         }
+        // 最近添加：只看这 7 天里新进库的歌，按加入时间倒序（最新的在最上面）。
+        // 和顶部的「按日期排序」不同：那一个仍会把几年的老歌全排出来，
+        // 刚下载几十首新歌时想找它们还得一路往下翻，这一档直接把范围收窄成"新歌"
+        6 -> {
+            val cut = System.currentTimeMillis() / 1000 - 7L * 86400L
+            Library.tracks.filter { it.dateAdded > cut }
+                .sortedWith(
+                    compareByDescending<Track> { it.dateAdded }
+                        .thenBy { it.displayTitle.lowercase(java.util.Locale.ROOT) }
+                )
+        }
         // 只看某个文件夹（含子目录）：歌还是走 Library.tracks 的顺序，所以顶部排序照样生效
         5 -> {
             val dir = filterFolder
@@ -396,6 +407,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             2 -> filterPlaylist ?: "歌单"
             3 -> "最近播放"
             4 -> "最常播放"
+            6 -> "最近添加"
             5 -> filterFolder?.substringAfterLast('/')?.ifBlank { "文件夹" } ?: "文件夹"
             else -> "全部"
         }
@@ -410,19 +422,24 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         popup.menu.add(0, 101, 1, "收藏  (${Collect.favoritesCount()})")
         popup.menu.add(0, 102, 2, "最近播放  (${cc.fornow.music.data.Recent.count()})")
         popup.menu.add(0, 103, 3, "最常播放  (${cc.fornow.music.data.PlayCount.count()})")
+        // 「近 7 天」数字在开菜单时算一次：只遍历一遍 list，几秒的代价换来"到底有没有新歌"一眼可见
+        val weekCut = System.currentTimeMillis() / 1000 - 7L * 86400L
+        val weekNew = Library.tracks.count { it.dateAdded > weekCut }
+        popup.menu.add(0, 105, 4, "最近添加  (近 7 天 $weekNew 首)")
         val names = Collect.playlistNames()
         names.forEachIndexed { i, n ->
             popup.menu.add(0, 200 + i, 4 + i, "$n  (${Collect.playlistSize(n)})")
         }
-        popup.menu.add(0, 300, 4 + names.size, "＋ 新建播放列表")
-        popup.menu.add(0, 301, 5 + names.size, "清除最近播放记录")
-        popup.menu.add(0, 302, 6 + names.size, "清除播放次数统计")
+        popup.menu.add(0, 300, 5 + names.size, "＋ 新建播放列表")
+        popup.menu.add(0, 301, 6 + names.size, "清除最近播放记录")
+        popup.menu.add(0, 302, 7 + names.size, "清除播放次数统计")
         popup.setOnMenuItemClickListener { item ->
             when {
                 item.itemId == 100 -> setFilter(0, null)
                 item.itemId == 101 -> setFilter(1, null)
                 item.itemId == 102 -> setFilter(3, null)
                 item.itemId == 103 -> setFilter(4, null)
+                item.itemId == 105 -> setFilter(6, null)
                 item.itemId == 302 -> {
                     cc.fornow.music.data.PlayCount.clear()
                     Dialogs.toast(requireContext(), "已清空播放次数统计")
@@ -540,6 +557,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 filterKind == 2 -> "歌单「${filterPlaylist.orEmpty()}」还是空的\n在歌曲菜单里「加入播放列表」"
                 filterKind == 3 -> "还没有播放记录\n随便放一首歌，这里就会记下来"
                 filterKind == 4 -> "还没有播放次数\n同一首歌听过一遍，就会按次数排在这里"
+                filterKind == 6 -> "近 7 天没有新加入的歌\n刚下载的歌去「文件夹」页点「重新扫描媒体库」就会出现在这里"
                 filterKind == 5 -> "「${filterFolder?.substringAfterLast('/').orEmpty()}」里没有可播放的歌\n可能都被过滤或隐藏了"
                 App.settings.onlySelectedFolders && App.settings.includedFolders.isEmpty() ->
                     "现在是白名单模式，还没有选任何文件夹\n去「文件夹」页点选要保留的目录"

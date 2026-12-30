@@ -1,9 +1,9 @@
 {
-  "versionCode": 150,
-  "versionName": "0.5.117",
+  "versionCode": 151,
+  "versionName": "0.5.118",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "波形优化：两路回调合并成每帧一次刷新，主线程忙时不再积压几十个待执行任务，也不再每帧分配小数组",
-    "暂停时波形会缓缓落回中线（以前冻在最后一帧），恢复播放立即接管"
+    "歌曲页筛选菜单新增「最近添加（近 7 天 N 首）」：只看这几天新进库的歌，最新的排最上面",
+    "修两处页面关掉后仍弹窗导致的闪退：联网拿到歌词后、识别保存封面歌词后"
   ]
 }
