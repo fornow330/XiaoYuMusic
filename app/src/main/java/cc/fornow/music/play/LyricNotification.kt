@@ -36,9 +36,8 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
         actionFactory: MediaNotification.ActionFactory,
         callback: MediaNotification.Provider.Callback,
     ): MediaNotification {
-        // 记下来：歌词变化时 LyricTicker 要用它们重建通知
-        LyricTicker.session = session
-        LyricTicker.factory = actionFactory
+        // 只留 host：歌词变化时 LyricTicker 通过它重建通知。
+        // session / factory 记了但从没被读过，重建走 onUpdateNotification 就够了
         LyricTicker.host = host
         ensureChannel(host)
         return MediaNotification(ID, build(host, session, actionFactory))
@@ -228,12 +227,6 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
  * 免得跟前台通知抢同一个 ID。
  */
 object LyricTicker {
-
-    @Volatile
-    var session: MediaSession? = null
-
-    @Volatile
-    var factory: MediaNotification.ActionFactory? = null
 
     @Volatile
     var host: PlaybackService? = null

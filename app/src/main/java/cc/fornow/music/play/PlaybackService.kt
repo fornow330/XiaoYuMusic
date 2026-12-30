@@ -135,8 +135,6 @@ class PlaybackService : MediaSessionService() {
         // 用户只能先关再开一次才恢复
         if (!App.settings.desktopLyrics) DesktopLyrics.hide()
         LyricTicker.stop()
-        LyricTicker.session = null
-        LyricTicker.factory = null
         LyricTicker.host = null
         mediaSession?.release()
         mediaSession = null

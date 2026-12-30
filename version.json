@@ -1,10 +1,10 @@
 {
-  "versionCode": 152,
-  "versionName": "0.5.119",
+  "versionCode": 153,
+  "versionName": "0.5.120",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "检查更新多加一条不易被 CDN 旧缓存干扰的线路，避免「明明有新版本却提示已是最新」",
-    "iTunes 的 CN/US 两个区改成同时查，英文歌搜索少一次串行等待",
-    "歌曲信息里显示「加入曲库」日期"
+    "桌面歌词浮窗长按 600ms 直接回播放页（浮窗挡住界面时不用再翻通知栏）",
+    "浮窗长句超过两行时加省略号，不再硬切半句",
+    "清掉歌词刷新里两个从没被读过的字段"
   ]
 }

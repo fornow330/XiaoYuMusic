@@ -2,6 +2,7 @@ package cc.fornow.music.play
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -68,6 +69,9 @@ object DesktopLyrics {
             textSize = cc.fornow.music.App.settings.overlayFontSize.toFloat().also { appliedFont = it }
             gravity = Gravity.CENTER
             maxLines = 2
+            // 长句超过两行时以前是硬切（没有省略号），看着像歌词本身就断了；
+            // 给个「…」，用户才知道后面还有
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8))
             background = GradientDrawable().apply {
                 cornerRadius = dp(c, 16).toFloat()
@@ -103,6 +107,8 @@ object DesktopLyrics {
         var startX = 0
         var startY = 0
         var moved = false
+        /** 按下时刻：浮窗盖住了界面，长按一下回到播放页比去通知栏点更快 */
+        var downAt = 0L
         tv.setOnTouchListener { v: View, e: MotionEvent ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -111,6 +117,7 @@ object DesktopLyrics {
                     startX = lp.x
                     startY = lp.y
                     moved = false
+                    downAt = android.os.SystemClock.uptimeMillis()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -130,6 +137,19 @@ object DesktopLyrics {
                     if (moved) {
                         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                             .putInt(KEY_X, lp.x).putInt(KEY_Y, lp.y).apply()
+                    } else if (android.os.SystemClock.uptimeMillis() - downAt >= 600L) {
+                        // 长按回到播放页：浮窗本身吃掉了全部触摸事件，系统的长按监听不会触发，
+                        // 只能自己按按下时长判断。不移动才算长按，拖完手松开不会误跳
+                        lastTapAt = 0L
+                        runCatching {
+                            c.startActivity(
+                                Intent(c, cc.fornow.music.ui.PlayerActivity::class.java)
+                                    .addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                    )
+                            )
+                        }
                     } else {
                         // 因为 onTouch 里吃掉了事件，长按监听不会触发，这里自己做双击收起
                         val now = System.currentTimeMillis()
