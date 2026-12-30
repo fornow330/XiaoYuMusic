@@ -98,6 +98,69 @@ class WaveView @JvmOverloads constructor(
      */
     private val envs = FloatArray(CHUNK)
 
+    /**
+     * 回调线程算好、等主线程取走的"最新一帧"。
+     * Visualizer 的回调在它自己的线程上，每秒几十次；以前每帧都 post 一个 Runnable，
+     * 波形与 FFT 两路各一个，主线程稍微忙一点就排队几十个任务等着跑，而真正有用的
+     * 只有最后一帧。现在回调线程只把结果写进这两块缓冲，再用 framePosted 合并成一次 post。
+     * 顺带把每帧 new 的两个小数组也省掉了（缓冲原样复用）。
+     */
+    private val waveLock = Any()
+    private val waveBuf = FloatArray(CHUNK)
+    private var waveReady = false
+    private val fftLock = Any()
+    private val fftBuf = FloatArray(BANDS)
+    private var fftReady = false
+    private val framePosted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** 暂停后让波形自行落回中线，而不是冻在最后一帧 */
+    @Volatile
+    private var decaying = false
+    private val decayTick = object : Runnable {
+        override fun run() {
+            if (!decaying) return
+            var alive = false
+            for (i in history.indices) {
+                val v = history[i] * 0.88f
+                history[i] = if (v < 0.01f) 0f else v
+                if (history[i] > 0f) alive = true
+            }
+            for (i in 0 until BANDS) {
+                val v = fftBars[i] * 0.86f
+                fftBars[i] = if (v < 0.01f) 0f else v
+                if (fftBars[i] > 0f) alive = true
+                fftPeak[i] *= 0.9f
+            }
+            postInvalidateOnAnimation()
+            if (alive) {
+                postDelayed(this, 70)
+            } else {
+                // 全落下来了就回到"没数据"的状态，画一条淡淡的中线
+                decaying = false
+                histFilled = false
+                fftFilled = false
+                postInvalidateOnAnimation()
+            }
+        }
+    }
+
+    fun startDecay() {
+        if (decaying || (!histFilled && !fftFilled)) return
+        decaying = true
+        removeCallbacks(decayTick)
+        postDelayed(decayTick, 70)
+    }
+
+    fun stopDecay() {
+        decaying = false
+        removeCallbacks(decayTick)
+    }
+
+    override fun onDetachedFromWindow() {
+        stopDecay()
+        super.onDetachedFromWindow()
+    }
+
     fun setColor(c: Int) {
         if (c == color) return
         color = c
@@ -137,13 +200,44 @@ class WaveView @JvmOverloads constructor(
             envs[c] = sm
             vals[c] = sm
         }
+        synchronized(waveLock) {
+            System.arraycopy(vals, 0, waveBuf, 0, CHUNK)
+            waveReady = true
+        }
+        postFrame()
+    }
+
+    /** 两路回调共用一个"这一帧还没处理"的标记，主线程一帧只跑一次 */
+    private fun postFrame() {
+        if (!framePosted.compareAndSet(false, true)) return
         post {
-            System.arraycopy(history, CHUNK, history, 0, POINTS - CHUNK)
-            System.arraycopy(vals, 0, history, POINTS - CHUNK, CHUNK)
-            histFilled = true
-            // 波形与 FFT 是两路独立回调，常在同一帧前后脚到达：原来各自 invalidate 一次，
-            // 一帧里白走两遍失效流程。按动画帧合并，一帧最多重绘一次
+            framePosted.set(false)
+            applyFrame()
             postInvalidateOnAnimation()
+        }
+    }
+
+    /** 主线程：把回调线程攒下的最新一帧搬进绘制用的 history/fftBars */
+    private fun applyFrame() {
+        decaying = false
+        removeCallbacks(decayTick)
+        synchronized(waveLock) {
+            if (waveReady) {
+                waveReady = false
+                System.arraycopy(history, CHUNK, history, 0, POINTS - CHUNK)
+                System.arraycopy(waveBuf, 0, history, POINTS - CHUNK, CHUNK)
+                histFilled = true
+            }
+        }
+        synchronized(fftLock) {
+            if (fftReady) {
+                fftReady = false
+                for (i in 0 until BANDS) {
+                    fftBars[i] = fftBuf[i]
+                    fftPeak[i] = max(fftBuf[i], fftPeak[i] * 0.90f)
+                }
+                fftFilled = true
+            }
         }
     }
 
@@ -167,25 +261,31 @@ class WaveView @JvmOverloads constructor(
             }
             out[i] = (m / 96f).coerceIn(0f, 1f).pow(0.7f)
         }
-        post {
-            for (i in 0 until BANDS) {
-                fftBars[i] = out[i]
-                fftPeak[i] = max(out[i], fftPeak[i] * 0.90f)
-            }
-            fftFilled = true
-            postInvalidateOnAnimation()
+        synchronized(fftLock) {
+            System.arraycopy(out, 0, fftBuf, 0, BANDS)
+            fftReady = true
         }
+        postFrame()
     }
 
     /** 播放器暂停/释放时把图形收回中线 */
     fun reset() {
+        stopDecay()
         post {
-            history.fill(0f)
-            fftBars.fill(0f)
-            fftPeak.fill(0f)
+            synchronized(waveLock) {
+                history.fill(0f)
+                // envs 是 Visualizer 回调线程在读写的平滑值，清它得在同一把锁里，
+                // 否则回调插在中间会把刚清零的段又按旧值抬回去
+                envs.fill(0f)
+                waveReady = false
+            }
+            synchronized(fftLock) {
+                fftBars.fill(0f)
+                fftPeak.fill(0f)
+                fftReady = false
+            }
             histFilled = false
             fftFilled = false
-            envs.fill(0f)
             postInvalidateOnAnimation()
         }
     }

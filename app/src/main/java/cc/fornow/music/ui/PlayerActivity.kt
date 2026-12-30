@@ -161,6 +161,10 @@ class PlayerActivity : AppCompatActivity() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             restartTicker()
+            // 暂停时波形不该冻在最后一帧：让它缓缓落回中线，回来播放时新数据会立刻接管
+            if (inited && ::wave.isInitialized) {
+                if (isPlaying) wave.stopDecay() else wave.startDecay()
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {

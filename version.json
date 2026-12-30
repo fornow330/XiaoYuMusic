@@ -1,9 +1,9 @@
 {
-  "versionCode": 149,
-  "versionName": "0.5.116",
+  "versionCode": 150,
+  "versionName": "0.5.117",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修复：取不到封面 content:// 的歌以前每绑一次列表行都会重走一遍 FileProvider 并抛一次异常，现在失败一次就记住",
-    "歌词页新增双击回到正在唱的那一行（手滑滚开后想回来）"
+    "波形优化：两路回调合并成每帧一次刷新，主线程忙时不再积压几十个待执行任务，也不再每帧分配小数组",
+    "暂停时波形会缓缓落回中线（以前冻在最后一帧），恢复播放立即接管"
   ]
 }
