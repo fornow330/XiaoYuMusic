@@ -1,9 +1,9 @@
 {
-  "versionCode": 143,
-  "versionName": "0.5.110",
+  "versionCode": 144,
+  "versionName": "0.5.111",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增：再点一次底部「歌曲」页签，列表直接滚到正在播放的那一行",
-    "修复：续播占位状态下点「下一首」会建出一个空播放器，现在改提示且按钮置灰；播放页在前台时进度记录更准"
+    "歌曲页筛选菜单新增「最常播放」档：按实际听过的次数从多到少排，次数相同按歌名",
+    "播放次数记在本地，拖动进度条跳到另一首不计次数；筛选菜单里可一键清空统计"
   ]
 }

@@ -1,0 +1,120 @@
+package cc.fornow.music.data
+
+import android.content.Context
+import cc.fornow.music.App
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * 播放次数。
+ *
+ * 只记"这首歌开始播了几次"，存 `filesDir/playcount.json`（路径 -> 次数）。
+ * 歌曲页的「最常播放」档就是按它排的——收藏是"我觉得好听"，次数是"我实际反复听"，
+ * 两者经常不是同一批歌。
+ *
+ * 记录点同样是 [cc.fornow.music.play.PlayerHub] 的 `onMediaItemTransition`，
+ * 但会跳过"拖动进度条跳过来的"那一种（reason = SEEK）：那是用户找位置，不是真的又听了一遍。
+ */
+object PlayCount {
+
+    /** 表的上限：超了按次数留下最多的那些，避免几年后这份文件无限长大 */
+    private const val MAX = 2000
+    private const val SAVE_DELAY = 800L
+    private const val SAVE_GAP = 600L
+
+    private val lock = Any()
+    private var file: File? = null
+    private val counts = HashMap<String, Int>(256)
+    private var loaded = false
+    private var dirty = false
+    private var lastSchedule = 0L
+
+    fun init(ctx: Context) {
+        file = File(ctx.filesDir, "playcount.json")
+        load()
+    }
+
+    private fun load() {
+        if (loaded) return
+        loaded = true
+        val f = file ?: return
+        val raw = runCatching { f.readText() }.getOrNull() ?: return
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        val keys = o.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = o.optInt(k, 0)
+            if (k.isNotBlank() && v > 0) counts[k] = v
+        }
+    }
+
+    /** 计一次：切到这首歌开始播时调用 */
+    fun mark(path: String) {
+        if (path.isBlank()) return
+        synchronized(lock) {
+            load()
+            val n = (counts[path] ?: 0) + 1
+            counts[path] = if (n > 9999) 9999 else n
+            dirty = true
+            if (counts.size > MAX) {
+                val keep = counts.entries.sortedByDescending { it.value }.take(MAX)
+                counts.clear()
+                for (e in keep) counts[e.key] = e.value
+            }
+        }
+        scheduleSave()
+    }
+
+    /** 单首次数：列表行 onBind 会问，所以走内存查（loaded 之后就一次 HashMap 命中） */
+    fun of(path: String): Int = synchronized(lock) {
+        load()
+        counts[path] ?: 0
+    }
+
+    /** 一次性快照：排序时用，别在排序比较器里逐首加锁 */
+    fun snapshot(): Map<String, Int> = synchronized(lock) {
+        load()
+        HashMap(counts)
+    }
+
+    /** 有播放记录的歌曲数 */
+    fun count(): Int = synchronized(lock) {
+        load()
+        counts.size
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            counts.clear()
+            dirty = false
+        }
+        runCatching { file?.delete() }
+    }
+
+    private fun scheduleSave() {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            if (!dirty) return
+            // 连点切歌时别一首写一次盘：这段窗口里记的次数都会被下一次写盘一起带上
+            if (now - lastSchedule < SAVE_GAP) return
+            lastSchedule = now
+        }
+        App.scope.launch(Dispatchers.IO) {
+            delay(SAVE_DELAY)
+            var body: String? = null
+            synchronized(lock) {
+                if (!dirty) return@launch
+                dirty = false
+                val o = JSONObject()
+                for ((k, v) in counts) runCatching { o.put(k, v) }
+                body = o.toString()
+            }
+            val text = body ?: return@launch
+            val f = file ?: return@launch
+            runCatching { f.writeText(text) }
+        }
+    }
+}

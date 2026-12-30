@@ -163,6 +163,10 @@ object PlayerHub {
                     // 翻列表、开菜单都不走这里，不会污染记录
                     mediaItem?.mediaId?.let {
                         cc.fornow.music.data.Recent.mark(it)
+                        // 拖动进度条跳到另一首是"找位置"，不是又听了一遍，别计次数
+                        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                            cc.fornow.music.data.PlayCount.mark(it)
+                        }
                         // 冷启动"继续播放"靠这条路径；换歌时位置必须归零，所以 force
                         cc.fornow.music.data.LastPlay.save(it, 0L, force = true)
                     }

@@ -4,6 +4,7 @@ import android.app.Application
 import cc.fornow.music.data.Collect
 import cc.fornow.music.data.LastPlay
 import cc.fornow.music.data.MetaStore
+import cc.fornow.music.data.PlayCount
 import cc.fornow.music.data.Recent
 import cc.fornow.music.data.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,7 @@ class App : Application() {
         Collect.init(this)
         Recent.init(this)
         LastPlay.init(this)
+        PlayCount.init(this)
         cc.fornow.music.util.Covers.init(this)
         cc.fornow.music.util.Themer.load(this)
     }

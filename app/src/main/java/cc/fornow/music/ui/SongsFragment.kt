@@ -331,6 +331,16 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         // 收藏档直接读 Collect 的无锁快照：以前先 favoriteTracks()（整库 associateBy +
         // mapNotNull）再 mapTo 一个几千项 HashSet，敲一个字就白跑两遍全表
         1 -> Library.tracks.filter { Collect.isFavorite(it.path) }
+        // 最常播放：按次数降序，次数相同按歌名排。快照只取一次，
+        // 别在比较器里逐首去问 PlayCount（那是几千次加锁）
+        4 -> {
+            val cnt = cc.fornow.music.data.PlayCount.snapshot()
+            Library.tracks.filter { (cnt[it.path] ?: 0) > 0 }
+                .sortedWith(
+                    compareByDescending<Track> { cnt[it.path] ?: 0 }
+                        .thenBy { it.displayTitle.lowercase(java.util.Locale.ROOT) }
+                )
+        }
         // 最近播放：按"最近听的在最上面"排，不走顶部排序按钮（这一档本身就是时间序）。
         // 用曲库当前可见的实例查一遍，隐藏/被规则排除的歌不会从这一档"复活"，
         // 已经删掉的路径也自然落空
@@ -353,6 +363,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
             1 -> "收藏"
             2 -> filterPlaylist ?: "歌单"
             3 -> "最近播放"
+            4 -> "最常播放"
             else -> "全部"
         }
         filterBtn.setTextColor(
@@ -365,17 +376,25 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
         popup.menu.add(0, 100, 0, "全部歌曲  (${Library.tracks.size})")
         popup.menu.add(0, 101, 1, "收藏  (${Collect.favoritesCount()})")
         popup.menu.add(0, 102, 2, "最近播放  (${cc.fornow.music.data.Recent.count()})")
+        popup.menu.add(0, 103, 3, "最常播放  (${cc.fornow.music.data.PlayCount.count()})")
         val names = Collect.playlistNames()
         names.forEachIndexed { i, n ->
-            popup.menu.add(0, 200 + i, 3 + i, "$n  (${Collect.playlistSize(n)})")
+            popup.menu.add(0, 200 + i, 4 + i, "$n  (${Collect.playlistSize(n)})")
         }
-        popup.menu.add(0, 300, 3 + names.size, "＋ 新建播放列表")
-        popup.menu.add(0, 301, 4 + names.size, "清除最近播放记录")
+        popup.menu.add(0, 300, 4 + names.size, "＋ 新建播放列表")
+        popup.menu.add(0, 301, 5 + names.size, "清除最近播放记录")
+        popup.menu.add(0, 302, 6 + names.size, "清除播放次数统计")
         popup.setOnMenuItemClickListener { item ->
             when {
                 item.itemId == 100 -> setFilter(0, null)
                 item.itemId == 101 -> setFilter(1, null)
                 item.itemId == 102 -> setFilter(3, null)
+                item.itemId == 103 -> setFilter(4, null)
+                item.itemId == 302 -> {
+                    cc.fornow.music.data.PlayCount.clear()
+                    Dialogs.toast(requireContext(), "已清空播放次数统计")
+                    if (filterKind == 4) applyFilter() else updateFilterLabel()
+                }
                 item.itemId == 301 -> {
                     cc.fornow.music.data.Recent.clear()
                     Dialogs.toast(requireContext(), "已清除最近播放记录")
@@ -456,6 +475,7 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                 filterKind == 1 -> "还没有收藏的歌曲（或都被过滤/隐藏了）\n在歌曲右侧「⋮」里点「收藏」"
                 filterKind == 2 -> "歌单「${filterPlaylist.orEmpty()}」还是空的\n在歌曲菜单里「加入播放列表」"
                 filterKind == 3 -> "还没有播放记录\n随便放一首歌，这里就会记下来"
+                filterKind == 4 -> "还没有播放次数\n同一首歌听过一遍，就会按次数排在这里"
                 App.settings.onlySelectedFolders && App.settings.includedFolders.isEmpty() ->
                     "现在是白名单模式，还没有选任何文件夹\n去「文件夹」页点选要保留的目录"
                 Library.allTracks.isEmpty() ->
