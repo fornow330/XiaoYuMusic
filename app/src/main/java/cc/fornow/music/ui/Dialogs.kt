@@ -445,13 +445,16 @@ object Dialogs {
     /**
      * @param onFolderOnly 非空时菜单里多一项「只看这个文件夹」。
      *   歌曲页传进来，播放页「更多」不传——在那里切筛选会把人从播放页拽走，没意义。
+     * @param removeFromPlaylist 当前正按某个歌单筛选时传歌单名：多一项「从该歌单移除」。
+     *   以前进了歌单想把某首拿出去，只能删整个歌单再重建。
      */
     fun trackMenu(
         activity: Activity,
         anchor: View,
         track: Track,
         onChanged: () -> Unit,
-        onFolderOnly: ((String) -> Unit)? = null
+        onFolderOnly: ((String) -> Unit)? = null,
+        removeFromPlaylist: String? = null
     ) {
         val popup = PopupMenu(activity, anchor)
         val fav = Collect.isFavorite(track.path)
@@ -459,6 +462,9 @@ object Dialogs {
         popup.menu.add(0, 10, 0, "下一首播放")
         popup.menu.add(0, 6, 0, if (fav) "取消收藏" else "收藏")
         popup.menu.add(0, 7, 1, "加入播放列表")
+        if (!removeFromPlaylist.isNullOrBlank()) {
+            popup.menu.add(0, 12, 2, "从「$removeFromPlaylist」移除")
+        }
         popup.menu.add(0, 9, 2, "识别歌名/歌手")
         popup.menu.add(0, 1, 3, "补全歌曲信息")
         popup.menu.add(0, 2, 3, "歌曲信息 / 手动修改")
@@ -480,6 +486,18 @@ object Dialogs {
                 5 -> copyPath(activity, track.path)
                 6 -> act?.let { toggleFavorite(it, track, onChanged) }
                 7 -> act?.let { addToPlaylist(it, track, onChanged) }
+                12 -> act?.let {
+                    val name = removeFromPlaylist
+                    if (name.isNullOrBlank()) return@let
+                    if (Collect.removeFrom(name, track.path)) {
+                        toast(it, "已从「$name」移除")
+                        // 歌单是合并写，改完立刻退后台/被划掉也要真正落盘
+                        App.scope.launch { runCatching { Collect.flushNow() } }
+                        onChanged()
+                    } else {
+                        toast(it, "这首已经不在「$name」里了")
+                    }
+                }
                 8 -> act?.let { lyricOffset(it, track, onChanged) }
                 9 -> act?.let { identify(it, track, onChanged) }
                 11 -> onFolderOnly?.invoke(track.folder)

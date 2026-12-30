@@ -249,7 +249,9 @@ object PlayerHub {
     }
 
     fun toggle(context: Context) {
-        val p = player(context)
+        // 播放器还没建 = 一次都没播过，队列必然为空，没什么可"切"的。
+        // 这里以前是 player(context) 无条件建一个，界面误点一下就会白占一个 ExoPlayer
+        val p = exoOrNull ?: return
         if (p.mediaItemCount == 0) return
         // 缓冲中 isPlaying 还是 false，用 isPlaying 判断会导致"点了暂停没反应"
         when {

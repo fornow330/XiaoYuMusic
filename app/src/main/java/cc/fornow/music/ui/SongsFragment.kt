@@ -87,7 +87,9 @@ class SongsFragment : Fragment(R.layout.fragment_songs) {
                             filterFolder = dir
                             setFilter(5, null)
                         }
-                    }
+                    },
+                    // 正在按歌单筛选时，菜单里给一项「从该歌单移除」
+                    removeFromPlaylist = if (filterKind == 2) filterPlaylist else null
                 )
             },
             onSelect = { i -> toggleSelect(i) }

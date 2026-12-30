@@ -127,7 +127,22 @@ class MainActivity : AppCompatActivity() {
 
         miniPlayer.setOnClickListener { miniTap() }
         miniCover.setOnClickListener { miniTap() }
-        miniPlay.setOnClickListener { PlayerHub.toggle(this); updateMini() }
+        miniPlay.setOnClickListener {
+            if (PlayerHub.current(this) == null) {
+                // 占位态（只显示「继续上次播放」）下队列是空的：直接 toggle 只会把播放器
+                // 建出来又没东西可放，点了像没反应。这里按“继续上次播放”处理
+                val t = resumeTrack()
+                if (t != null) {
+                    PlayerHub.resume(this, t, cc.fornow.music.data.LastPlay.pos())
+                    updateMini()
+                } else {
+                    Dialogs.toast(this, "还没有可以继续播放的歌，在列表里点一首开始")
+                }
+            } else {
+                PlayerHub.toggle(this)
+                updateMini()
+            }
+        }
         miniNext.setOnClickListener {
             if (PlayerHub.current(this) == null) {
                 // 占位状态（上次播放）下没有队列：点"下一首"只会把播放器 create 出来又空转
