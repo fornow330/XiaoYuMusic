@@ -256,6 +256,22 @@ object PlayerHub {
         }
     }
 
+    /**
+     * 把内存队列重新塞回播放器。
+     *
+     * 正常流程里 play() 会先 setMediaItems，两者不会脱节；但播放器被别的路径重新创建、
+     * 或者队列从缓存恢复之后，mediaItemCount 会是 0——此时界面照样显示着歌名，
+     * 点上一首/下一首却完全没反应，看着像按钮坏了。这里补一条对齐路径。
+     */
+    private fun reseedPlayer(context: Context) {
+        val q = queue
+        if (q.isEmpty()) return
+        val p = player(context)
+        runCatching {
+            p.setMediaItems(q.map { toMediaItem(context, it) }, 0, 0L)
+        }
+    }
+
     /** 只读状态：调用方只想知道"在放吗"时，不要顺手把播放器创建出来 */
     fun isPlayingNow(): Boolean = exo?.isPlaying == true
 
@@ -309,9 +325,13 @@ object PlayerHub {
     fun isActiveNow(): Boolean =
         exo?.let { it.playWhenReady && it.playbackState != Player.STATE_ENDED } == true
 
-    fun next(context: Context) {
+    fun next(context: Context): Boolean {
         val p = player(context)
-        if (p.mediaItemCount == 0) return
+        // 队列和播放器脱节时（极少见，但一旦发生就是"点了完全没反应"）先把它对齐
+        if (p.mediaItemCount == 0) {
+            reseedPlayer(context)
+            if (p.mediaItemCount == 0) return false
+        }
         // 单曲循环时系统的 seekToNextMediaItem() 算出来还是同一首，按下"下一首"看着像没反应
         // （原地重播）。这里按列表顺序自己走到下一首，循环模式只影响"自动播完"的行为。
         if (p.repeatMode == Player.REPEAT_MODE_ONE) {
@@ -328,19 +348,26 @@ object PlayerHub {
                 } else if (cur + 1 < n) cur + 1 else 0
                 p.seekTo(target, 0L)
             }
-            return
+            return true
         }
-        if (p.hasNextMediaItem()) p.seekToNextMediaItem()
-        // 顺序播放到末尾就停住，不硬跳回第一首；列表循环时 hasNextMediaItem() 已经是 true
+        if (p.hasNextMediaItem()) {
+            p.seekToNextMediaItem()
+            // 顺序播放到末尾就停住，不硬跳回第一首；列表循环时 hasNextMediaItem() 已经是 true
+            return true
+        }
+        return false
     }
 
-    fun prev(context: Context) {
+    fun prev(context: Context): Boolean {
         val p = player(context)
-        if (p.mediaItemCount == 0) return
+        if (p.mediaItemCount == 0) {
+            reseedPlayer(context)
+            if (p.mediaItemCount == 0) return false
+        }
         // 播了一会儿先回本曲开头，再按才切上一首，和常见播放器一致
         if (p.currentPosition > 3000L) {
             p.seekTo(0L)
-            return
+            return true
         }
         // 和 next() 同理：单曲循环下系统的上一首也指回自己，这里按列表顺序退一首
         if (p.repeatMode == Player.REPEAT_MODE_ONE) {
@@ -356,10 +383,11 @@ object PlayerHub {
                 } else if (cur - 1 >= 0) cur - 1 else n - 1
                 p.seekTo(target, 0L)
             }
-            return
+            return true
         }
         if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
         else p.seekTo(0L)
+        return true
     }
 
     /** 队列里换位置（拖动排序用）：播放器和内存里的队列要一起改 */

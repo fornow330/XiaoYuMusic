@@ -327,8 +327,17 @@ class PlayerActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         btnPlay.setOnClickListener { PlayerHub.toggle(this); syncUi() }
-        btnPrev.setOnClickListener { PlayerHub.prev(this) }
-        btnNext.setOnClickListener { PlayerHub.next(this) }
+        btnPrev.setOnClickListener {
+            if (!PlayerHub.prev(this)) {
+                Dialogs.toast(this, "队列里只有这一首（或在开头），先放个歌单再切")
+            }
+        }
+        btnNext.setOnClickListener {
+            // 顺序播放到最后一首时原来什么都不做，按钮看着像坏了；这里说清楚
+            if (!PlayerHub.next(this)) {
+                Dialogs.toast(this, "已经是最后一首了（顺序播放不会自动回到第一首）")
+            }
+        }
 
         btnShuffle.setOnClickListener {
             val p = PlayerHub.player(this)

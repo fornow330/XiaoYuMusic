@@ -159,7 +159,9 @@ class MainActivity : AppCompatActivity() {
                 // 占位状态（上次播放）下没有队列：点"下一首"只会把播放器 create 出来又空转
                 Dialogs.toast(this, "还没有播放队列，先点左侧「继续上次播放」")
             } else {
-                PlayerHub.next(this)
+                if (!PlayerHub.next(this)) {
+                    Dialogs.toast(this, "已经是最后一首了")
+                }
             }
         }
         // 再点一次当前页签「歌曲」：滚到正在播放的那一行（几千首时靠手滑找不到）

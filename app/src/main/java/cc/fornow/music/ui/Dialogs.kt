@@ -838,6 +838,34 @@ object Dialogs {
             .append('\n')
         sb.append("⑥ 桌面歌词悬浮窗权限：")
             .append(if (android.provider.Settings.canDrawOverlays(ctx)) "已授权" else "未授权").append('\n')
+        // 播放器状态：出现"队列有歌但播放器 0 首"就能直接判定是播放器与队列脱节，
+        // 那种情况下按钮点了才完全没反应
+        sb.append("⑦ 播放器：")
+        val p = cc.fornow.music.play.PlayerHub.exoOrNull
+        if (p == null) {
+            sb.append("还没创建（还没放过歌）").append('\n')
+        } else {
+            sb.append("队列 ").append(p.mediaItemCount).append(" 首，当前第 ")
+                .append(p.currentMediaItemIndex + 1).append(" 首，")
+                .append(
+                    when (p.playbackState) {
+                        androidx.media3.common.Player.STATE_IDLE -> "空闲"
+                        androidx.media3.common.Player.STATE_BUFFERING -> "缓冲中"
+                        androidx.media3.common.Player.STATE_READY -> "就绪"
+                        else -> "播放结束"
+                    }
+                )
+                .append(if (p.playWhenReady) "，应播放" else "，应暂停")
+                .append("；内存队列 ").append(cc.fornow.music.play.PlayerHub.queue.size).append(" 首；")
+                .append(
+                    when (p.repeatMode) {
+                        androidx.media3.common.Player.REPEAT_MODE_ONE -> "单曲循环"
+                        androidx.media3.common.Player.REPEAT_MODE_ALL -> "列表循环"
+                        else -> "顺序播放"
+                    }
+                )
+                .append('\n')
+        }
         sb.append("\n前两项里出现 ★ 就是系统层面关着，点下面的「通知设置」打开即可。")
         sb.append("\n如果都正常还不显示，多半是 ROM 的「锁屏通知」被单独关掉了：")
         sb.append("到系统设置的锁屏/通知里，把小羽音乐的通知允许在锁屏显示。")
