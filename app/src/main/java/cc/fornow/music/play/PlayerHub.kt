@@ -355,6 +355,15 @@ object PlayerHub {
             // 顺序播放到末尾就停住，不硬跳回第一首；列表循环时 hasNextMediaItem() 已经是 true
             return true
         }
+        // 播放器里的时间线可能比内存队列短：从"最近播放""搜索过滤""某个歌单"里点歌时，
+        // 队列只是当时那份子集；也有队列与播放器脱节的情况。这时 hasNextMediaItem() 为 false，
+        // 但内存队列后面明明还有歌——按内存队列往后走，别让用户以为已经是最后一首
+        val cur = p.currentMediaItemIndex
+        val q = queue
+        if (cur >= 0 && cur + 1 < q.size) {
+            play(context, q, cur + 1)
+            return true
+        }
         return false
     }
 
@@ -385,8 +394,18 @@ object PlayerHub {
             }
             return true
         }
-        if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
-        else p.seekTo(0L)
+        if (p.hasPreviousMediaItem()) {
+            p.seekToPreviousMediaItem()
+            return true
+        }
+        // 同 next()：播放器时间线比内存队列短时，按内存队列往前走
+        val cur = p.currentMediaItemIndex
+        val q = queue
+        if (cur - 1 >= 0 && cur - 1 < q.size) {
+            play(context, q, cur - 1)
+            return true
+        }
+        p.seekTo(0L)
         return true
     }
 

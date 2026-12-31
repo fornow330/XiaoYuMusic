@@ -835,6 +835,7 @@ object Dialogs {
         sb.append("④ 当前曲目：").append(cc.fornow.music.play.PlayerHub.current(ctx)?.displayTitle ?: "无")
             .append('\n')
         sb.append("⑤ 通知栏歌词开关：").append(if (App.settings.notifyLyric) "开" else "关")
+            .append(if (android.os.Build.VERSION.SDK_INT >= 33) "（13 及以上歌词改由系统媒体卡渲染）" else "")
             .append('\n')
         sb.append("⑥ 桌面歌词悬浮窗权限：")
             .append(if (android.provider.Settings.canDrawOverlays(ctx)) "已授权" else "未授权").append('\n')
@@ -883,6 +884,7 @@ object Dialogs {
         MaterialAlertDialogBuilder(activity)
             .setTitle("通知栏 / 锁屏自检")
             .setView(scroll)
+            .setNeutralButton("发一条测试通知") { _, _ -> testNotification(activity) }
             .setPositiveButton("通知设置") { _, _ ->
                 runCatching {
                     if (android.os.Build.VERSION.SDK_INT >= 26) {
@@ -900,6 +902,41 @@ object Dialogs {
             }
             .setNegativeButton("关闭", null)
             .show()
+    }
+
+    /**
+     * 发一条普通通知，用来分开判断两件事：
+     * 通知本身发不出去（权限/渠道），还是媒体卡没画出来（会话/ROM）。
+     */
+    private fun testNotification(activity: AppCompatActivity) {
+        val ctx = activity.applicationContext
+        ensurePlainChannel(ctx)
+        val n = androidx.core.app.NotificationCompat.Builder(ctx, "xy_music_play")
+            .setSmallIcon(cc.fornow.music.R.drawable.ic_music)
+            .setContentTitle("小羽音乐 · 通知测试")
+            .setContentText("看到这条，说明通知能正常发出；播放时锁屏/通知栏没有媒体卡，就是系统没认这个会话")
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(
+                "看到这条，说明通知能正常发出。\n如果这条能出现、但播放时通知栏和锁屏没有媒体卡，"
+                    + "问题在系统侧：ROM 的「锁屏通知」开关，或者系统没把这个播放会话认成当前媒体会话。"
+            ))
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            androidx.core.app.NotificationManagerCompat.from(ctx).notify(4321, n)
+        }
+        toast(activity, "已发测试通知，看看通知栏有没有出现")
+    }
+
+    /** 测试通知用的渠道：跟播放通知同一个，缺了就建 */
+    private fun ensurePlainChannel(ctx: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        if (nm.getNotificationChannel("xy_music_play") != null) return
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                "xy_music_play", "播放控制", android.app.NotificationManager.IMPORTANCE_LOW
+            ).apply { setShowBadge(false) }
+        )
     }
 
     /**

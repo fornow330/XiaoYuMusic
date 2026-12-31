@@ -42,8 +42,10 @@ class PlaybackService : MediaSessionService() {
         defaultProvider = provider
         val lyric = LyricNotificationProvider(this)
         lyricProvider = lyric
-        // 开着通知栏歌词就用自定义通知，否则保持系统默认样式
-        setMediaNotificationProvider(if (App.settings.notifyLyric) lyric else provider)
+        // Android 13 起通知栏媒体卡和锁屏都由系统按会话自己画，我们塞进去的正文它不看，
+        // 自定义通知在这类系统上反而可能因为样式差异整条不显示。13 及以上统一交给系统默认，
+        // 歌词在 12L 及以下才走自定义通知的正文
+        setMediaNotificationProvider(if (useLyricNotif()) lyric else provider)
 
         // 系统媒体卡（Android 13 的通知卡、锁屏、车机、耳机按键）只认这里的 CommandButton，
         // 我们自己通知里 addAction 的按钮它一概不看。不声明的话，那里就只剩一个播放/暂停
@@ -105,7 +107,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         // 上次开着桌面歌词，服务起来就恢复（权限被收回时 show() 自己会放弃）
         if (App.settings.desktopLyrics) DesktopLyrics.show(this)
-        if (App.settings.notifyLyric) LyricTicker.start(this)
+        if (useLyricNotif()) LyricTicker.start(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -134,11 +136,15 @@ class PlaybackService : MediaSessionService() {
         val d = defaultProvider ?: return
         val l = lyricProvider ?: return
         runCatching {
-            setMediaNotificationProvider(if (App.settings.notifyLyric) l else d)
+            setMediaNotificationProvider(if (useLyricNotif()) l else d)
         }
-        if (App.settings.notifyLyric) LyricTicker.start(this) else LyricTicker.stop()
+        if (useLyricNotif()) LyricTicker.start(this) else LyricTicker.stop()
         refreshNotification()
     }
+
+    /** 是否用自定义歌词通知：Android 13 及以上一律交给系统媒体卡 */
+    private fun useLyricNotif(): Boolean =
+        App.settings.notifyLyric && android.os.Build.VERSION.SDK_INT < 33
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // 正在播放就继续；已暂停还从最近任务划掉，就收掉通知和服务。
