@@ -126,6 +126,17 @@ class MainActivity : AppCompatActivity() {
         cc.fornow.music.data.Collect.onFavoriteChanged = favCallback
 
         miniPlayer.setOnClickListener { miniTap() }
+        // 长按迷你条：当前这首的完整菜单（收藏、加歌单、看歌词、信息…），
+        // 不用再进播放页点「更多」绕一圈
+        miniPlayer.setOnLongClickListener {
+            val t = PlayerHub.current(this) ?: resumeTrack()
+            if (t == null) {
+                false
+            } else {
+                Dialogs.trackMenu(this, miniPlayer, t, onChanged = { updateMini() })
+                true
+            }
+        }
         miniCover.setOnClickListener { miniTap() }
         miniPlay.setOnClickListener {
             if (PlayerHub.current(this) == null) {

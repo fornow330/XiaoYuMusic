@@ -80,8 +80,10 @@ object EqPanel {
                 setTextColor(0xFFE8E8EE.toInt())
                 setOnClickListener {
                     Eq.applyPreset(index)
-                    enable.isChecked = true
-                    if (!Eq.setEnabled(true)) {
+                    // 开关本来就是开的时候赋值不会再触发监听，这里才需要自己启一次；
+                    // 以前是无条件再调一遍 setEnabled，等于每次都多挂一次效果器
+                    if (!enable.isChecked) enable.isChecked = true
+                    else if (!Eq.setEnabled(true)) {
                         Dialogs.toast(ctx, "预设已保存，但均衡器还没生效：先播放一首歌再试")
                     }
                     syncBars(bandBars)
@@ -182,7 +184,7 @@ object EqPanel {
             addView(box)
             isFillViewport = false
         }
-        MaterialAlertDialogBuilder(ctx)
+        val dlg = MaterialAlertDialogBuilder(ctx)
             .setTitle("均衡器（${Eq.bandTotal} 段）")
             .setView(scroll)
             .setPositiveButton("完成", null)
@@ -192,7 +194,15 @@ object EqPanel {
                 bassBar.progress = 0
                 syncBars(bandBars)
             }
-            .show()
+            .create()
+        // 滑块只在松手（onStopTrackingTouch）时落设置。手指还按着就直接点「完成」、或按返回键
+        // 关掉面板时，松手事件不一定来，那段拖动就只剩预览，下次打开又回到旧位置。
+        // 关面板时统一补一次，把当前所有位置落进设置
+        dlg.setOnDismissListener {
+            bandBars.forEachIndexed { i, bar -> Eq.setBand(i, bar.progress) }
+            Eq.setBass(bassBar.progress)
+        }
+        dlg.show()
     }
 
     private fun syncBars(bars: List<SeekBar>) {

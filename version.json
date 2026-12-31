@@ -1,9 +1,10 @@
 {
-  "versionCode": 157,
-  "versionName": "0.5.124",
+  "versionCode": 158,
+  "versionName": "0.5.125",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "播放队列长按某行可直接「下一首播放」或「从队列移除」",
-    "修复补全信息中途退出后封面文件被误删、列表封面变空的问题"
+    "长按迷你播放条直接弹出当前歌曲菜单（收藏/歌单/歌词/信息）",
+    "均衡器面板：手指还按着滑块就点「完成」或按返回，拖动的位置不再丢失",
+    "均衡器预设不再重复挂一次效果器"
   ]
 }
