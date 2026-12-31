@@ -34,7 +34,7 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val provider = DefaultMediaNotificationProvider.Builder(this)
-            .setChannelId("xy_music_play")
+            .setChannelId(LyricNotificationProvider.CHANNEL)
             .setChannelName(R.string.notification_channel_name)
             .setNotificationId(LyricNotificationProvider.ID)
             .build()
@@ -140,6 +140,22 @@ class PlaybackService : MediaSessionService() {
         }
         if (useLyricNotif()) LyricTicker.start(this) else LyricTicker.stop()
         refreshNotification()
+    }
+
+    /**
+     * 自检用：把"服务/会话/通知"这一层的关键状态压成一行。
+     * 用户报"通知栏和锁屏都没有媒体卡"时，光看权限看不出来，得知道会话到底建没建、
+     * 通知走的是系统媒体卡还是我们自己那条歌词通知
+     */
+    fun debugInfo(): String {
+        val s = mediaSession
+        if (s == null) return "服务在、会话没建（onCreate 里 session 为 null）"
+        val p = PlayerHub.exoOrNull
+        val playing = p?.isPlaying == true || p?.playWhenReady == true
+        return "会话已建（sessionId=" + s.id + "）；" +
+            (if (useLyricNotif()) "通知走自定义歌词通知" else "通知走系统媒体卡") +
+            "；播放器 " + (p?.mediaItemCount ?: 0) + " 首；" +
+            (if (playing) "在播/待播" else "暂停")
     }
 
     /** 是否用自定义歌词通知：Android 13 及以上一律交给系统媒体卡 */

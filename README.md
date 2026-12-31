@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.143
+极简安卓本地音乐播放器。当前版本 v0.5.144
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,13 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.144（2026-12-31）
+
+- 修媒体通知发不出去：`startService` 改 `startForegroundService`（Android 12+ 用普通 startService 起的服务再调 `startForeground` 会被 `ForegroundServiceStartNotAllowedException` 拒绝，服务在跑但一条通知都没有）。
+- 媒体通知渠道换为全新的 `xy_music_media_v1`（统一默认媒体卡与自定义歌词通知），绕开历史渠道被单独关闭后重要性无法恢复的问题。
+- 迷你播放条顶部加播放进度（2dp，随主题色，400ms 刷新）；点击进入播放页，左右滑动切上一首/下一首。
+- 自检面板：③ 显示会话是否已建+通知走哪条通道，⑧ 显示本应用当前活跃通知条数；「诊断动作」二级菜单支持发测试通知、刷新媒体通知、复制诊断信息。
 
 ## v0.5.143（2026-12-31）
 

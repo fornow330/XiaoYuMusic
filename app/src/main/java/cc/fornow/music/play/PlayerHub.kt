@@ -545,9 +545,19 @@ object PlayerHub {
     fun mediaIdOf(): String? = exo?.currentMediaItem?.mediaId
 
     private fun startService(context: Context) {
+        // 必须走 startForegroundService：媒体通知是前台服务通知，Android 12 起用普通
+        // startService 起的服务再调 startForeground 会被系统直接拒绝
+        // （ForegroundServiceStartNotAllowedException），结果是服务在跑、通知一条都没有，
+        // 通知栏和锁屏就都空着。旧系统没有这个入口，退回普通 startService
+        val it = Intent(context, PlaybackService::class.java)
         try {
-            context.startService(Intent(context, PlaybackService::class.java))
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                context.startForegroundService(it)
+            } else {
+                context.startService(it)
+            }
         } catch (_: Exception) {
+            runCatching { context.startService(it) }
         }
     }
 

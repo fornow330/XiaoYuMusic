@@ -828,10 +828,11 @@ object Dialogs {
             }
             sb.append("② 渠道「").append(name).append("」：").append(txt).append('\n')
         }
-        chan("xy_music_play", "播放")
-        chan("xy_music_lyric", "歌词")
-        val svc = cc.fornow.music.play.PlaybackService.INSTANCE != null
-        sb.append("③ 播放服务：").append(if (svc) "在运行" else "未启动（先放一首歌）").append('\n')
+        chan(cc.fornow.music.play.LyricNotificationProvider.CHANNEL, "播放与歌词")
+        val inst = cc.fornow.music.play.PlaybackService.INSTANCE
+        sb.append("③ 播放服务：")
+            .append(if (inst == null) "未启动（先放一首歌）" else inst.debugInfo())
+            .append('\n')
         sb.append("④ 当前曲目：").append(cc.fornow.music.play.PlayerHub.current(ctx)?.displayTitle ?: "无")
             .append('\n')
         sb.append("⑤ 通知栏歌词开关：").append(if (App.settings.notifyLyric) "开" else "关")
@@ -867,6 +868,14 @@ object Dialogs {
                 )
                 .append('\n')
         }
+        // 系统里到底有没有这条通知：0 条说明通知压根没发出去（权限/渠道/前台服务被拒），
+        // 有 1 条却看不见，才是 ROM 折叠或锁屏显示被单独关掉
+        val active = if (android.os.Build.VERSION.SDK_INT >= 23) {
+            nm.activeNotifications?.filter { it.packageName == ctx.packageName }?.size ?: 0
+        } else 0
+        sb.append("⑧ 本应用当前活跃通知：").append(active).append(" 条")
+            .append(if (active == 0) "（播放时应当有 1 条媒体卡；为 0 说明没发出去）" else "")
+            .append('\n')
         sb.append("\n前两项里出现 ★ 就是系统层面关着，点下面的「通知设置」打开即可。")
         sb.append("\n如果都正常还不显示，多半是 ROM 的「锁屏通知」被单独关掉了：")
         sb.append("到系统设置的锁屏/通知里，把小羽音乐的通知允许在锁屏显示。")
@@ -884,7 +893,31 @@ object Dialogs {
         MaterialAlertDialogBuilder(activity)
             .setTitle("通知栏 / 锁屏自检")
             .setView(scroll)
-            .setNeutralButton("发一条测试通知") { _, _ -> testNotification(activity) }
+            // 三个动作收进二级菜单：发测试通知（分辨权限/渠道）、刷新媒体通知
+            // （分辨是不是首次 startForeground 没成功）、复制诊断（整段贴给开发者看）
+            .setNeutralButton("诊断动作") { _, _ ->
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle("诊断动作")
+                    .setItems(
+                        arrayOf("发一条测试通知", "刷新媒体通知", "复制诊断信息")
+                    ) { _, w ->
+                        when (w) {
+                            0 -> testNotification(activity)
+                            1 -> {
+                                val svc = cc.fornow.music.play.PlaybackService.INSTANCE
+                                if (svc == null) {
+                                    toast(activity, "播放服务还没起来，先放一首歌")
+                                } else {
+                                    svc.refreshNotification()
+                                    toast(activity, "已请求系统重画媒体通知")
+                                }
+                            }
+                            else -> copyText(activity, sb.toString())
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
             .setPositiveButton("通知设置") { _, _ ->
                 runCatching {
                     if (android.os.Build.VERSION.SDK_INT >= 26) {
@@ -911,7 +944,7 @@ object Dialogs {
     private fun testNotification(activity: AppCompatActivity) {
         val ctx = activity.applicationContext
         ensurePlainChannel(ctx)
-        val n = androidx.core.app.NotificationCompat.Builder(ctx, "xy_music_play")
+        val n = androidx.core.app.NotificationCompat.Builder(ctx, cc.fornow.music.play.LyricNotificationProvider.CHANNEL)
             .setSmallIcon(cc.fornow.music.R.drawable.ic_music)
             .setContentTitle("小羽音乐 · 通知测试")
             .setContentText("看到这条，说明通知能正常发出；播放时锁屏/通知栏没有媒体卡，就是系统没认这个会话")
@@ -931,10 +964,11 @@ object Dialogs {
     private fun ensurePlainChannel(ctx: Context) {
         if (android.os.Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        if (nm.getNotificationChannel("xy_music_play") != null) return
+        val id = cc.fornow.music.play.LyricNotificationProvider.CHANNEL
+        if (nm.getNotificationChannel(id) != null) return
         nm.createNotificationChannel(
             android.app.NotificationChannel(
-                "xy_music_play", "播放控制", android.app.NotificationManager.IMPORTANCE_LOW
+                id, "播放控制", android.app.NotificationManager.IMPORTANCE_LOW
             ).apply { setShowBadge(false) }
         )
     }

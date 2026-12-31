@@ -207,7 +207,10 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
 
     companion object {
         const val ID = 1001
-        const val CHANNEL = "xy_music_lyric"
+        // 历史渠道（xy_music_play / xy_music_lyric）一旦被用户在系统里单独关过，
+        // 渠道重要性就再也提不回来，媒体卡会一直静默。换一个干净的渠道名，
+        // 老渠道残留不影响新渠道重新按 LOW 建
+        const val CHANNEL = "xy_music_media_v1"
 
         /** 通知大图缓存：同一首歌只解一次，歌词换行重建通知时直接复用 */
         private val coverLock = Any()

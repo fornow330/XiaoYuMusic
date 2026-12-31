@@ -1,10 +1,11 @@
 {
-  "versionCode": 176,
-  "versionName": "0.5.143",
+  "versionCode": 177,
+  "versionName": "0.5.144",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修：「下一首」提示已是最后一首、但后面明明还有歌——播放器时间线比内存队列短时，改按内存队列往后切",
-    "修：Android 13 及以上改由系统媒体卡渲染通知，避免自定义歌词通知整条不显示（13 以下仍走歌词通知）",
-    "新：自检面板加「发一条测试通知」，能立刻判断是通知权限/渠道问题还是媒体会话问题"
+    "修：媒体通知压根发不出去——改用 startForegroundService 启动播放服务（Android 12 起普通 startService 起的服务调 startForeground 会被系统拒绝，通知栏和锁屏就一直是空的）",
+    "修：媒体通知换用全新渠道 xy_music_media_v1，历史渠道被单独关过的旧机器也能重新出现",
+    "新：迷你播放条顶部加播放进度；点击进播放页，左右滑动切上一首/下一首",
+    "新：自检加「会话是否已建、通知走系统媒体卡还是歌词通知、当前活跃通知几条」，并可一键复制诊断信息"
   ]
 }

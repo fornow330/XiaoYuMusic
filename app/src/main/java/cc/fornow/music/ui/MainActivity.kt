@@ -42,7 +42,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var miniArtist: TextView
     private lateinit var miniPlay: ImageButton
     private lateinit var miniNext: ImageButton
+    private lateinit var miniProgress: android.widget.ProgressBar
     private lateinit var bottomNav: BottomNavigationView
+
+    /** 迷你条进度每 400ms 刷一次；播放页有它自己的 ticker，这里只服务列表页 */
+    private val miniProgressHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val miniProgressTick = object : Runnable {
+        override fun run() {
+            syncMiniProgress()
+            miniProgressHandler.postDelayed(this, 400L)
+        }
+    }
+
+    // 迷你条左右滑动切歌：这里自己记起点，不用 GestureDetector 的 onFling，
+    // 因为手指在只 50dp 高的条上一划位移够但速度常常达不到 fling 阈值
+    private var miniDownX = 0f
+    private var miniDownY = 0f
+    private var miniSwiped = false
 
     private var currentTab = -1
     private var miniBound = false
@@ -109,6 +125,7 @@ class MainActivity : AppCompatActivity() {
         miniArtist = findViewById(R.id.miniArtist)
         miniPlay = findViewById(R.id.miniPlay)
         miniNext = findViewById(R.id.miniNext)
+        miniProgress = findViewById(R.id.miniProgress)
         bottomNav = findViewById(R.id.bottomNav)
 
         applyInsets()
@@ -135,6 +152,45 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Dialogs.trackMenu(this, miniPlayer, t, onChanged = { updateMini() })
                 true
+            }
+        }
+        // 左右滑：往左滑下一首、往右滑上一首。
+        // 滑动判定成功就吃掉整个手势，否则抬手时会误触发"点击进播放页"
+        miniPlayer.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    miniDownX = ev.x
+                    miniDownY = ev.y
+                    miniSwiped = false
+                    v.isPressed = true
+                    false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.x - miniDownX
+                    val dy = ev.y - miniDownY
+                    if (!miniSwiped && kotlin.math.abs(dx) > 110f &&
+                        kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f
+                    ) {
+                        miniSwiped = true
+                        v.isPressed = false
+                        if (dx < 0) {
+                            if (!PlayerHub.next(this)) Dialogs.toast(this, "已经是最后一首了")
+                        } else {
+                            if (!PlayerHub.prev(this)) Dialogs.toast(this, "已经是第一首了")
+                        }
+                    }
+                    miniSwiped
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    val r = miniSwiped
+                    miniSwiped = false
+                    // 滑过就不点，没滑就补一次点击（DOWN 阶段被我们接管了，click 不会自己来）
+                    if (!r && ev.actionMasked == android.view.MotionEvent.ACTION_UP) v.performClick()
+                    r
+                }
+                else -> false
             }
         }
         miniCover.setOnClickListener { miniTap() }
@@ -194,6 +250,25 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // 播放页可能刚按新封面换了主色，回到列表页在这里统一跟上
         applyAccent()
+        miniProgressHandler.removeCallbacks(miniProgressTick)
+        miniProgressHandler.post(miniProgressTick)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // 列表页不可见时没必要每 400ms 读一次播放器
+        miniProgressHandler.removeCallbacks(miniProgressTick)
+    }
+
+    /** 迷你条顶部的进度：0～max(1000) 按当前曲目时长换算 */
+    private fun syncMiniProgress() {
+        if (!miniBound) return
+        val p = PlayerHub.exoOrNull
+        val dur = p?.duration ?: 0L
+        val pos = p?.currentPosition ?: 0L
+        val v = if (dur > 0L) ((pos.toDouble() / dur) * miniProgress.max).toInt() else 0
+        val clamped = v.coerceIn(0, miniProgress.max)
+        if (clamped != miniProgress.progress) miniProgress.progress = clamped
     }
 
     /** 全 App 主题色：遍历打了 accent_* tag 的控件 + 底部导航的选中色 */
@@ -209,6 +284,10 @@ class MainActivity : AppCompatActivity() {
         bottomNav.itemIconTintList = states
         bottomNav.itemTextColor = states
         bottomNav.itemRippleColor = ColorStateList.valueOf(cc.fornow.music.util.Themer.withAlpha(30))
+        // 迷你条进度也跟主题色（ProgressBar 不在 accent tag 的染色范围里）
+        if (::miniProgress.isInitialized) {
+            miniProgress.progressTintList = ColorStateList.valueOf(c)
+        }
     }
 
     private fun applyInsets() {
@@ -436,6 +515,8 @@ class MainActivity : AppCompatActivity() {
         }
         miniPlayer.visibility = View.VISIBLE
         if (miniNext.alpha != 1f) miniNext.alpha = 1f
+        // 切歌/暂停都在这里过一遍，进度条不用等下一次 ticker
+        syncMiniProgress()
         val text = track.displayTitle + "\u0001" + track.displayArtist
         if (text != miniTextCache) {
             miniTextCache = text
