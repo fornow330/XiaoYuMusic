@@ -659,9 +659,15 @@ object Dialogs {
             }
         ).append('\n')
         if (!m?.lyrics.isNullOrBlank()) sb.append("歌词：已获取").append('\n')
-        if ((m?.lyrOffsetMs ?: 0) != 0) {
-            sb.append("歌词偏移：").append(if (m!!.lyrOffsetMs > 0) "+" else "")
-                .append(m.lyrOffsetMs).append("ms").append('\n')
+        // 显示"实际生效"的偏移：逐曲校准优先，没校准过就用设置里的全局默认。
+        // 只读 meta.lyrOffsetMs 的话，设了全局 +300 的用户在这里看到的是"没有偏移"，对不上耳朵
+        val offsetNow = cc.fornow.music.util.lyricOffsetOf(track)
+        if (offsetNow != 0) {
+            val per = m?.lyrOffsetMs ?: 0
+            sb.append("歌词偏移：").append(if (offsetNow > 0) "+" else "")
+                .append(offsetNow).append("ms")
+                .append(if (per == 0) "（全局默认）" else "（这首单独校准）")
+                .append('\n')
         }
         sb.append("路径：").append('\n').append(track.path)
 
@@ -775,6 +781,54 @@ object Dialogs {
 
     // ---------------- 歌词 ----------------
 
+    /**
+     * 把当前歌词原样存成 .lrc 分享出去（别的播放器、电脑上也能用）。
+     * 缓存目录里只留最近一份，避免每导一次就多一个文件。
+     */
+    fun exportLrc(activity: AppCompatActivity, track: Track) {
+        val raw = track.lyricsRaw
+        if (raw.isNullOrBlank()) {
+            toast(activity, "还没有歌词，先联网获取")
+            return
+        }
+        activity.lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = java.io.File(activity.cacheDir, "export").apply { mkdirs() }
+                    dir.listFiles { f -> f.name.endsWith(".lrc", ignoreCase = true) }
+                        ?.forEach { it.delete() }
+                    val name = track.displayTitle
+                        .replace(Regex("[\\\\/:*?\"<>|\n\r\t]"), "_")
+                        .trim()
+                        .ifBlank { "歌词" }
+                    val f = java.io.File(dir, name.take(60) + ".lrc")
+                    f.writeText(raw)
+                    f
+                }.getOrNull()
+            }
+            if (activity.isFinishing ||
+                (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)
+            ) return@launch
+            if (file == null) {
+                toast(activity, "导出失败：写不进缓存目录")
+                return@launch
+            }
+            val ok = runCatching {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    activity, "${activity.packageName}.fileprovider", file
+                )
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "歌词：${track.displayTitle}")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activity.startActivity(Intent.createChooser(send, "导出歌词"))
+            }.isSuccess
+            if (!ok) toast(activity, "没有接收应用，文件已生成：${file.absolutePath}")
+        }
+    }
+
     fun showLyrics(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
         val raw = track.lyricsRaw
         if (raw.isNullOrBlank()) {
@@ -811,8 +865,10 @@ object Dialogs {
         MaterialAlertDialogBuilder(activity)
             .setTitle("歌词")
             .setView(scroll)
-            .setPositiveButton("关闭", null)
+            // 导出放主要位置：抓到的歌词只有本应用能用太浪费，存成 .lrc 电脑/车机也能读
+            .setPositiveButton("导出 .lrc") { _, _ -> exportLrc(activity, track) }
             .setNeutralButton("重新获取") { _, _ -> fetchLyrics(activity, track, onChanged) }
+            .setNegativeButton("关闭", null)
             .show()
     }
 

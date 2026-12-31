@@ -1,9 +1,9 @@
 {
-  "versionCode": 168,
-  "versionName": "0.5.135",
+  "versionCode": 169,
+  "versionName": "0.5.136",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修：从播放队列点歌、单曲循环下点「下一首」切过去的歌不记播放次数，也不进最近播放",
-    "新：长按歌曲菜单加「清除播放次数（N 次）」，可单独把某首从「最常播放」里拿掉"
+    "新：歌词对话框加「导出 .lrc」，抓到的歌词能存成文件分享给别的播放器用",
+    "修：歌曲信息里的「歌词偏移」改为显示实际生效值，设了全局默认也能看见，并标注来源"
   ]
 }
