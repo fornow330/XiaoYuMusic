@@ -1,9 +1,10 @@
 {
-  "versionCode": 169,
-  "versionName": "0.5.136",
+  "versionCode": 170,
+  "versionName": "0.5.137",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新：歌词对话框加「导出 .lrc」，抓到的歌词能存成文件分享给别的播放器用",
-    "修：歌曲信息里的「歌词偏移」改为显示实际生效值，设了全局默认也能看见，并标注来源"
+    "修：补全信息/手动改名后，通知栏、锁屏、车机的标题封面当场更新，不用等切歌",
+    "修：给队列里的歌换信息不再平白多算一次播放次数",
+    "改：歌曲信息页把文件名、所在文件夹、完整路径分开显示"
   ]
 }

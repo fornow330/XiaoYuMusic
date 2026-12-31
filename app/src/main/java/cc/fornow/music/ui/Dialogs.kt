@@ -669,7 +669,11 @@ object Dialogs {
                 .append(if (per == 0) "（全局默认）" else "（这首单独校准）")
                 .append('\n')
         }
-        sb.append("路径：").append('\n').append(track.path)
+        // 拆开写：一行完整路径在手机上层数一多就折成两三行，文件名和目录各自看不出边界
+        sb.append("文件名：").append(track.path.substringAfterLast('/')).append('\n')
+        sb.append("所在文件夹：").append('\n')
+            .append(track.path.substringBeforeLast('/', "")).append('\n')
+        sb.append("完整路径：").append('\n').append(track.path)
 
         val d = activity.resources.displayMetrics.density
         val tv = TextView(activity).apply {

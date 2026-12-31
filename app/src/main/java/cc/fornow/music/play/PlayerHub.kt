@@ -116,6 +116,10 @@ object PlayerHub {
 
     /** 封面 content:// 的缓存：列表几千首时不要每首都走一遍 FileProvider + 文件 stat */
     private val artCache = HashMap<String, Uri?>()
+    /** 上一次计进播放次数的条目与时刻：用来认出"原地刷新元数据"带来的假 transition */
+    private var lastCountedPath: String? = null
+    private var lastCountedAt = 0L
+
     /** 建时间线要用 Context（随机播放下拖动排序要重建），play() 时记一份 */
     private var appCtx: Context? = null
 
@@ -168,7 +172,18 @@ object PlayerHub {
                         // 能走到这个回调说明 item 真的换了：从播放队列点某首、单曲循环下点
                         // 「下一首」、插播后跳过去，用的都是 seekTo(索引)，reason 正好是 SEEK。
                         // 于是这些歌一直不进「最近播放」，也永远排不进「最常播放」。
-                        cc.fornow.music.data.PlayCount.mark(it)
+                        // 给队列里某首换标题/封面时（refreshQueueMeta）会 replaceMediaItem，
+                        // 播放器会补发一次 reason=PLAYLIST_CHANGED 的 transition。照单全收的话，
+                        // 改个歌名就平白多一次播放次数。同一条目 1.5 秒内的"列表变了"算原地刷新；
+                        // 真的重复点同一首，两次点击之间的间隔远不止这么短
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val refreshing = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                            it == lastCountedPath && now - lastCountedAt < 1500
+                        if (!refreshing) {
+                            cc.fornow.music.data.PlayCount.mark(it)
+                            lastCountedPath = it
+                            lastCountedAt = now
+                        }
                         // 冷启动"继续播放"靠这条路径；换歌时位置必须归零，所以 force
                         cc.fornow.music.data.LastPlay.save(it, 0L, force = true)
                     }
@@ -220,11 +235,22 @@ object PlayerHub {
         if (queue.isEmpty()) return
         val byPath = cc.fornow.music.data.Library.allTracks.associateBy { it.path }
         if (byPath.isEmpty()) return
-        val rebuilt = queue.map { byPath[it.path] ?: it }
+        val old = queue
+        val rebuilt = old.map { byPath[it.path] ?: it }
         // Track 是 data class：equals 只比构造参数，不含 meta。
         // 用 rebuilt != queue 判断会认为"字段全一样=没变化"，于是永远不换实例，
         // 补全后的新标题/新封面到了队列里就等于没到。这里比引用。
-        if (rebuilt.indices.any { rebuilt[it] !== queue[it] }) queue = rebuilt
+        if (rebuilt.indices.none { rebuilt[it] !== old[it] }) return
+        queue = rebuilt
+        // 光换内存队列不够：通知栏、锁屏、车机、耳机读的都是播放器 timeline 里的 mediaItem。
+        // 以前补全/手动改名之后这些地方要等到下一次切歌才更新，看着像没生效。
+        // replaceMediaItem 在 uri 和 mediaId 都没变时只换 metadata，不会重载当前曲。
+        val ctx = appCtx ?: return
+        val p = exo ?: return
+        for (i in rebuilt.indices) {
+            if (rebuilt[i] === old[i]) continue
+            runCatching { p.replaceMediaItem(i, toMediaItem(ctx, rebuilt[i])) }
+        }
     }
 
     /** 只读状态：调用方只想知道"在放吗"时，不要顺手把播放器创建出来 */
