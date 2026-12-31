@@ -273,6 +273,22 @@ class PlayerActivity : AppCompatActivity() {
             if (!hasRecordPermission() && !canAsk) openRecordSettings()
             else ensureWavePermissionThenStart(byUser = true)
         }
+        // 设备把音频输出给不给 Visualizer：有帧回调但一直静音就是"读不到"。
+        // 这种时候波形只是一条没起伏的线，容易被当成"假波形"，
+        // 与其让用户猜，不如直说清楚（系统从 Android 12 起对普通应用收紧了音频输出读取）
+        wave.onSignalState = { silent ->
+            if (silent) {
+                if (waveHint.visibility != View.VISIBLE) {
+                    waveHint.text =
+                        "这台设备没把音频输出给普通应用（系统限制），波形读不到真实数据；播放不受影响"
+                    waveHint.visibility = View.VISIBLE
+                }
+            } else if (waveHint.text != null &&
+                waveHint.text.startsWith("这台设备没把音频输出")
+            ) {
+                waveHint.visibility = View.GONE
+            }
+        }
         // 波形样式：点一下换一种，记在本地，下次打开还是上次那种
         val sp = getSharedPreferences("xy_music", MODE_PRIVATE)
         wave.setStyle(sp.getInt("wave_style", cc.fornow.music.ui.WaveView.STYLE_SILK))

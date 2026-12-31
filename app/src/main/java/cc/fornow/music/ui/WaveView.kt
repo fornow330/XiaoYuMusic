@@ -34,8 +34,13 @@ class WaveView @JvmOverloads constructor(
         const val STYLE_BARS = 1
         const val STYLE_DOTS = 2
 
-        /** 电平历史格数：96 格，每帧推进 4 格，约 1.2 秒 */
-        private const val POINTS = 96
+        /**
+         * 电平历史格数。原来是 96 格（每帧推进 4 格，约 1.2 秒历史）——
+         * 96 格铺满屏幕，视觉上像一条缓慢流动的带子，鼓点被抹平，看着跟歌没关系。
+         * 收到 72 格后每格占的横向像素更宽、同样 18 帧历史更短，
+         * 起伏更密、能跟着拍子跳
+         */
+        private const val POINTS = 72
 
         /** 每帧拆几段算电平：段多了纹理会抖，4 段比较像"声纹" */
         private const val CHUNK = 4
@@ -59,6 +64,21 @@ class WaveView @JvmOverloads constructor(
     /** 电平历史，最右是最新（画出来像一条往右流的浪） */
     private val history = FloatArray(POINTS)
     private var histFilled = false
+
+    /**
+     * 上一次收到"有声音"的帧的时间（uptimeMillis）。
+     * Visualizer 在很多 ROM 上会正常 enabled、也照样按帧回调，但每一帧都是静音（全 128），
+     * 用户看到的就是一条毫无起伏的线，自然会问"这是不是假的"。
+     * 有帧 ≠ 有数据，得靠这个时间戳区分
+     */
+    @Volatile
+    private var lastSignalAt = 0L
+
+    /** 主线程回调：true = 最近 2.5 秒一直没读到任何声音 */
+    var onSignalState: ((Boolean) -> Unit)? = null
+    private var noSignal: Boolean? = null
+
+
 
     /** FFT 频谱与它的峰值保持 */
     private val fftBars = FloatArray(BANDS)
@@ -193,10 +213,12 @@ class WaveView @JvmOverloads constructor(
             }
             val n = (to - from).coerceAtLeast(1)
             val rms = sqrt(sum.toDouble() / n) / 128.0
-            val e = (rms * 3.2).coerceIn(0.0, 1.0).toFloat().pow(0.85f)
-            // 起快落慢：鼓点立刻冒头，收尾慢慢回落，像真的电平表；每段各自平滑
+            val e = (rms * 3.6).coerceIn(0.0, 1.0).toFloat().pow(0.85f)
+            // 起快落稍快：下落系数原来是 0.72，拖得太长（一次鼓点要七八帧才落回去），
+            // 相邻几拍叠在一起就成了一条平滑的带子；0.55 更像电平表那种"跟着拍子跳"
             val prev = envs[c]
-            val sm = if (e > prev) e else prev * 0.72f + e * 0.28f
+            val sm = if (e > prev) e else prev * 0.55f + e * 0.45f
+            if (sm > 0.004f) lastSignalAt = android.os.SystemClock.uptimeMillis()
             envs[c] = sm
             vals[c] = sm
         }
@@ -228,6 +250,13 @@ class WaveView @JvmOverloads constructor(
                 System.arraycopy(waveBuf, 0, history, POINTS - CHUNK, CHUNK)
                 histFilled = true
             }
+        }
+        // 有帧在来、但一直没读到声音：说明这台设备根本没把音频输出给到 Visualizer
+        val silent = histFilled &&
+            android.os.SystemClock.uptimeMillis() - lastSignalAt > 2500L
+        if (noSignal != silent) {
+            noSignal = silent
+            onSignalState?.invoke(silent)
         }
         synchronized(fftLock) {
             if (fftReady) {
