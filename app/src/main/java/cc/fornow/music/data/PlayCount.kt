@@ -94,6 +94,39 @@ object PlayCount {
         runCatching { file?.delete() }
     }
 
+    /**
+     * 备份恢复：整表替换。
+     * @return 恢复进来的条数
+     */
+    fun restoreFrom(items: Map<String, Int>): Int {
+        var n = 0
+        synchronized(lock) {
+            load()
+            counts.clear()
+            items.forEach { (k, v) ->
+                if (k.isNotBlank() && v > 0) {
+                    counts[k] = if (v > 9999) 9999 else v
+                    n++
+                }
+            }
+            dirty = n > 0
+            if (n == 0) runCatching { file?.delete() }
+        }
+        saveNow()
+        return n
+    }
+
+    /** 同步落盘一次：恢复/清空这种一次性动作不必等 800ms 的合并窗口 */
+    private fun saveNow() {
+        val o = JSONObject()
+        synchronized(lock) {
+            if (!dirty) return
+            dirty = false
+            for ((k, v) in counts) runCatching { o.put(k, v) }
+        }
+        runCatching { file?.writeText(o.toString()) }
+    }
+
     private fun scheduleSave() {
         val now = System.currentTimeMillis()
         synchronized(lock) {

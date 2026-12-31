@@ -1,9 +1,10 @@
 {
-  "versionCode": 161,
-  "versionName": "0.5.128",
+  "versionCode": 162,
+  "versionName": "0.5.129",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "播放页「更多」新增「桌面歌词位置复位」，浮窗拖丢了一键找回",
-    "修复联网获取歌词失败（网络异常）时按钮永远停在「正在检索…」"
+    "备份恢复现在带上「最近播放」与「最常播放」统计，换机后这两档不会空白",
+    "恢复备份后收藏/歌单立即落盘，避免出现半恢复状态",
+    "老版本备份仍可恢复，且不会清空现有播放统计"
   ]
 }

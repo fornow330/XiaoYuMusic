@@ -69,6 +69,11 @@ object Backup {
         val meta = JSONObject()
         MetaStore.all().forEach { (path, m) -> meta.put(path, m.toJson()) }
         root.put("meta", meta)
+        // 播放统计也带上：换机恢复后「最近播放」「最常播放」两档不至于一片空白
+        root.put("recent", JSONArray(Recent.list()))
+        val plays = JSONObject()
+        PlayCount.snapshot().forEach { (path, n) -> plays.put(path, n) }
+        root.put("plays", plays)
         return root.toString()
     }
 
@@ -166,6 +171,10 @@ object Backup {
             obj.keys().forEach { name -> pls[name] = strList(obj.optJSONArray(name)) }
         }
         Collect.restoreFrom(favs, pls)
+        // 收藏/歌单是 400ms 合并写，恢复完这一下就把它们落盘：
+        // 否则下面 meta 已经进盘了，用户这时按 Home 再被系统回收，
+        // 会出现"补全记录在、收藏和歌单没了"的半恢复状态
+        Collect.flushNow()
 
         val meta = LinkedHashMap<String, MetaOverride>()
         root.optJSONObject("meta")?.let { obj ->
@@ -174,6 +183,14 @@ object Backup {
                 runCatching { meta[path] = MetaOverride.fromJson(o) }
             }
         }
+        // 老版本备份里没有统计项：只有真的带了才恢复，别把用户现有的统计抹成空
+        val nRecent = if (root.has("recent")) Recent.restoreFrom(strList(root.optJSONArray("recent"))) else 0
+        val plays = LinkedHashMap<String, Int>()
+        root.optJSONObject("plays")?.let { obj ->
+            obj.keys().forEach { p -> plays[p] = obj.optInt(p, 0) }
+        }
+        val nPlays = if (root.has("plays")) PlayCount.restoreFrom(plays) else 0
+
         if (meta.isNotEmpty() || root.has("meta")) MetaStore.replaceAll(meta)
         MetaStore.flush()
         // 换了一整套记录，回放增益的缓存也可能对应旧文件，清掉重算
@@ -195,7 +212,8 @@ object Backup {
         cc.fornow.music.play.PlayerHub.refreshGain(applyNow = true)
         return Result(
             true,
-            "已恢复：设置、收藏 ${favs.size} 首、歌单 ${pls.size} 个、补全 ${meta.size} 首"
+            "已恢复：设置、收藏 ${favs.size} 首、歌单 ${pls.size} 个、补全 ${meta.size} 首" +
+                (if (nPlays > 0 || nRecent > 0) "、播放记录 ${maxOf(nPlays, nRecent)} 首" else "")
         )
     }
 

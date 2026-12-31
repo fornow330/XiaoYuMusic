@@ -86,6 +86,40 @@ object Recent {
         runCatching { file?.delete() }
     }
 
+    /**
+     * 备份恢复：整表替换（最近的在前，超过上限的截掉）。
+     * @return 恢复进来的条数
+     */
+    fun restoreFrom(items: List<String>): Int {
+        var n = 0
+        synchronized(lock) {
+            load()
+            order.clear()
+            items.forEach { p ->
+                if (p.isNotBlank() && !order.contains(p) && order.size < MAX) {
+                    order.add(p)
+                    n++
+                }
+            }
+            dirty = n > 0
+            if (n == 0) runCatching { file?.delete() }
+        }
+        saveNow()
+        return n
+    }
+
+    /** 同步落盘一次：恢复这种一次性动作不必等合并窗口 */
+    private fun saveNow() {
+        var body: String? = null
+        synchronized(lock) {
+            if (!dirty) return
+            dirty = false
+            body = JSONArray(order).toString()
+        }
+        val b = body ?: return
+        runCatching { file?.writeText(b) }
+    }
+
     private fun scheduleSave() {
         val now = System.currentTimeMillis()
         synchronized(lock) {
