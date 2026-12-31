@@ -541,6 +541,9 @@ object Dialogs {
         if (!removeFromPlaylist.isNullOrBlank()) {
             popup.menu.add(0, 12, 2, "从「$removeFromPlaylist」移除")
         }
+        // 有播放记录才给这一项：本来就是 0 次的话没有可清的
+        val playedTimes = cc.fornow.music.data.PlayCount.of(track.path)
+        if (playedTimes > 0) popup.menu.add(0, 13, 2, "清除播放次数（$playedTimes 次）")
         popup.menu.add(0, 9, 2, "识别歌名/歌手")
         popup.menu.add(0, 1, 3, "补全歌曲信息")
         popup.menu.add(0, 2, 3, "歌曲信息 / 手动修改")
@@ -575,6 +578,13 @@ object Dialogs {
                     }
                 }
                 8 -> act?.let { lyricOffset(it, track, onChanged) }
+                13 -> {
+                    // 单曲次数清零：以前只能整体清空全部统计，想拿掉一首"其实只点开过一次"的
+                    // 歌就得把整份记录一起删了
+                    val n = cc.fornow.music.data.PlayCount.remove(track.path)
+                    toast(activity, if (n > 0) "已清除这首的播放次数（原来 $n 次）" else "这首本来没有播放记录")
+                    onChanged()
+                }
                 9 -> act?.let { identify(it, track, onChanged) }
                 11 -> onFolderOnly?.invoke(track.folder)
                 10 -> if (PlayerHub.insertNext(activity, track)) {

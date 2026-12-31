@@ -86,6 +86,24 @@ object PlayCount {
         counts.size
     }
 
+    /**
+     * 清掉一首歌的播放次数。
+     * 以前只能整体清空：统计里混进一首"其实只点开过一次"的歌，
+     * 想把它从「最常播放」里拿掉就得把全部记录一起删了。
+     * @return 这首歌原来记的次数（0 表示本来就没记录）
+     */
+    fun remove(path: String): Int {
+        if (path.isBlank()) return 0
+        val old = synchronized(lock) {
+            load()
+            val v = counts.remove(path) ?: 0
+            if (v > 0) dirty = true
+            v
+        }
+        if (old > 0) saveNow()
+        return old
+    }
+
     fun clear() {
         synchronized(lock) {
             counts.clear()

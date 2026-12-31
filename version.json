@@ -1,9 +1,9 @@
 {
-  "versionCode": 167,
-  "versionName": "0.5.134",
+  "versionCode": 168,
+  "versionName": "0.5.135",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修（重要）：文件夹页搜索状态下点一下会改到别的目录——点击/长按取的是全量列表下标，而界面显示的是过滤后的子集",
-    "文件夹长按菜单新增「复制这个文件夹的路径」"
+    "修：从播放队列点歌、单曲循环下点「下一首」切过去的歌不记播放次数，也不进最近播放",
+    "新：长按歌曲菜单加「清除播放次数（N 次）」，可单独把某首从「最常播放」里拿掉"
   ]
 }

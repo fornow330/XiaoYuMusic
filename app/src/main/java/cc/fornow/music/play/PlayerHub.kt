@@ -163,10 +163,12 @@ object PlayerHub {
                     // 翻列表、开菜单都不走这里，不会污染记录
                     mediaItem?.mediaId?.let {
                         cc.fornow.music.data.Recent.mark(it)
-                        // 拖动进度条跳到另一首是"找位置"，不是又听了一遍，别计次数
-                        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
-                            cc.fornow.music.data.PlayCount.mark(it)
-                        }
+                        // 这里以前写着"reason == SEEK 就跳过，那是拖动进度条找位置，不算又听一遍"。
+                        // 但同一首里拖进度条根本不会触发 onMediaItemTransition（item 没变），
+                        // 能走到这个回调说明 item 真的换了：从播放队列点某首、单曲循环下点
+                        // 「下一首」、插播后跳过去，用的都是 seekTo(索引)，reason 正好是 SEEK。
+                        // 于是这些歌一直不进「最近播放」，也永远排不进「最常播放」。
+                        cc.fornow.music.data.PlayCount.mark(it)
                         // 冷启动"继续播放"靠这条路径；换歌时位置必须归零，所以 force
                         cc.fornow.music.data.LastPlay.save(it, 0L, force = true)
                     }
