@@ -157,11 +157,14 @@ object Dialogs {
 
     /** 睡眠定时：到点暂停，不做闹钟级精确 */
     fun sleepTimer(activity: AppCompatActivity) {
-        val mins = intArrayOf(0, 15, 30, 45, 60, 90)
+        // -1 是"自定义分钟数"：固定档位以前只有 15/30/45/60/90，想听 20 分钟、
+        // 或者想定到 2 小时，只能选个接近的凑合
+        val mins = intArrayOf(0, 15, 30, 45, 60, 90, -1)
         val left = SleepTimer.remainingMinutes
         val labels = mins.map { m ->
             when {
                 m == 0 -> if (left > 0) "关闭定时（还剩约 $left 分钟）" else "关闭定时"
+                m == -1 -> "自定义分钟数…"
                 else -> "$m 分钟后暂停"
             }
         }.toTypedArray()
@@ -169,13 +172,45 @@ object Dialogs {
             .setTitle("睡眠定时")
             .setItems(labels) { _, which ->
                 val m = mins[which]
-                if (m == 0) {
-                    SleepTimer.cancel()
-                    toast(activity, "已关闭睡眠定时")
-                } else {
-                    SleepTimer.start(activity, m)
-                    toast(activity, "$m 分钟后自动暂停播放")
+                when {
+                    m == 0 -> {
+                        SleepTimer.cancel()
+                        toast(activity, "已关闭睡眠定时")
+                    }
+                    m < 0 -> customSleep(activity)
+                    else -> {
+                        SleepTimer.start(activity, m)
+                        toast(activity, "$m 分钟后自动暂停播放")
+                    }
                 }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 自定义睡眠定时分钟数：填 1–720（12 小时），超出就提示，不做静默纠正 */
+    private fun customSleep(activity: AppCompatActivity) {
+        val pad = (16 * activity.resources.displayMetrics.density).toInt()
+        val input = android.widget.EditText(activity).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "分钟数，1–720"
+            setText(
+                SleepTimer.remainingMinutes.takeIf { it > 0 }?.toString() ?: "45"
+            )
+            setSelection(text.length)
+            setPadding(pad, pad, pad, pad)
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("睡眠定时：自定义")
+            .setView(input)
+            .setPositiveButton("开始") { _, _ ->
+                val n = input.text.toString().trim().toIntOrNull()
+                if (n == null || n <= 0 || n > 720) {
+                    toast(activity, "填 1–720 之间的分钟数")
+                    return@setPositiveButton
+                }
+                SleepTimer.start(activity, n)
+                toast(activity, "$n 分钟后自动暂停播放")
             }
             .setNegativeButton("取消", null)
             .show()

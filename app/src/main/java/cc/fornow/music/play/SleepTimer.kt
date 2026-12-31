@@ -3,6 +3,7 @@ package cc.fornow.music.play
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import cc.fornow.music.ui.Dialogs
 
 /**
@@ -98,14 +99,20 @@ object SleepTimer {
 
     fun cancel() {
         val wasFading = isFading
+        val hadTimer = deadline != 0L
         deadline = 0L
         isFading = false
         handler.removeCallbacks(fadeTick)
         handler.removeCallbacks(fire)
-        // 渐弱被中途取消：先把音量复位，再交给交叉淡入淡出按当前位置重算。
-        // 顺序反了的话 Fade 刚算好的增益会被这一行立刻覆盖成满音量，
-        // 恰好在"取消渐弱"最不该爆音的这一刻把音量拉满
+        // 这条以前无条件把音量写回 1f：定时根本没过、或者压根没开定时的时候点一下
+        // 「关闭定时」（菜单里这一项永远都在），正在曲尾淡出的那一秒就被顶回满音量，
+        // 听得出来"啪"一下。音量平时归交叉淡入淡出/回放增益管，这里只在真的接管过
+        // （渐弱中）时才还回去，并且顺序必须是先复位再让 Fade 按当前位置重算
+        if (!wasFading) {
+            if (hadTimer) Log.d("SleepTimer", "cancel: 未在渐弱，音量交给 Fade")
+            return
+        }
         PlayerHub.applyVolume(1f)
-        if (wasFading) Fade.refresh()
+        Fade.refresh()
     }
 }
