@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var miniPlay: ImageButton
     private lateinit var miniNext: ImageButton
     private lateinit var miniProgress: android.widget.ProgressBar
+    private lateinit var miniProgressTouch: android.view.View
     private lateinit var bottomNav: BottomNavigationView
 
     /** 迷你条进度每 400ms 刷一次；播放页有它自己的 ticker，这里只服务列表页 */
@@ -59,6 +60,11 @@ class MainActivity : AppCompatActivity() {
     private var miniDownX = 0f
     private var miniDownY = 0f
     private var miniSwiped = false
+    private var miniProgDownX = 0f
+    private var miniProgStart = 0
+    private var miniProgDragging = false
+    /** 上一次切歌的时间：连续快速滑动会把播放器连着重建，声音会断在这几百毫秒里 */
+    private var lastSkipAt = 0L
 
     private var currentTab = -1
     private var miniBound = false
@@ -126,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         miniPlay = findViewById(R.id.miniPlay)
         miniNext = findViewById(R.id.miniNext)
         miniProgress = findViewById(R.id.miniProgress)
+        miniProgressTouch = findViewById(R.id.miniProgressTouch)
         bottomNav = findViewById(R.id.bottomNav)
 
         applyInsets()
@@ -154,6 +161,48 @@ class MainActivity : AppCompatActivity() {
                 true
             }
         }
+        // 进度条左右拖动 = 调播放进度（松手才 seek，拖的时候只动进度条）。
+        // 它上面 10dp 的透明区就是为这个留的手感，2dp 细线本身按不住
+        miniProgressTouch.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    miniProgDownX = ev.x
+                    miniProgStart = miniProgress.progress
+                    miniProgDragging = false
+                    v.isPressed = true
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.x - miniProgDownX
+                    if (!miniProgDragging && kotlin.math.abs(dx) > 6f) miniProgDragging = true
+                    if (miniProgDragging && v.width > 0) {
+                        val delta = (dx / v.width * miniProgress.max).toInt()
+                        val target = (miniProgStart + delta).coerceIn(0, miniProgress.max)
+                        miniProgress.progress = target
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    if (miniProgDragging) {
+                        val p = PlayerHub.exoOrNull
+                        val dur = p?.duration ?: 0L
+                        if (p != null && dur > 0L) {
+                            runCatching {
+                                p.seekTo(miniProgress.progress.toLong() * dur / miniProgress.max)
+                            }
+                        }
+                        miniProgDragging = false
+                        // 让 ticker 下一拍别把手指刚放下的位置又按旧进度画回去
+                        miniProgressHandler.removeCallbacks(miniProgressTick)
+                        miniProgressHandler.postDelayed(miniProgressTick, 400L)
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
         // 左右滑：往左滑下一首、往右滑上一首。
         // 滑动判定成功就吃掉整个手势，否则抬手时会误触发"点击进播放页"
         miniPlayer.setOnTouchListener { v, ev ->
@@ -175,14 +224,7 @@ class MainActivity : AppCompatActivity() {
                     ) {
                         miniSwiped = true
                         v.isPressed = false
-                        // 迷你条还停在"继续上次播放"的占位时，队列是空的：
-                        // 先接着上次那首播起来，再执行切歌
-                        ensurePlaying()
-                        if (dx < 0) {
-                            if (!PlayerHub.next(this)) Dialogs.toast(this, "已经是最后一首了")
-                        } else {
-                            if (!PlayerHub.prev(this)) Dialogs.toast(this, "已经是第一首了")
-                        }
+                        skipBy(dx < 0)
                     }
                     miniSwiped
                 }
@@ -216,14 +258,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         miniNext.setOnClickListener {
-            if (PlayerHub.current(this) == null) {
-                // 占位状态（上次播放）下没有队列：点"下一首"只会把播放器 create 出来又空转
-                Dialogs.toast(this, "还没有播放队列，先点左侧「继续上次播放」")
-            } else {
-                if (!PlayerHub.next(this)) {
-                    Dialogs.toast(this, "已经是最后一首了")
-                }
-            }
+            // 占位状态（上次播放）也让它接上去放，别只弹一句"还没有队列"
+            skipBy(true)
         }
         // 再点一次当前页签「歌曲」：滚到正在播放的那一行（几千首时靠手滑找不到）
         bottomNav.setOnItemReselectedListener { item ->
@@ -268,11 +304,13 @@ class MainActivity : AppCompatActivity() {
     /** 迷你条顶部的进度：0～max(1000) 按当前曲目时长换算 */
     private fun syncMiniProgress() {
         if (!miniBound) return
+        // 拖动中不要用播放器的位置盖掉手指的位置
+        if (miniProgDragging) return
         val p = PlayerHub.exoOrNull
         val dur = p?.duration ?: 0L
         val pos = p?.currentPosition ?: 0L
         val v = if (dur > 0L) ((pos.toDouble() / dur) * miniProgress.max).toInt() else 0
-        val clamped = v.coerceIn(0, miniProgress.max)
+        val clamped = runCatching { v.coerceIn(0, miniProgress.max) }.getOrDefault(0)
         if (clamped != miniProgress.progress) miniProgress.progress = clamped
     }
 
@@ -469,6 +507,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
         openPlayer()
+    }
+
+    /**
+     * 切歌统一入口（迷你条滑动、迷你条按钮、播放页共用逻辑里的本地版）。
+     * 350ms 内重复触发会被吃掉：连着滑两下会连着 setMediaItems/seek，
+     * 播放器正在重建的那一段就是用户听到的"卡一下、然后没声音"
+     */
+    private fun skipBy(next: Boolean) {
+        val now = System.currentTimeMillis()
+        if (now - lastSkipAt < 350L) return
+        lastSkipAt = now
+        // 迷你条还停在"继续上次播放"的占位时，队列是空的：先接着上次那首播起来
+        ensurePlaying()
+        if (next) {
+            if (!PlayerHub.next(this)) Dialogs.toast(this, "已经是最后一首了")
+        } else {
+            if (!PlayerHub.prev(this)) Dialogs.toast(this, "已经是第一首了")
+        }
     }
 
     /** 迷你条停在上次记录的占位态时把它真正播起来；已在播则什么都不做 */

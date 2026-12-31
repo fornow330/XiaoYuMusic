@@ -361,7 +361,15 @@ object PlayerHub {
         val cur = p.currentMediaItemIndex
         val q = queue
         if (cur >= 0 && cur + 1 < q.size) {
-            play(context, q, cur + 1)
+            // 时间线里本来就有这一首就直接挪过去。只有时间线真的比队列短一大截
+            // （队列被换过、或播放器只塞了子集）才重建整个列表——
+            // 重建要重新构造几十个 MediaItem，主线程会卡住几百毫秒，声音也跟着断
+            if (cur + 1 < p.mediaItemCount) {
+                p.seekTo(cur + 1, 0L)
+                p.play()
+            } else {
+                play(context, q, cur + 1)
+            }
             return true
         }
         return false
@@ -402,7 +410,12 @@ object PlayerHub {
         val cur = p.currentMediaItemIndex
         val q = queue
         if (cur - 1 >= 0 && cur - 1 < q.size) {
-            play(context, q, cur - 1)
+            if (cur - 1 < p.mediaItemCount) {
+                p.seekTo(cur - 1, 0L)
+                p.play()
+            } else {
+                play(context, q, cur - 1)
+            }
             return true
         }
         p.seekTo(0L)

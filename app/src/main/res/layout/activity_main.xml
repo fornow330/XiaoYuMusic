@@ -21,16 +21,25 @@
         android:orientation="vertical"
         android:visibility="gone">
 
-        <!-- 播放进度：原来这里只是一条分隔线，顺手当成迷你条自己的进度条 -->
-        <ProgressBar
-            android:id="@+id/miniProgress"
-            style="?android:attr/progressBarStyleHorizontal"
+        <!-- 播放进度：原来这里只是一条分隔线，顺手当成迷你条自己的进度条。
+             外层 10dp 是手指能按到的拖动区，里面 2dp 才是给人看的细线——
+             只有 2dp 的话根本没法拖 -->
+        <FrameLayout
+            android:id="@+id/miniProgressTouch"
             android:layout_width="match_parent"
-            android:layout_height="2dp"
-            android:max="1000"
-            android:progress="0"
-            android:progressDrawable="@drawable/progress_mini"
-            android:progressTint="@color/accent" />
+            android:layout_height="10dp">
+
+            <ProgressBar
+                android:id="@+id/miniProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:layout_gravity="center_vertical"
+                android:max="1000"
+                android:progress="0"
+                android:progressDrawable="@drawable/progress_mini"
+                android:progressTint="@color/accent" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
