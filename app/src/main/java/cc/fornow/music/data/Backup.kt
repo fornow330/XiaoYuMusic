@@ -120,8 +120,15 @@ object Backup {
         }
     }
 
-    /** 从备份 JSON 恢复；返回是否成功 */
-    fun restore(ctx: Context, text: String): Result {
+    /**
+     * 从备份 JSON 恢复；返回是否成功。
+     *
+     * 调用方在 IO 线程跑（读文件 + 解析几千条记录），但"把记录绑回曲库、重建过滤/排序、
+     * 改播放速度和增益、套均衡器"这一段必须回主线程：ExoPlayer 的方法只能在创建它的
+     * 线程上调，之前从 IO 线程直接调 `setPlaybackSpeed`/`refreshGain` 会被内部检查拒掉，
+     * 异常又被 runCatching 吞了，表现就是"恢复完播放速度还是旧的、增益没生效"。
+     */
+    suspend fun restore(ctx: Context, text: String): Result {
         val root = runCatching { JSONObject(text) }.getOrNull()
             ?: return Result(false, "不是有效的备份文件")
         if (root.optString("app") != APP) return Result(false, "这个文件不是小羽音乐的备份")
@@ -199,17 +206,19 @@ object Backup {
         // 以前 refreshMeta() 与 rebuild() 连着调：两次全表 pass、两次 buildFolders，
         // 几千首时恢复要多花几百毫秒，而它们的产物是同一个
         val bound = MetaStore.all()
-        Library.allTracks.forEach { it.meta = bound[it.path] }
-        Library.rebuild(s)
-        // 这几项是"播放器实例状态"，只把设置写进去不会动到正在跑的播放器：
-        // 以前恢复完备份，播放速度还是旧值、均衡器还是旧曲线、回放增益开关也要重启才生效，
-        // 用户会以为"从备份恢复没恢复全"
-        cc.fornow.music.play.PlayerHub.exoOrNull?.let { p ->
-            runCatching { p.setPlaybackSpeed(s.playbackSpeed) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            Library.allTracks.forEach { it.meta = bound[it.path] }
+            Library.rebuild(s)
+            // 这几项是"播放器实例状态"，只把设置写进去不会动到正在跑的播放器：
+            // 以前恢复完备份，播放速度还是旧值、均衡器还是旧曲线、回放增益开关也要重启才生效，
+            // 用户会以为"从备份恢复没恢复全"
+            cc.fornow.music.play.PlayerHub.exoOrNull?.let { p ->
+                runCatching { p.setPlaybackSpeed(s.playbackSpeed) }
+            }
+            cc.fornow.music.play.Eq.applyAll()
+            // 备份里的回放增益开关可能和当前不同，要当场按新值重设音量，不然得等切歌
+            cc.fornow.music.play.PlayerHub.refreshGain(applyNow = true)
         }
-        cc.fornow.music.play.Eq.applyAll()
-        // 备份里的回放增益开关可能和当前不同，要当场按新值重设音量，不然得等切歌
-        cc.fornow.music.play.PlayerHub.refreshGain(applyNow = true)
         return Result(
             true,
             "已恢复：设置、收藏 ${favs.size} 首、歌单 ${pls.size} 个、补全 ${meta.size} 首" +

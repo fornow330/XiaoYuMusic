@@ -19,7 +19,8 @@ object M3u {
     /** 生成一个包含"收藏 + 全部歌单"的 m3u8 文件（UTF-8，中文不会乱码） */
     fun build(ctx: Context): File {
         val dir = File(ctx.cacheDir, "export").apply { mkdirs() }
-        val f = File(dir, "小羽音乐-播放列表.m3u8")
+        // 文件名带上导出时间：以前固定叫一个名字，导两次分不清是哪次，也没法同时留两份
+        val f = File(dir, "小羽音乐-播放列表-${stamp()}.m3u8")
         val sb = StringBuilder()
         sb.append("#EXTM3U\n")
 
@@ -32,7 +33,8 @@ object M3u {
                 val sec = (t.duration / 1000).toInt().coerceAtLeast(-1)
                 sb.append("#EXTINF:").append(sec).append(',')
                     .append(oneLine(t.displayArtist)).append(" - ").append(oneLine(t.displayTitle)).append('\n')
-                sb.append(t.path).append('\n')
+                // 路径同样要单行化：带换行的怪文件名会把一行拆成两行，整份文件就解析歪了
+                sb.append(oneLine(t.path)).append('\n')
             }
         }
 
@@ -213,6 +215,15 @@ object M3u {
         var i = 2
         while ("$base ($i)" in Collect.playlistNames()) i++
         return "$base ($i)"
+    }
+
+    /** 导出用的时间戳：年月日-时分，和备份文件保持一致的习惯 */
+    private fun stamp(): String {
+        val c = java.util.Calendar.getInstance()
+        fun p(v: Int) = if (v < 10) "0$v" else "$v"
+        return "${c.get(java.util.Calendar.YEAR)}${p(c.get(java.util.Calendar.MONTH) + 1)}" +
+            "${p(c.get(java.util.Calendar.DAY_OF_MONTH))}-" +
+            "${p(c.get(java.util.Calendar.HOUR_OF_DAY))}${p(c.get(java.util.Calendar.MINUTE))}"
     }
 
     /** 严格解码：碰到非法字节返回 null，用来区分"真 UTF-8"和"其实是 GBK" */
