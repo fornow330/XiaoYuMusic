@@ -1,10 +1,9 @@
 {
-  "versionCode": 171,
-  "versionName": "0.5.138",
+  "versionCode": 172,
+  "versionName": "0.5.139",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新：长按歌曲「导出封面到相册」，封面存进 Pictures/XiaoYuMusic，可直接当壁纸",
-    "修：歌词校准菜单在全局设了 ±1000ms 时没有任何一项打勾，看着像没生效",
-    "改：长按菜单里的「歌词校准」直接显示当前偏移值"
+    "新：长按歌曲「清除已获取的歌词」，抓错了能先删掉，不用反复点重新获取",
+    "修：全局歌词偏移加范围限制，从别的设备导回怪值时歌词不会一直卡在同一句"
   ]
 }

@@ -553,6 +553,8 @@ object Dialogs {
         popup.menu.add(0, 1, 3, "补全歌曲信息")
         popup.menu.add(0, 2, 3, "歌曲信息 / 手动修改")
         popup.menu.add(0, 3, 4, "查看歌词")
+        // 抓错了歌词却没有"删掉"的入口，只能反复点重新获取。有歌词才给这一项
+        if (!track.meta?.lyrics.isNullOrBlank()) popup.menu.add(0, 15, 4, "清除已获取的歌词")
         val offNow = cc.fornow.music.util.lyricOffsetOf(track)
         popup.menu.add(
             0, 8, 5,
@@ -571,6 +573,7 @@ object Dialogs {
                 1 -> act?.let { enrich(it, track, onChanged) }
                 2 -> act?.let { showInfo(it, track, onChanged) }
                 3 -> act?.let { showLyrics(it, track, onChanged) }
+                15 -> act?.let { clearLyrics(it, track, onChanged) }
                 4 -> hideTrack(activity, track, onChanged)
                 5 -> copyPath(activity, track.path)
                 6 -> act?.let { toggleFavorite(it, track, onChanged) }
@@ -852,6 +855,36 @@ object Dialogs {
                 }
             }
         }
+    }
+
+    /**
+     * 删掉这首歌已获取的歌词。
+     * 以前抓错了（同名歌、翻唱、纯音乐）只能反复"重新获取"，一旦联网又抓回同一份错的，
+     * 没法先回到"没有歌词"的状态。
+     */
+    private fun clearLyrics(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
+        val m = track.meta
+        if (m == null || m.lyrics.isNullOrBlank()) {
+            toast(activity, "这首歌没有已获取的歌词")
+            return
+        }
+        val o = m.copy()
+        o.lyrics = null
+        // 只清歌词：这条记录如果还存着别的（手动改的标题、校准、封面）就留着，否则整条删掉
+        val stillUsed = !o.title.isNullOrBlank() || !o.artist.isNullOrBlank() ||
+            !o.album.isNullOrBlank() || o.year > 0 || !o.genre.isNullOrBlank() ||
+            !o.coverPath.isNullOrBlank() || o.lyrOffsetMs != 0
+        // 重新抓取也不会再自动带回来：autoEnrich 只补没有歌词的，
+        // 用户要的正是"现在这首歌没有歌词"这个状态
+        if (stillUsed) {
+            cc.fornow.music.data.MetaStore.put(track.path, o)
+            track.meta = o
+        } else {
+            cc.fornow.music.data.MetaStore.remove(track.path)
+            track.meta = null
+        }
+        toast(activity, "已清除《${track.displayTitle}》的歌词")
+        Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
     }
 
     private fun shareImage(activity: AppCompatActivity, f: java.io.File) {

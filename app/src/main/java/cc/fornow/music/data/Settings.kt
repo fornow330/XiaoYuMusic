@@ -97,8 +97,10 @@ class Settings(context: Context) {
      * 耳机/音箱有固定延迟的人，以前每首都要单独校准一遍。
      */
     var lyricOffsetMs: Int
-        get() = sp.getInt(KEY_LYRIC_OFFSET, 0)
-        set(v) = sp.edit().putInt(KEY_LYRIC_OFFSET, v).apply()
+        // 夹一下：从别的设备导回备份时可能带来 999999 这种值，读出去整首歌的歌词
+        // 会一直停在同一句（所有行都比位置"早"）。读取端也夹，防止旧档里的脏值继续生效
+        get() = sp.getInt(KEY_LYRIC_OFFSET, 0).coerceIn(-5000, 5000)
+        set(v) = sp.edit().putInt(KEY_LYRIC_OFFSET, v.coerceIn(-5000, 5000)).apply()
 
     /** 桌面歌词文字跟随封面主色 */
     var overlayAccent: Boolean
