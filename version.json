@@ -1,10 +1,9 @@
 {
-  "versionCode": 160,
-  "versionName": "0.5.127",
+  "versionCode": 161,
+  "versionName": "0.5.128",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "歌词页长按任一句可直接复制这一句",
-    "桌面歌词开关按浮窗实际显示状态判断，异常状态下也能真正关掉",
-    "播放页封面/歌词页的状态判断统一走显式记录"
+    "播放页「更多」新增「桌面歌词位置复位」，浮窗拖丢了一键找回",
+    "修复联网获取歌词失败（网络异常）时按钮永远停在「正在检索…」"
   ]
 }

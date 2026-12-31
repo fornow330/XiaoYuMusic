@@ -198,6 +198,26 @@ object DesktopLyrics {
     }
 
     /** 设置变了（字号/取色）或切歌后，让浮窗立刻按新设置重画一次 */
+    /**
+     * 浮窗位置复位。横竖屏切换、换到小屏、或手滑拖到边角之后，浮窗常常"找不回来"：
+     * 位置存在独立 SP 里，只能靠再拖一次救回来。这里清掉存的位置并拉回默认点。
+     * @return 浮窗当前是否在显示（没显示时只清记录，下次打开就是默认位置）
+     */
+    fun resetPosition(): Boolean {
+        val c = appCtx ?: return false
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_X).remove(KEY_Y).apply()
+        val lp = params
+        val v = view
+        val w = wm
+        if (lp != null && v != null && w != null) {
+            lp.x = dp(c, 24)
+            lp.y = dp(c, 160)
+            runCatching { w.updateViewLayout(v, lp) }
+        }
+        return isShowing
+    }
+
     fun refreshNow() {
         if (!isShowing) return
         view?.textSize = cc.fornow.music.App.settings.overlayFontSize.toFloat()

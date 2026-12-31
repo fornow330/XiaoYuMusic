@@ -679,6 +679,8 @@ class PlayerActivity : AppCompatActivity() {
         popup.menu.add(0, 10, 9, "加入播放列表")
         popup.menu.add(0, 11, 10, "歌词校准")
         popup.menu.add(0, 12, 11, "播放队列（${PlayerHub.queue.size} 首）")
+        // 浮窗被拖到边角/换屏后找不回来时用得上，所以只在桌面歌词开着时给这一项
+        if (overlayShown) popup.menu.add(0, 13, 12, "桌面歌词位置复位")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> Dialogs.enrich(this, t) { afterMetaChanged() }
@@ -693,6 +695,13 @@ class PlayerActivity : AppCompatActivity() {
                 10 -> Dialogs.addToPlaylist(this, t) { afterMetaChanged() }
                 11 -> Dialogs.lyricOffset(this, t) { afterMetaChanged() }
                 12 -> QueueSheet.show(this)
+                13 -> {
+                    if (cc.fornow.music.play.DesktopLyrics.resetPosition()) {
+                        Dialogs.toast(this, "桌面歌词位置已复位")
+                    } else {
+                        Dialogs.toast(this, "桌面歌词没在显示，下次打开会在默认位置")
+                    }
+                }
             }
             true
         }
@@ -1089,7 +1098,9 @@ class PlayerActivity : AppCompatActivity() {
                 text = "正在检索…"
                 isEnabled = false
                 lifecycleScope.launch {
-                    val ok = Enricher.fetchLyrics(t)
+                    // 网络库抛异常时以前会直接冒到 lifecycleScope 的默认处理器，
+                    // 按钮就永远停在「正在检索…」且再也点不动，只能关掉页面重开
+                    val ok = runCatching { Enricher.fetchLyrics(t) }.getOrDefault(false)
                     if (isFinishing || isDestroyed) return@launch
                     if (ok) {
                         Dialogs.toast(this@PlayerActivity, "歌词已获取")

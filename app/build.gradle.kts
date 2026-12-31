@@ -11,8 +11,8 @@ android {
         applicationId = "cc.fornow.music"
         minSdk = 24
         targetSdk = 34
-        versionCode = 160
-        versionName = "0.5.127"
+        versionCode = 161
+        versionName = "0.5.128"
         vectorDrawables.useSupportLibrary = true
         // App 自身文案全中文，库自带的几十种语言 strings 只会把 resources.arsc 撑大
         resourceConfigurations += listOf("zh")
