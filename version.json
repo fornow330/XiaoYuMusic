@@ -1,10 +1,9 @@
 {
-  "versionCode": 166,
-  "versionName": "0.5.133",
+  "versionCode": 167,
+  "versionName": "0.5.134",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "文件夹页新增目录搜索：按文件夹名或路径即时过滤，目录多时不用一路划",
-    "文件夹列表内容没变化时不再重跑 diff 和刷新，切页签更顺",
-    "修：文件夹页提交同一份列表会把 RecyclerView 白走一遍布局"
+    "修（重要）：文件夹页搜索状态下点一下会改到别的目录——点击/长按取的是全量列表下标，而界面显示的是过滤后的子集",
+    "文件夹长按菜单新增「复制这个文件夹的路径」"
   ]
 }

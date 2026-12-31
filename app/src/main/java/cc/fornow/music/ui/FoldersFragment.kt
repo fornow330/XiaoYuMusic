@@ -25,6 +25,12 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
     private lateinit var clearSearch: View
     /** 目录搜索关键词：目录多的用户（几百个）找某个目录只能一路划 */
     private var query = ""
+    /**
+     * 当前适配器里真正显示的那一份列表（可能是过滤后的子集）。
+     * 点击/长按回调给的是适配器下标，必须按这一份取，
+     * 不能再去查 Library.folders —— 搜索状态下两者对不上，点第 0 行会改到另一个目录。
+     */
+    private var shownFolders: List<cc.fornow.music.data.FolderEntry> = emptyList()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -103,6 +109,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         else Library.folders.filter {
             it.name.contains(q, ignoreCase = true) || it.path.contains(q, ignoreCase = true)
         }
+        shownFolders = shown
         if (q.isNotEmpty()) {
             hint.text = if (shown.isEmpty())
                 "没有名字或路径含「$q」的文件夹"
@@ -182,7 +189,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
 
     /** 长按文件夹：直接按这个目录建队列播放，或整目录收进播放列表 */
     private fun folderMenu(index: Int, anchor: View) {
-        val f = Library.folders.getOrNull(index) ?: return
+        val f = shownFolders.getOrNull(index) ?: return
         val tracks = Library.tracks.filter {
             it.path.startsWith(f.path.trimEnd('/') + "/")
         }
@@ -195,8 +202,10 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         popup.menu.add(0, 2, 1, "随机播放此文件夹")
         popup.menu.add(0, 3, 2, "整个文件夹加入播放列表")
         popup.menu.add(0, 4, 3, "只保留这个文件夹")
+        popup.menu.add(0, 5, 4, "复制这个文件夹的路径")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                5 -> Dialogs.copyText(requireContext(), f.path)
                 1, 2 -> {
                     // 随机播放要在建队列时就带上随机模式，播起来之后再打开不会重置当前顺序。
                     // 注意 ExoPlayer 的 shuffle 只决定"下一首是谁"，startIndex 仍是原列表下标，
@@ -271,7 +280,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
     }
 
     private fun toggle(index: Int) {
-        val f = Library.folders.getOrNull(index) ?: return
+        val f = shownFolders.getOrNull(index) ?: return
         val s = App.settings
         // 被上级目录的规则盖住时，单点这一层不会有任何变化，说清楚免得以为点坏了
         val coveredByParent = if (s.onlySelectedFolders)
