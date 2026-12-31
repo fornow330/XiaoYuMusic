@@ -800,6 +800,81 @@ object Dialogs {
     // ---------------- 歌词 ----------------
 
     /**
+     * 通知栏 / 锁屏自检：把"系统那边到底哪一环关着"直接列出来。
+     *
+     * 这两处都不显示时，能出问题的地方只有几个：应用通知总开关、媒体通知渠道被关、
+     * 播放服务没起来、ROM 的锁屏通知开关。让用户对着这几行看，比反复猜快得多。
+     */
+    fun notifSelfCheck(activity: AppCompatActivity) {
+        val ctx = activity.applicationContext
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val sb = StringBuilder()
+        sb.append("Android ").append(android.os.Build.VERSION.RELEASE)
+            .append("（API ").append(android.os.Build.VERSION.SDK_INT).append("）\n\n")
+        val enabled = androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+        sb.append("① 应用通知总开关：")
+            .append(if (enabled) "已开启" else "★ 已关闭 —— 通知栏和锁屏都不会出现播放控制").append('\n')
+        val chan = { id: String, name: String ->
+            val txt = if (android.os.Build.VERSION.SDK_INT < 26) {
+                "系统版本低，无渠道"
+            } else {
+                when (nm.getNotificationChannel(id)?.importance) {
+                    null -> "还没创建（播放一次后会有）"
+                    android.app.NotificationManager.IMPORTANCE_NONE -> "★ 已被关闭"
+                    android.app.NotificationManager.IMPORTANCE_MIN,
+                    android.app.NotificationManager.IMPORTANCE_LOW -> "正常"
+                    else -> "正常"
+                }
+            }
+            sb.append("② 渠道「").append(name).append("」：").append(txt).append('\n')
+        }
+        chan("xy_music_play", "播放")
+        chan("xy_music_lyric", "歌词")
+        val svc = cc.fornow.music.play.PlaybackService.INSTANCE != null
+        sb.append("③ 播放服务：").append(if (svc) "在运行" else "未启动（先放一首歌）").append('\n')
+        sb.append("④ 当前曲目：").append(cc.fornow.music.play.PlayerHub.current(ctx)?.displayTitle ?: "无")
+            .append('\n')
+        sb.append("⑤ 通知栏歌词开关：").append(if (App.settings.notifyLyric) "开" else "关")
+            .append('\n')
+        sb.append("⑥ 桌面歌词悬浮窗权限：")
+            .append(if (android.provider.Settings.canDrawOverlays(ctx)) "已授权" else "未授权").append('\n')
+        sb.append("\n前两项里出现 ★ 就是系统层面关着，点下面的「通知设置」打开即可。")
+        sb.append("\n如果都正常还不显示，多半是 ROM 的「锁屏通知」被单独关掉了：")
+        sb.append("到系统设置的锁屏/通知里，把小羽音乐的通知允许在锁屏显示。")
+
+        val d = activity.resources.displayMetrics.density
+        val tv = TextView(activity).apply {
+            text = sb.toString()
+            setTextIsSelectable(true)
+            setLineSpacing(6f * d, 1f)
+            setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), 0)
+            setTextColor(0xFFF1F1F4.toInt())
+            textSize = 13f
+        }
+        val scroll = ScrollView(activity).apply { addView(tv) }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("通知栏 / 锁屏自检")
+            .setView(scroll)
+            .setPositiveButton("通知设置") { _, _ ->
+                runCatching {
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        activity.startActivity(
+                            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                        )
+                    } else {
+                        activity.startActivity(
+                            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .setData(android.net.Uri.parse("package:" + activity.packageName))
+                        )
+                    }
+                }
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    /**
      * 把当前曲目的封面存进相册（Pictures/XiaoYuMusic）。
      * API 29+ 直接插 MediaStore，不需要任何权限；更老的系统上退回「分享封面」，
      * 由接收方应用自己去保存（那套系统写公共目录要运行时权限，不值当为一次导出申请）

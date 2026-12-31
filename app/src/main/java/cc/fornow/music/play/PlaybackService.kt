@@ -55,10 +55,6 @@ class PlaybackService : MediaSessionService() {
             CommandButton.Builder(CommandButton.ICON_NEXT)
                 .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                 .setDisplayName("下一首")
-                .build(),
-            CommandButton.Builder(CommandButton.ICON_HEART_FILLED)
-                .setSessionCommand(SessionCommand(ACTION_LIKE, Bundle.EMPTY))
-                .setDisplayName("喜欢")
                 .build()
         )
         mediaSession = MediaSession.Builder(this, PlayerHub.player(this))

@@ -454,6 +454,14 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/btnNotifSelfCheck"
+            style="@style/SettingsButton"
+            android:tag="accent_text"
+            android:layout_width="match_parent"
+            android:gravity="center"
+            android:text="通知栏 / 锁屏不显示？点这里自检" />
+
+        <TextView
             android:id="@+id/soundInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

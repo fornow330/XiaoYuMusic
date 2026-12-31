@@ -116,33 +116,6 @@ object PlayerHub {
 
     /** 封面 content:// 的缓存：列表几千首时不要每首都走一遍 FileProvider + 文件 stat */
     private val artCache = HashMap<String, Uri?>()
-    /**
-     * 正在做"只改元数据"的替换：这期间回来的 transition 一律不记账
-     * （歌词每换一行都会替换一次当前条目）
-     */
-    private var quietReplace = false
-
-    /**
-     * 把当前歌词行写进正在播放条目的 subtitle。
-     *
-     * Android 13 起通知栏的媒体卡和锁屏都由系统按 MediaSession 的 metadata 自己画，
-     * 我们自己通知里的正文（contentText）它根本不显示。歌词想在那里出现，
-     * 只能写进 metadata。uri 和 mediaId 都不变，media3 只换 metadata，不重载当前曲。
-     */
-    fun updateNowPlayingSubtitle(line: String?) {
-        val p = exo ?: return
-        val cur = p.currentMediaItem ?: return
-        val idx = p.currentMediaItemIndex
-        if (idx < 0) return
-        val want = line.orEmpty()
-        if ((cur.mediaMetadata.subtitle ?: "").toString() == want) return
-        val md = cur.mediaMetadata.buildUpon().setSubtitle(want).build()
-        quietReplace = true
-        runCatching { p.replaceMediaItem(idx, cur.buildUpon().setMediaMetadata(md).build()) }
-        // 事件是异步派发的，等这一轮消息循环走完再放开
-        mainHandler.post { quietReplace = false }
-    }
-
     /** 上一次计进播放次数的条目与时刻：用来认出"原地刷新元数据"带来的假 transition */
     private var lastCountedPath: String? = null
     private var lastCountedAt = 0L
@@ -190,9 +163,6 @@ object PlayerHub {
                     // 增益是逐曲的，切歌必须先算好再让淡入淡出按新基准走
                     refreshGain()
                     Fade.refresh()
-                    // 歌词行为了进系统媒体卡会 replaceMediaItem，这也会带回一次
-                    // PLAYLIST_CHANGED：既不是"换了一首"，更不是"又听了一遍"
-                    if (quietReplace) return
                     // 最近播放：mediaId 就是文件路径，只记真的切过去的那一首。
                     // 翻列表、开菜单都不走这里，不会污染记录
                     mediaItem?.mediaId?.let {
@@ -277,8 +247,11 @@ object PlayerHub {
         // replaceMediaItem 在 uri 和 mediaId 都没变时只换 metadata，不会重载当前曲。
         val ctx = appCtx ?: return
         val p = exo ?: return
+        // 只换"没在播"的那些条目。替换正在播的这一条会让播放器重建 MediaSource，
+        // 实测会出现播放位置被拉回、按钮点了没反应；当前这条的标题封面等切歌时自然会更新
+        val playing = runCatching { p.currentMediaItemIndex }.getOrDefault(-1)
         for (i in rebuilt.indices) {
-            if (rebuilt[i] === old[i]) continue
+            if (rebuilt[i] === old[i] || i == playing) continue
             runCatching { p.replaceMediaItem(i, toMediaItem(ctx, rebuilt[i])) }
         }
     }

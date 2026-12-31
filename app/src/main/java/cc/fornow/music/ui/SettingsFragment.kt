@@ -188,6 +188,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 (activity as? MainActivity)?.requestMusicPermission()
             }
         }
+        view.findViewById<View>(R.id.btnNotifSelfCheck).setOnClickListener {
+            Dialogs.notifSelfCheck(requireActivity() as AppCompatActivity)
+        }
         view.findViewById<View>(R.id.btnCheckUpdate).setOnClickListener { Dialogs.checkUpdate(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnDrive).setOnClickListener {
             Dialogs.openUrl(requireContext(), cc.fornow.music.data.Update.DRIVE_URL)
