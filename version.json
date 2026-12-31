@@ -1,10 +1,10 @@
 {
-  "versionCode": 165,
-  "versionName": "0.5.132",
+  "versionCode": 166,
+  "versionName": "0.5.133",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新增「歌词整体偏移」：所有没单独校准过的歌统一按这个值，蓝牙耳机固定延迟不必逐首校准",
-    "逐曲校准对话框会标明当前值来自全局默认，归零时提示「回到全局默认 X ms」",
-    "修：API 28 及以下即使封面早已抽好，异步回调也只拿到 null"
+    "文件夹页新增目录搜索：按文件夹名或路径即时过滤，目录多时不用一路划",
+    "文件夹列表内容没变化时不再重跑 diff 和刷新，切页签更顺",
+    "修：文件夹页提交同一份列表会把 RecyclerView 白走一遍布局"
   ]
 }

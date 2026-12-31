@@ -286,6 +286,12 @@ class FolderAdapter(
     private var whiteList = false
 
     fun submit(list: List<FolderEntry>, whiteList: Boolean) {
+        // 每次进页签、切页签、刷新都会 submit 一次，内容常常一模一样。
+        // 这种时候再跑一遍 DiffUtil 并 dispatch 更新，等于让 RecyclerView 白走一次布局：
+        // 目录多的用户（几百个目录）切页能摸到一下顿挫
+        if (this.whiteList == whiteList && items.size == list.size &&
+            list.indices.all { items[it] == list[it] }
+        ) return
         val modeChanged = this.whiteList != whiteList
         val old = ArrayList(items)
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {

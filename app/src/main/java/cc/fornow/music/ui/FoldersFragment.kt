@@ -21,6 +21,10 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
     private lateinit var hint: TextView
     private lateinit var modeBtn: TextView
     private lateinit var batchBtn: TextView
+    private lateinit var searchInput: android.widget.EditText
+    private lateinit var clearSearch: View
+    /** 目录搜索关键词：目录多的用户（几百个）找某个目录只能一路划 */
+    private var query = ""
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -41,6 +45,29 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
         list.adapter = adapter
 
         modeBtn.setOnClickListener { switchMode() }
+
+        searchInput = view.findViewById(R.id.folderSearch)
+        clearSearch = view.findViewById(R.id.btnClearFolderSearch)
+        clearSearch.setOnClickListener {
+            searchInput.setText("")
+            if (query.isNotEmpty()) {
+                query = ""
+                clearSearch.visibility = View.GONE
+                refresh()
+            }
+        }
+        // 目录只有几十上百个，不必加防抖，直接按输入即时过滤
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString()?.trim().orEmpty()
+                if (q == query) return
+                query = q
+                clearSearch.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
+                refresh()
+            }
+        })
 
         view.findViewById<View>(R.id.btnRescanFolders).setOnClickListener {
             (activity as? MainActivity)?.rescanLibrary { ok, all ->
@@ -71,7 +98,17 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
     private fun refresh() {
         if (!isAdded) return
         val s = App.settings
-        when {
+        val q = query
+        val shown = if (q.isEmpty()) Library.folders
+        else Library.folders.filter {
+            it.name.contains(q, ignoreCase = true) || it.path.contains(q, ignoreCase = true)
+        }
+        if (q.isNotEmpty()) {
+            hint.text = if (shown.isEmpty())
+                "没有名字或路径含「$q」的文件夹"
+            else
+                "匹配「$q」的文件夹 ${shown.size} 个 · 点一下切换保留/屏蔽"
+        } else when {
             // 有权限但一个音频都没扫到，就别再让人去「授予权限」了，那不是说错了吗
             Library.permissionDenied ->
                 hint.text = "读不到系统媒体库。先到「歌曲」页点一下授予「音乐和音频」权限，再回来点下面的「重新扫描媒体库」。"
@@ -96,7 +133,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders) {
             }
         }
         modeBtn.text = if (s.onlySelectedFolders) "白名单" else "黑名单"
-        adapter.submit(Library.folders, s.onlySelectedFolders)
+        adapter.submit(shown, s.onlySelectedFolders)
     }
 
     /**
