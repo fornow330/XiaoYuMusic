@@ -1060,7 +1060,7 @@ class PlayerActivity : AppCompatActivity() {
                 setOnClickListener {
                     // 显示用的时间轴是「原始时间 + 校准偏移」，点行跳转要跳回真实播放位置，
                     // 否则校准过 ±500ms 的歌，点哪一行都差半秒
-                    val off = t.meta?.lyrOffsetMs ?: 0
+                    val off = cc.fornow.music.util.lyricOffsetOf(t)
                     val target = (l.timeMs + off).coerceAtLeast(0L)
                     PlayerHub.player(this@PlayerActivity).seekTo(target)
                     // 暂停时 ticker 是停的，不手动刷一次的话高亮和滚动会停在上一行
@@ -1146,7 +1146,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateLyricHighlight(posMs: Long, force: Boolean = false) {
         if (lyricLines.isEmpty() || lyricsPage.visibility != View.VISIBLE) return
-        val offset = currentTrack()?.meta?.lyrOffsetMs ?: 0
+        val offset = cc.fornow.music.util.lyricOffsetOf(currentTrack())
         val idx = Lyrics.indexAt(lyricLines, posMs - offset)
         if (idx == lyricIndex && !force) return
         if (lyricIndex in lyricViews.indices) styleLine(lyricViews[lyricIndex], false)

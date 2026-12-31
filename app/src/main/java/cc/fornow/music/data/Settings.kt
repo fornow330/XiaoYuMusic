@@ -91,6 +91,15 @@ class Settings(context: Context) {
         get() = sp.getInt(KEY_LYRIC_SCALE, 1)
         set(v) = sp.edit().putInt(KEY_LYRIC_SCALE, v).apply()
 
+    /**
+     * 全局歌词偏移（毫秒）：正数 = 歌词提前，负数 = 歌词延后。
+     * 逐曲校准（meta.lyrOffsetMs）优先，没校准过这首歌时才用这个默认值——
+     * 耳机/音箱有固定延迟的人，以前每首都要单独校准一遍。
+     */
+    var lyricOffsetMs: Int
+        get() = sp.getInt(KEY_LYRIC_OFFSET, 0)
+        set(v) = sp.edit().putInt(KEY_LYRIC_OFFSET, v).apply()
+
     /** 桌面歌词文字跟随封面主色 */
     var overlayAccent: Boolean
         get() = sp.getBoolean(KEY_OVERLAY_ACCENT, false)
@@ -131,6 +140,7 @@ class Settings(context: Context) {
         private const val KEY_BASS = "bass_boost"
         private const val KEY_OVERLAY_FONT = "overlay_font"
         private const val KEY_LYRIC_SCALE = "lyric_scale"
+        private const val KEY_LYRIC_OFFSET = "lyric_offset"
         private const val KEY_OVERLAY_ACCENT = "overlay_accent"
         private const val KEY_NOTIFY_LYRIC = "notify_lyric"
 

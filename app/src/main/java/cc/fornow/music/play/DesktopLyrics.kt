@@ -286,7 +286,7 @@ object DesktopLyrics {
         } else {
             // 偏移为正 = 歌词提前，于是用「位置 - 偏移」去比对时间轴
             // 只用已存在的播放器：浮窗在跑时这里必然有播放器，但不要为了读位置创建它
-            val pos = (PlayerHub.exoOrNull?.currentPosition ?: 0L) - (track.meta?.lyrOffsetMs ?: 0)
+            val pos = (PlayerHub.exoOrNull?.currentPosition ?: 0L) - cc.fornow.music.util.lyricOffsetOf(track)
             val idx = Lyrics.indexAt(lines, pos)
             // 还没到第一句时显示「♪ 前奏」：以前这里退成第一句歌词，一开播就把第一句
             // 一直挂着，用户会以为歌词不滚（通知栏那边是「♪ 前奏」，两处也对不上）

@@ -1,9 +1,10 @@
 {
-  "versionCode": 164,
-  "versionName": "0.5.131",
+  "versionCode": 165,
+  "versionName": "0.5.132",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "睡眠定时支持自定义分钟数（1–720），不再只能选 15/30/45/60/90",
-    "修：没在渐弱时点「关闭定时」会把正在曲尾淡出的音量瞬间顶回满音量（听得出爆一下）"
+    "新增「歌词整体偏移」：所有没单独校准过的歌统一按这个值，蓝牙耳机固定延迟不必逐首校准",
+    "逐曲校准对话框会标明当前值来自全局默认，归零时提示「回到全局默认 X ms」",
+    "修：API 28 及以下即使封面早已抽好，异步回调也只拿到 null"
   ]
 }

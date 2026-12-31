@@ -237,6 +237,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         soundInfo = view.findViewById(R.id.soundInfo)
         view.findViewById<View>(R.id.btnOverlayFont).setOnClickListener { cycleOverlayFont() }
         view.findViewById<View>(R.id.btnLyricFont).setOnClickListener { cycleLyricFont() }
+        view.findViewById<View>(R.id.btnGlobalLyricOffset).setOnClickListener {
+            Dialogs.globalLyricOffset(requireActivity() as AppCompatActivity) { reloadSettingsUi() }
+        }
         view.findViewById<MaterialSwitch>(R.id.notifyLyric).apply {
             isChecked = s.notifyLyric
             bindNotifyLyricSwitch(this)
@@ -624,6 +627,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         )
     }
 
+    /** 「歌词整体偏移」按钮上的当前值：0 显示「不偏移」 */
+    private fun offsetName(v: Int): String =
+        if (v == 0) "不偏移" else (if (v > 0) "+${v}ms" else "${v}ms")
+
     private fun lyricFontName(v: Int): String = when (v) {
         0 -> "小"
         2 -> "大"
@@ -683,6 +690,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                     if (s2.replayGain) "回放增益：开" else "回放增益：关"
                 requireView().findViewById<TextView>(R.id.btnLyricFont).text =
                     lyricFontName(s2.lyricScale)
+                requireView().findViewById<TextView>(R.id.btnGlobalLyricOffset).text =
+                    offsetName(s2.lyricOffsetMs)
             }
             // 设置里是"开"不等于浮窗真的在屏幕上：缺悬浮窗权限或服务没跑时都不显示，
             // 一律写"已开启"会骗人

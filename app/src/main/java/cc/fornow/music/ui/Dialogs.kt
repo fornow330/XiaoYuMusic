@@ -218,9 +218,45 @@ object Dialogs {
 
     // ---------------- 歌词校准 ----------------
 
+    /**
+     * 全局歌词偏移：所有没单独校准过的歌统一用这个值。
+     * 以前只有逐曲校准，蓝牙耳机有固定 300ms 延迟的人，几千首得校准几千遍。
+     */
+    fun globalLyricOffset(activity: AppCompatActivity, onChanged: () -> Unit) {
+        val cur = App.settings.lyricOffsetMs
+        val steps = intArrayOf(-1000, -500, -300, -200, -100, 0, 100, 200, 300, 500, 1000)
+        val labels = steps.map { v ->
+            val tag = when {
+                v == 0 -> "不偏移（默认）"
+                v > 0 -> "+${v}ms（歌词提前）"
+                else -> "${v}ms（歌词延后）"
+            }
+            if (v == cur) "$tag  ✓" else tag
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("歌词整体偏移（当前 ${if (cur >= 0) "+" else ""}${cur}ms）")
+            .setItems(labels) { _, which ->
+                val v = steps[which]
+                App.settings.lyricOffsetMs = v
+                toast(
+                    activity,
+                    if (v == 0) "已取消全局歌词偏移" else "全局歌词偏移 ${if (v > 0) "+" else ""}${v}ms"
+                )
+                onChanged()
+            }
+            .setNeutralButton("说明", null)
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     /** 歌词整体快慢微调：正数 = 歌词提前，负数 = 歌词延后 */
     fun lyricOffset(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
-        val cur = track.meta?.lyrOffsetMs ?: 0
+        // 逐曲校准过就用逐曲值，否则从全局默认值起步：以前这里从 0 起步，
+        // 全局默认设了 -200，进校准一看还是「不偏移」，用户会以为没生效
+        val per = track.meta?.lyrOffsetMs ?: 0
+        val global = App.settings.lyricOffsetMs
+        val cur = cc.fornow.music.util.lyricOffsetOf(track)
+        val from = if (per == 0 && global != 0) "，来自全局默认" else ""
         val steps = intArrayOf(-500, -200, -100, 0, 100, 200, 500)
         val labels = steps.map { v ->
             val tag = when {
@@ -231,7 +267,7 @@ object Dialogs {
             if (v == cur) "$tag  ✓" else tag
         }.toTypedArray()
         MaterialAlertDialogBuilder(activity)
-            .setTitle("歌词校准（当前 ${if (cur >= 0) "+" else ""}${cur}ms）")
+            .setTitle("歌词校准（当前 ${if (cur >= 0) "+" else ""}${cur}ms$from）")
             .setItems(labels) { _, which ->
                 applyOffset(activity, track, steps[which], onChanged)
             }
@@ -260,7 +296,12 @@ object Dialogs {
             MetaStore.remove(track.path)
             track.meta = null
             Library.refreshMetaAsync(activity.lifecycleScope, onChanged)
-            toast(activity, "歌词已归零")
+            val g = cc.fornow.music.App.settings.lyricOffsetMs
+            toast(
+                activity,
+                if (g == 0) "歌词已归零"
+                else "已取消这首的单独校准，回到全局默认 ${if (g > 0) "+" else ""}${g}ms"
+            )
             return
         }
         MetaStore.put(track.path, o)

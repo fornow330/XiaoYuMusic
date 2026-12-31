@@ -282,7 +282,7 @@ object LyricTicker {
             return if (track.lyricsRaw.isNullOrBlank()) "♪ 暂无歌词"
             else "♪ ${track.displayTitle}"
         }
-        val pos = (PlayerHub.exoOrNull?.currentPosition ?: 0L) - (track.meta?.lyrOffsetMs ?: 0)
+        val pos = (PlayerHub.exoOrNull?.currentPosition ?: 0L) - cc.fornow.music.util.lyricOffsetOf(track)
         val idx = Lyrics.indexAt(lines, pos)
         return when {
             idx < 0 -> "♪ 前奏"

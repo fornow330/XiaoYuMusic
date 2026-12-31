@@ -218,11 +218,14 @@ object Covers {
 
     /** 后台抽一次内嵌封面，抽到就回调（回调在后台线程，调用方自己 post 回主线程） */
     fun ensureAsync(ctx: Context, track: Track, onReady: ((File?) -> Unit)? = null) {
+        // 先看有没有已经抽好的封面文件，再判系统版本：
+        // 这条以前排在 SDK 判断后面，API 28 及更低版本上永远走不进这句，
+        // 明明封面早就抽好了、回调也只拿到 null
+        cached(track)?.let { onReady?.invoke(it); return }
         if (Build.VERSION.SDK_INT < 29 || track.id <= 0) {
             onReady?.invoke(null)
             return
         }
-        cached(track)?.let { onReady?.invoke(it); return }
         val key = track.path
         var checkStamp = false
         val act = synchronized(lock) {

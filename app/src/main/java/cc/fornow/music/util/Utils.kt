@@ -70,6 +70,17 @@ fun isUnknown(s: String?): Boolean {
     return UNKNOWN_VALUES.contains(s.trim().lowercase(Locale.ROOT))
 }
 
+/**
+ * 歌词偏移：逐曲校准（meta.lyrOffsetMs，非 0 才算校准过）优先，
+ * 这首歌没校准过就用设置里的全局默认值。播放页、通知栏、桌面歌词三处
+ * 以前各写一遍 `meta?.lyrOffsetMs ?: 0`，全局默认值加了也没人认。
+ */
+fun lyricOffsetOf(track: cc.fornow.music.data.Track?): Int {
+    val per = track?.meta?.lyrOffsetMs ?: 0
+    if (per != 0) return per
+    return runCatching { cc.fornow.music.App.settings.lyricOffsetMs }.getOrDefault(0)
+}
+
 /** 每次调用都 new 一个 Regex 等于重新编译一遍模式串：提到顶层只编译一次 */
 // 小数位要和 Lyrics.TAG_RE 一样放到 1–6 位：`[00:01.2345]` 这种四位小数以前在这里
 // 匹配不上，时间标签会原样留在"纯文本歌词"里（Lyrics.parse 那边早改成 6 位了，
