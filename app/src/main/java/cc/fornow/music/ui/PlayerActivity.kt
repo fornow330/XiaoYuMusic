@@ -273,6 +273,12 @@ class PlayerActivity : AppCompatActivity() {
             if (!hasRecordPermission() && !canAsk) openRecordSettings()
             else ensureWavePermissionThenStart(byUser = true)
         }
+        // 波形数据来源换成播放链路里的 PCM（PcmTap），和当前这首歌天然同步，
+        // 也不需要麦克风权限；视觉器那条老路只在 PCM 拿不到时才有意义
+        cc.fornow.music.play.PcmTap.sink = { w, f ->
+            wave.submitWave(w)
+            f?.let { wave.submitFft(it) }
+        }
         // 设备把音频输出给不给 Visualizer：有帧回调但一直静音就是"读不到"。
         // 这种时候波形只是一条没起伏的线，容易被当成"假波形"，
         // 与其让用户猜，不如直说清楚（系统从 Android 12 起对普通应用收紧了音频输出读取）
@@ -496,22 +502,14 @@ class PlayerActivity : AppCompatActivity() {
         lyricsTitle.text = text
     }
 
-    /** @param byUser 用户点了提示文字：这时一定要真去要权限，不能被"问过一次"挡住 */
+    /**
+     * 波形数据的来源已经换成播放链路里的 PCM（见 PcmTap），不再需要麦克风权限，
+     * 也不再受"设备不给音频输出"影响。保留原来的函数名，是因为调用点分散在
+     * 进合并页、点提示文字、权限回调几处，逐个改名只会多出无谓的 diff。
+     */
+    @Suppress("UNUSED_PARAMETER")
     private fun ensureWavePermissionThenStart(byUser: Boolean = false) {
-        if (hasRecordPermission()) {
-            startVisualizer()
-            return
-        }
-        val sp = getSharedPreferences("xy_music", MODE_PRIVATE)
-        val asked = sp.getBoolean(KEY_RECORD_ASKED, false)
-        waveHint.text = "拾音波形需要「麦克风」权限（只读本机播放的波形，不录音、不上传）\n点这里授予"
-        waveHint.visibility = View.VISIBLE
-        // 自动进这一页时只弹一次；用户主动点这行字则每次都去要，
-        // 否则拒绝过一次之后这个入口就是死的
-        if (byUser || !asked) {
-            sp.edit().putBoolean(KEY_RECORD_ASKED, true).apply()
-            runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD) }
-        }
+        startVisualizer()
     }
 
     /** 系统设置里这个应用的详情页：权限被"不再询问"拒掉之后唯一的出路 */
@@ -529,16 +527,13 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun startVisualizer() {
-        if (visualizer != null) return
-        waveHint.visibility = View.GONE
-        val sid = runCatching { PlayerHub.player(this).audioSessionId }.getOrDefault(0)
-        attachVisualizer(sid)
-        if (sid <= 0) {
-            // ExoPlayer 刚起来时 audioSessionId 常常还是 0，这时候只能挂到全局输出混音上。
-            // 400ms 后如果它拿到了自己的会话，重建一次，波形才真正跟着这首歌的那一路输出走
-            mainHandler.removeCallbacks(rebindVisualizer)
-            mainHandler.postDelayed(rebindVisualizer, 400)
+        // PCM 采集走的是播放器自己的音频链，不需要任何权限，也不需要系统 Visualizer。
+        // 这里直接放行，避免再弹"需要麦克风"的提示（那个提示本身就是老方案的副作用）
+        cc.fornow.music.play.PcmTap.sink = { w, f ->
+            wave.submitWave(w)
+            f?.let { wave.submitFft(it) }
         }
+        waveHint.visibility = View.GONE
     }
 
     /** 会话从 0 变成真实值后重挂一次；用字段持有，Activity 销毁时能 remove 掉 */
@@ -947,10 +942,17 @@ class PlayerActivity : AppCompatActivity() {
         restartTicker()
         // 从后台回来还停在波形页：把波形重新接上
         if (currentPage() == Page.MIX) ensureWavePermissionThenStart()
+        // 回到播放页要重新接上数据出口（onStop 里断开了）
+        cc.fornow.music.play.PcmTap.sink = { w, f ->
+            wave.submitWave(w)
+            f?.let { wave.submitFft(it) }
+        }
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(rebindVisualizer)
+        // 波形视图要没了，断开数据出口，别让音频线程往已销毁的 View 里写
+        cc.fornow.music.play.PcmTap.sink = null
         super.onDestroy()
     }
 
@@ -959,6 +961,8 @@ class PlayerActivity : AppCompatActivity() {
         // 这里补一次，冷启动「继续播放」才落在真正听到的位置
         cc.fornow.music.play.PlayerHub.capturePos()
         handler.removeCallbacks(ticker)
+        // 后台不用画波形：断开出口，音频线程不再为不可见的界面算 FFT
+        cc.fornow.music.play.PcmTap.sink = null
         stopVisualizer()
         dragging = false   // 拖到一半被电话/切后台打断，别让进度一直冻住
         if (inited) PlayerHub.removeUiListener(listener)

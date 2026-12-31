@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.147
+极简安卓本地音乐播放器。当前版本 v0.5.148
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,13 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.148（2026-01-01）
+
+- 波形数据源换成播放链路里的 PCM：新增 `play/PcmTap.kt`，用 `BaseAudioProcessor` 挂在 `DefaultAudioSink` 的处理链上，直接读解码后的原始采样，自己算 4 段 RMS 与 32 段 FFT。
+- 不再使用系统 `Visualizer`：去掉麦克风权限依赖，也不再出现「设备没把音频输出给普通应用」的静默波形；换歌、暂停、切样式都即时生效。
+- `DefaultAudioSink` 重建时保留 `SilenceSkippingAudioProcessor` 与 `SonicAudioProcessor`，播放速度（变速不变调）与去静音功能不受影响。
+- 参照实现：MinePlayer（`BaseAudioProcessor` PCM tap → FFT）、Dawn Technology 的 FFT visualizer、ExoPlayer-With_CustomVisualizer、以及 androidx/media 官方 issue 建议的 `ForwardingAudioSink`/`AudioProcessor` 两条路线。
 
 ## v0.5.147（2026-01-01）
 

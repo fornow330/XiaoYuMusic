@@ -132,7 +132,30 @@ object PlayerHub {
         if (p == null) {
             // 增益/切歌回调里要按 context 反查当前曲目，这里先把 ctx 记下来
             appCtx = context.applicationContext
-            p = ExoPlayer.Builder(context.applicationContext)
+            // 在音频链路里挂一个 PCM 采集器（PcmTap）：波形/频谱直接用解码后的原始 PCM，
+            // 不依赖系统的 Visualizer，也就不需要麦克风权限、不受 ROM 限制。
+            // 播放速度（SonicAudioProcessor）与去静音必须原样保留，否则变速会失效
+            val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(
+                context.applicationContext
+            ) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean
+                ): androidx.media3.exoplayer.audio.AudioSink {
+                    val chain = androidx.media3.exoplayer.audio.DefaultAudioSink.DefaultAudioProcessorChain(
+                        arrayOf<androidx.media3.common.audio.AudioProcessor>(PcmTap.processor),
+                        androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor(),
+                        androidx.media3.common.audio.SonicAudioProcessor()
+                    )
+                    return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setAudioProcessorChain(chain)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .build()
+                }
+            }
+            p = ExoPlayer.Builder(context.applicationContext, renderers)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)

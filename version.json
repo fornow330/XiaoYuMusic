@@ -1,9 +1,10 @@
 {
-  "versionCode": 180,
-  "versionName": "0.5.147",
+  "versionCode": 181,
+  "versionName": "0.5.148",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修：波形看着跟音乐没关系——数据确实是播放器音频会话的 Visualizer，但很多机型只给全静音的回调，现在能识别出「设备根本没给音频数据」并如实提示，不再让一条没起伏的线冒充波形",
-    "改：波形更贴节奏——历史格数 96→72、下落系数 0.72→0.55、电平放大 3.2→3.6，鼓点不再被抹平成一条流动的带子"
+    "改：波形改成真正的实时数据——在播放器音频链路里挂 PCM 采集器，解码后的原始采样直接算电平与 FFT，和当前这首歌天然同步（这也是 MinePlayer、Dawn FFT visualizer、ExoPlayer-With_CustomVisualizer 等项目的做法）",
+    "移除：不再依赖系统 Visualizer，也不再需要麦克风权限，不再受「设备不给音频输出」影响；换歌/暂停/切样式都能正常显示",
+    "保留：播放速度（变速不变调）、去静音处理器原样保留，变速功能不受影响"
   ]
 }
