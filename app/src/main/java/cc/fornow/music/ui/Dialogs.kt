@@ -224,7 +224,10 @@ object Dialogs {
      */
     fun globalLyricOffset(activity: AppCompatActivity, onChanged: () -> Unit) {
         val cur = App.settings.lyricOffsetMs
-        val steps = intArrayOf(-1000, -500, -300, -200, -100, 0, 100, 200, 300, 500, 1000)
+        // 把当前值并进档位：从备份恢复、或老版本写进过非常规值时，
+        // 固定档位里一个都对不上，菜单里会一个勾都没有，看着像"没生效"
+        val steps = (intArrayOf(-1000, -500, -300, -200, -100, 0, 100, 200, 300, 500, 1000) + cur)
+            .distinct().sorted().toIntArray()
         val labels = steps.map { v ->
             val tag = when {
                 v == 0 -> "不偏移（默认）"
@@ -257,7 +260,9 @@ object Dialogs {
         val global = App.settings.lyricOffsetMs
         val cur = cc.fornow.music.util.lyricOffsetOf(track)
         val from = if (per == 0 && global != 0) "，来自全局默认" else ""
-        val steps = intArrayOf(-500, -200, -100, 0, 100, 200, 500)
+        // 逐曲档位比全局档位窄：全局设了 ±1000 时这里原来没有对应项可打勾
+        val steps = (intArrayOf(-500, -200, -100, 0, 100, 200, 500) + cur)
+            .distinct().sorted().toIntArray()
         val labels = steps.map { v ->
             val tag = when {
                 v == 0 -> "归零（不偏移）"
@@ -548,12 +553,17 @@ object Dialogs {
         popup.menu.add(0, 1, 3, "补全歌曲信息")
         popup.menu.add(0, 2, 3, "歌曲信息 / 手动修改")
         popup.menu.add(0, 3, 4, "查看歌词")
-        popup.menu.add(0, 8, 5, "歌词校准")
+        val offNow = cc.fornow.music.util.lyricOffsetOf(track)
+        popup.menu.add(
+            0, 8, 5,
+            if (offNow == 0) "歌词校准" else "歌词校准（${if (offNow > 0) "+" else ""}${offNow}ms）"
+        )
         popup.menu.add(0, 4, 6, "隐藏这首歌")
         if (onFolderOnly != null) {
             val dir = track.folder
             if (dir.isNotBlank()) popup.menu.add(0, 11, 8, "只看这个文件夹（${dir.substringAfterLast('/')}）")
         }
+        popup.menu.add(0, 14, 7, "导出封面到相册")
         popup.menu.add(0, 5, 7, "复制文件路径")
         popup.setOnMenuItemClickListener { item ->
             val act = activity as? AppCompatActivity
@@ -585,6 +595,7 @@ object Dialogs {
                     toast(activity, if (n > 0) "已清除这首的播放次数（原来 $n 次）" else "这首本来没有播放记录")
                     onChanged()
                 }
+                14 -> act?.let { saveCover(it, track) }
                 9 -> act?.let { identify(it, track, onChanged) }
                 11 -> onFolderOnly?.invoke(track.folder)
                 10 -> if (PlayerHub.insertNext(activity, track)) {
@@ -784,6 +795,79 @@ object Dialogs {
     }
 
     // ---------------- 歌词 ----------------
+
+    /**
+     * 把当前曲目的封面存进相册（Pictures/XiaoYuMusic）。
+     * API 29+ 直接插 MediaStore，不需要任何权限；更老的系统上退回「分享封面」，
+     * 由接收方应用自己去保存（那套系统写公共目录要运行时权限，不值当为一次导出申请）
+     */
+    fun saveCover(activity: AppCompatActivity, track: Track) {
+        cc.fornow.music.util.Covers.ensureAsync(activity, track) { f ->
+            // ensureAsync 的回调可能在抽封面的后台线程上，所有界面动作都要回主线程
+            activity.runOnUiThread {
+                if (f == null) {
+                    toast(activity.applicationContext, "这首歌没有可用的封面")
+                    return@runOnUiThread
+                }
+                val safe = track.displayTitle
+                    .replace(Regex("[\\\\/:*?\"<>|\n\r\t]"), "_")
+                    .trim().ifBlank { "封面" }
+                val name = "小羽音乐-${safe.take(40)}.jpg"
+                activity.lifecycleScope.launch {
+                    val res = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val cv = android.content.ContentValues().apply {
+                                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                                    put(
+                                        android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                                        "Pictures/XiaoYuMusic"
+                                    )
+                                    put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+                                }
+                                val cr = activity.contentResolver
+                                val base = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                                val uri = cr.insert(base, cv)
+                                    ?: throw IllegalStateException("系统拒绝写入相册")
+                                // 写完再把它标成"已完成"，否则相册里会出现一张永远转圈的空图
+                                (cr.openOutputStream(uri)
+                                    ?: throw IllegalStateException("打不开相册文件")).use { out ->
+                                    f.inputStream().use { it.copyTo(out) }
+                                }
+                                val done = android.content.ContentValues().apply {
+                                    put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                                }
+                                cr.update(uri, done, null, null)
+                            }
+                        }
+                    } else null
+                    when {
+                        res?.isSuccess == true -> toast(activity, "已存到相册：Pictures/XiaoYuMusic")
+                        res != null ->
+                            toast(activity, "保存失败：${res.exceptionOrNull()?.message ?: "未知原因"}")
+                        // 老系统：交给分享面板，微信/相册应用都能收
+                        else -> shareImage(activity, f)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun shareImage(activity: AppCompatActivity, f: java.io.File) {
+        val ok = runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                activity, "${activity.packageName}.fileprovider", f
+            )
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivity(Intent.createChooser(send, "保存封面"))
+        }.isSuccess
+        if (!ok) toast(activity, "没有能接收图片的应用")
+    }
 
     /**
      * 把当前歌词原样存成 .lrc 分享出去（别的播放器、电脑上也能用）。

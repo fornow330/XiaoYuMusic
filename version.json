@@ -1,10 +1,10 @@
 {
-  "versionCode": 170,
-  "versionName": "0.5.137",
+  "versionCode": 171,
+  "versionName": "0.5.138",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修：补全信息/手动改名后，通知栏、锁屏、车机的标题封面当场更新，不用等切歌",
-    "修：给队列里的歌换信息不再平白多算一次播放次数",
-    "改：歌曲信息页把文件名、所在文件夹、完整路径分开显示"
+    "新：长按歌曲「导出封面到相册」，封面存进 Pictures/XiaoYuMusic，可直接当壁纸",
+    "修：歌词校准菜单在全局设了 ±1000ms 时没有任何一项打勾，看着像没生效",
+    "改：长按菜单里的「歌词校准」直接显示当前偏移值"
   ]
 }
