@@ -439,6 +439,22 @@
             android:textColor="@color/textSub"
             android:textSize="11.5sp" />
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingTop="10dp">
+
+            <TextView
+                android:id="@+id/btnEqSettings"
+                style="@style/SettingsButton"
+                android:tag="accent_text"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="均衡器 / 低音增强" />
+        </LinearLayout>
+
         <TextView
             style="@style/SettingsHeader"
             android:tag="accent_text"

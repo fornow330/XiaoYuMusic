@@ -199,6 +199,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.btnClearMeta).setOnClickListener { confirmClearMeta() }
         view.findViewById<View>(R.id.btnRestoreHidden).setOnClickListener { restoreHidden() }
         view.findViewById<View>(R.id.btnDuplicates).setOnClickListener { showDuplicates() }
+        // 以前均衡器只有播放页「更多」里能进，想调一下得先进播放页
+        view.findViewById<View>(R.id.btnEqSettings).setOnClickListener {
+            EqPanel.show(requireActivity() as AppCompatActivity)
+        }
 
         collectInfo = view.findViewById(R.id.collectInfo)
         view.findViewById<View>(R.id.btnManagePlaylist).setOnClickListener { managePlaylists() }

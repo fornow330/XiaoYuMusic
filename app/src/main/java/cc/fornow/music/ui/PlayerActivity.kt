@@ -400,11 +400,17 @@ class PlayerActivity : AppCompatActivity() {
      */
     private enum class Page { COVER, MIX }
 
-    private fun currentPage(): Page =
-        if (lyricsPage.visibility == View.VISIBLE) Page.MIX else Page.COVER
+    /**
+     * 当前页。不能只看 lyricsPage 的 visibility：收起/展开是 140ms 淡入淡出动画，
+     * 这段时间里 visibility 还是旧的——旋转保存会存错页，连着滑两次会卡在同一页
+     */
+    private var page = Page.COVER
+
+    private fun currentPage(): Page = if (inited) page else Page.COVER
 
     private fun showPage(p: Page) {
         if (!inited) return
+        page = p
         when (p) {
             Page.MIX -> {
                 wave.setColor(accent)
@@ -649,7 +655,7 @@ class PlayerActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@launch
             coverKey = null   // 封面可能换了，强制重载
             syncUi()
-            if (lyricsPage.visibility == View.VISIBLE) currentTrack()?.let { buildLyrics(it) }
+            if (currentPage() == Page.MIX) currentTrack()?.let { buildLyrics(it) }
         }
     }
 
@@ -659,7 +665,10 @@ class PlayerActivity : AppCompatActivity() {
         popup.menu.add(0, 1, 0, "补全信息")
         popup.menu.add(0, 2, 1, "歌曲信息")
         popup.menu.add(0, 3, 2, "查看歌词")
-        popup.menu.add(0, 4, 3, if (App.settings.desktopLyrics) "关闭桌面歌词" else "桌面歌词")
+        // 文案按"实际有没有在显示"给：设置里开着但浮窗被系统取消（权限被撤/被回收）时，
+        // 以前这里仍写「关闭桌面歌词」，点了却什么也关不掉
+        val overlayShown = cc.fornow.music.play.DesktopLyrics.isShowing || App.settings.desktopLyrics
+        popup.menu.add(0, 4, 3, if (overlayShown) "关闭桌面歌词" else "桌面歌词")
         popup.menu.add(0, 5, 4, if (SleepTimer.isActive) "睡眠定时（剩 ${SleepTimer.remainingMinutes} 分钟）" else "睡眠定时")
         popup.menu.add(0, 6, 5, "播放速度")
         popup.menu.add(0, 7, 6, "均衡器")
