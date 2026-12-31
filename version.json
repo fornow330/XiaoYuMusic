@@ -1,11 +1,11 @@
 {
-  "versionCode": 177,
-  "versionName": "0.5.144",
+  "versionCode": 178,
+  "versionName": "0.5.145",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "修：媒体通知压根发不出去——改用 startForegroundService 启动播放服务（Android 12 起普通 startService 起的服务调 startForeground 会被系统拒绝，通知栏和锁屏就一直是空的）",
-    "修：媒体通知换用全新渠道 xy_music_media_v1，历史渠道被单独关过的旧机器也能重新出现",
-    "新：迷你播放条顶部加播放进度；点击进播放页，左右滑动切上一首/下一首",
-    "新：自检加「会话是否已建、通知走系统媒体卡还是歌词通知、当前活跃通知几条」，并可一键复制诊断信息"
+    "修：通知栏/锁屏一直没有媒体卡的真因——播放服务建好会话后漏了 addSession()，服务内部根本不知道有这个会话，于是一条通知都不发、渠道也从没创建（自检里表现为「渠道还没创建」+「活跃通知 0 条」）",
+    "修：迷你条停在「继续上次播放」时队列只有一首，左右滑动/下一首全都没得切——续播改为带上整个曲库并定位到上次那首",
+    "修：迷你条左右滑动之前判定不到（DOWN 没被消费，系统不再派发后续手势），现在能正常滑动切歌",
+    "修：媒体通知改用 startForegroundService 启动播放服务，Android 12 起普通 startService 起的服务调 startForeground 会被拒绝"
   ]
 }

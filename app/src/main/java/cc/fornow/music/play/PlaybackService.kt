@@ -59,7 +59,7 @@ class PlaybackService : MediaSessionService() {
                 .setDisplayName("下一首")
                 .build()
         )
-        mediaSession = MediaSession.Builder(this, PlayerHub.player(this))
+        val session = MediaSession.Builder(this, PlayerHub.player(this))
             .setSessionActivity(pending)
             .setCustomLayout(layout)
             .setCallback(object : MediaSession.Callback {
@@ -105,6 +105,12 @@ class PlaybackService : MediaSessionService() {
                 }
             })
             .build()
+        mediaSession = session
+        // 关键：不调 addSession() 的话 MediaSessionService 内部根本没有这个会话的引用，
+        // 它也就不会去监听播放器、不会 post 媒体通知、更不会 startForeground。
+        // 表现就是——会话是好的（耳机/蓝牙能控），播放正常，但通知栏和锁屏一条通知都没有，
+        // 通知渠道甚至一直没被创建。v0.5.145 之前正是漏了这一句
+        addSession(session)
         // 上次开着桌面歌词，服务起来就恢复（权限被收回时 show() 自己会放弃）
         if (App.settings.desktopLyrics) DesktopLyrics.show(this)
         if (useLyricNotif()) LyricTicker.start(this)
@@ -176,7 +182,10 @@ class PlaybackService : MediaSessionService() {
         if (!App.settings.desktopLyrics) DesktopLyrics.hide()
         LyricTicker.stop()
         LyricTicker.host = null
-        mediaSession?.release()
+        mediaSession?.let {
+            runCatching { removeSession(it) }
+            it.release()
+        }
         mediaSession = null
         INSTANCE = null
         super.onDestroy()

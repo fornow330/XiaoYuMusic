@@ -163,7 +163,9 @@ class MainActivity : AppCompatActivity() {
                     miniDownY = ev.y
                     miniSwiped = false
                     v.isPressed = true
-                    false
+                    // 必须吃掉 DOWN：不消费的话系统不再把 MOVE/UP 送给这条迷你条，
+                    // 滑动永远判定不到（只有点击能进播放页）。点击在 UP 里手动补 performClick
+                    true
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     val dx = ev.x - miniDownX
@@ -173,6 +175,9 @@ class MainActivity : AppCompatActivity() {
                     ) {
                         miniSwiped = true
                         v.isPressed = false
+                        // 迷你条还停在"继续上次播放"的占位时，队列是空的：
+                        // 先接着上次那首播起来，再执行切歌
+                        ensurePlaying()
                         if (dx < 0) {
                             if (!PlayerHub.next(this)) Dialogs.toast(this, "已经是最后一首了")
                         } else {
@@ -464,6 +469,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         openPlayer()
+    }
+
+    /** 迷你条停在上次记录的占位态时把它真正播起来；已在播则什么都不做 */
+    private fun ensurePlaying(): Boolean {
+        if (PlayerHub.current(this) != null) return true
+        val t = resumeTrack() ?: return false
+        PlayerHub.resume(this, t, cc.fornow.music.data.LastPlay.pos())
+        updateMini()
+        return true
     }
 
     /** 上次播放的歌：优先当前过滤后的曲库，被隐藏/被规则挡掉的再退回全量里找 */

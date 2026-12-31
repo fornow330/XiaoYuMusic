@@ -502,8 +502,25 @@ object PlayerHub {
     /** 冷启动续播：放这一首并从上次的位置开始，不重建整个曲库队列 */
     fun resume(context: Context, track: Track, posMs: Long) {
         appCtx = context.applicationContext
-        queue = listOf(track)
+        // 续播不能把队列压成"只有这一首"：那样迷你条、播放页的上一首/下一首、
+        // 列表左右滑动全都没得切，用户会以为按钮坏了。
+        // 曲库里找得到就带上整个（当前过滤后的）曲库，并停在那一首上
+        val list = cc.fornow.music.data.Library.tracks
+        val idx = list.indexOfFirst { it.path == track.path }
         val p = player(context)
+        if (idx >= 0 && list.size > 1) {
+            queue = list
+            val pos = posMs.coerceIn(0L, (track.duration - 1000L).coerceAtLeast(0L))
+            p.setMediaItems(list.map { toMediaItem(context, it) }, idx, pos)
+            p.prepare()
+            p.playWhenReady = true
+            refreshGain()
+            Fade.refresh()
+            startService(context)
+            return
+        }
+        // 曲库还没扫完 / 这首被过滤掉了：退回单曲续播
+        queue = listOf(track)
         p.setMediaItem(toMediaItem(context, track))
         p.prepare()
         // 先 prepare 再 seek：一开始就 seek 会多一次取样，起播会晚一拍
