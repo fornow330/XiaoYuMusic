@@ -260,6 +260,11 @@ object LyricTicker {
                 val line = lineOf(c)
                 if (line != lastLine) {
                     lastLine = line
+                    // 系统媒体卡/锁屏读的是 metadata：歌词必须同时写进去，
+                    // 只刷新我们自己的通知，Android 13 及以上一个字都看不到
+                    cc.fornow.music.play.PlayerHub.updateNowPlayingSubtitle(
+                        line.removePrefix("♪ ").takeIf { it.isNotBlank() }
+                    )
                     host?.refreshNotification()
                 }
             }

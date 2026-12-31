@@ -109,7 +109,9 @@ class Settings(context: Context) {
 
     /** 通知栏歌词（把当前歌词行放进媒体通知） */
     var notifyLyric: Boolean
-        get() = sp.getBoolean(KEY_NOTIFY_LYRIC, false)
+        // 默认开：Android 13 起通知栏/锁屏的媒体卡由系统按 metadata 画，
+        // 不开这一项那里就只剩歌名，用户会以为"通知栏歌词坏了"
+        get() = sp.getBoolean(KEY_NOTIFY_LYRIC, true)
         set(v) = sp.edit().putBoolean(KEY_NOTIFY_LYRIC, v).apply()
 
     /** ReplayGain 回放增益：读文件里写好的增益值把响度拉平（默认关闭，交给用户决定） */

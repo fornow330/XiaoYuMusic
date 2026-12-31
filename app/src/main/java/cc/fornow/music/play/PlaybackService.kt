@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -43,8 +45,25 @@ class PlaybackService : MediaSessionService() {
         // 开着通知栏歌词就用自定义通知，否则保持系统默认样式
         setMediaNotificationProvider(if (App.settings.notifyLyric) lyric else provider)
 
+        // 系统媒体卡（Android 13 的通知卡、锁屏、车机、耳机按键）只认这里的 CommandButton，
+        // 我们自己通知里 addAction 的按钮它一概不看。不声明的话，那里就只剩一个播放/暂停
+        val layout = listOf(
+            CommandButton.Builder(CommandButton.ICON_PREVIOUS)
+                .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .setDisplayName("上一首")
+                .build(),
+            CommandButton.Builder(CommandButton.ICON_NEXT)
+                .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                .setDisplayName("下一首")
+                .build(),
+            CommandButton.Builder(CommandButton.ICON_HEART_FILLED)
+                .setSessionCommand(SessionCommand(ACTION_LIKE, Bundle.EMPTY))
+                .setDisplayName("喜欢")
+                .build()
+        )
         mediaSession = MediaSession.Builder(this, PlayerHub.player(this))
             .setSessionActivity(pending)
+            .setCustomLayout(layout)
             .setCallback(object : MediaSession.Callback {
                 // 自定义命令默认不在允许列表里，不放开的话通知上的「喜欢」按了没反应
                 override fun onConnect(
@@ -52,6 +71,9 @@ class PlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo
                 ): MediaSession.ConnectionResult {
                     val base = super.onConnect(session, controller)
+                    // 服务现在对系统开放了，系统 UI 是可信的；第三方应用只给播放控制，
+                    // 「喜欢」这种会改写用户数据的自定义命令不开放
+                    if (!controller.isTrusted) return base
                     val cmds = base.availableSessionCommands.buildUpon()
                         .add(SessionCommand(ACTION_LIKE, Bundle.EMPTY))
                         .build()

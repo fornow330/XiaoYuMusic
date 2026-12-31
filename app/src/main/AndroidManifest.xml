@@ -49,10 +49,14 @@
             android:launchMode="singleTop"
             android:theme="@style/Theme.XiaoYuMusic.Player" />
 
-        <!-- 只给自己用：不开放给第三方 App 绑定会话（否则任何应用都能读/控制播放） -->
+        <!-- exported=true 是必须的：通知栏媒体卡、锁屏媒体控制、车机/耳机都由系统进程
+             （SystemUI，另一个 uid）直接绑定这个服务读取会话元数据才能画出来。
+             以前写 false，等于把系统也挡在外面，症状就是通知栏没有歌词、没有上一首/下一首，
+             锁屏也一片空白。应用内的控制走同一个进程，不受影响；第三方应用的权限
+             在 MediaSession.Callback.onConnect 里按可信度收口 -->
         <service
             android:name=".play.PlaybackService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />

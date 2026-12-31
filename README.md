@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.139
+极简安卓本地音乐播放器。当前版本 v0.5.140
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,13 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.140（2026-12-31）
+
+- **修（根因）**：`PlaybackService` 在清单里写的是 `android:exported="false"`。通知栏的媒体卡、锁屏媒体控制、车机、耳机全都由系统进程（SystemUI，另一个 uid）**直接绑定服务读取会话**才能画出来——`false` 把系统也一起挡在外面，症状正是：通知栏没有歌词、没有上一首/下一首，锁屏里一片空白。现在改为 `true`；第三方应用的权限改在 `MediaSession.Callback.onConnect` 里收口，只给基础播放控制，会改写用户数据的「喜欢」自定义命令仅对可信控制器（系统 UI、本应用）开放。
+- **修**：系统媒体卡不读取我们自己通知里 `addAction` 的按钮，它只认 `MediaSession.setCustomLayout` 里声明的 `CommandButton`。现在声明了上一首、下一首、喜欢三个。
+- **新**：歌词行写进正在播放条目的 `MediaMetadata.subtitle`。Android 13 起通知栏媒体卡和锁屏由系统按 metadata 自己绘制，我们通知里的正文它根本不显示——歌词只有走这条路才看得见。替换时 uri/mediaId 不变（只换 metadata，不重载当前曲），并用一个 `quietReplace` 开关挡住随之而来的假 transition，不让它污染播放次数和最近播放。
+- **改**：通知栏歌词默认开启。它的隐式价值变大了（Android 13 的锁屏歌词也依赖它），默认关着会让人以为功能坏了。
 
 ## v0.5.139（2026-12-31）
 

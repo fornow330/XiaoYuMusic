@@ -1,9 +1,10 @@
 {
-  "versionCode": 172,
-  "versionName": "0.5.139",
+  "versionCode": 173,
+  "versionName": "0.5.140",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "新：长按歌曲「清除已获取的歌词」，抓错了能先删掉，不用反复点重新获取",
-    "修：全局歌词偏移加范围限制，从别的设备导回怪值时歌词不会一直卡在同一句"
+    "修：通知栏没有歌词、没有上一首/下一首，锁屏一片空白——播放服务被 android:exported=false 挡住了系统进程",
+    "修：系统媒体卡只认 MediaSession 的按钮声明，现在补上上一首/下一首/喜欢",
+    "改：歌词行写进播放元数据，Android 13 及以上的通知栏与锁屏才看得见歌词；通知栏歌词改为默认开启"
   ]
 }
