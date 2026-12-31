@@ -1,10 +1,10 @@
 {
-  "versionCode": 159,
-  "versionName": "0.5.126",
+  "versionCode": 160,
+  "versionName": "0.5.127",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "设置页新增「均衡器 / 低音增强」入口，不用先进播放页",
-    "翻页状态改为显式记录：旋转屏幕不再存错页、连着滑两次不再卡在同一页",
-    "「桌面歌词」菜单文案按浮窗实际显示状态给出"
+    "歌词页长按任一句可直接复制这一句",
+    "桌面歌词开关按浮窗实际显示状态判断，异常状态下也能真正关掉",
+    "播放页封面/歌词页的状态判断统一走显式记录"
   ]
 }

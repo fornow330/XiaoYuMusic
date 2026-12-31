@@ -727,7 +727,10 @@ class PlayerActivity : AppCompatActivity() {
 
     /** 桌面歌词开关：没有悬浮窗权限就先申请，授权回来自动打开 */
     private fun toggleDesktopLyrics() {
-        if (App.settings.desktopLyrics) {
+        // 判"关"要看浮窗实际在不在显示：设置里 true 但浮窗早被系统收掉时，
+        // 以前点「关闭」只会再走一遍关闭流程、界面上像没反应；反过来
+        // 设置里 false 而浮窗还在（异常状态）时，点「关闭」却会去开启
+        if (App.settings.desktopLyrics || DesktopLyrics.isShowing) {
             App.settings.desktopLyrics = false
             DesktopLyrics.hide()
             Dialogs.toast(this, "桌面歌词已关闭")
@@ -796,7 +799,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!inited) return
         val p = PlayerHub.player(this)
         val t = currentTrack()
-        if (lyricsPage.visibility == View.VISIBLE) refreshMixTitle()
+        if (currentPage() == Page.MIX) refreshMixTitle()
         if (t != null) {
             // 播放/暂停/缓冲/临时中断都会走 onEvents → syncUi，同一首歌这几秒里要被刷十几遍。
             // 以前每一遍都无条件 setText ×2、setImageResource、setColorFilter ×2、setMax，
@@ -824,7 +827,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             // 歌词页开着就每次都试一次：buildLyrics 自己按「路径+歌词原文」早退，
             // 但以前这句挂在封面 key 变化里，补全拿到新歌词而封面没变时永远不刷新
-            if (lyricsPage.visibility == View.VISIBLE) {
+            if (currentPage() == Page.MIX) {
                 // 从设置页回来改了歌词字号：已建好的行是按旧字号量的，
                 // 内容键没变的早退会把它挡掉，这里主动作废一次让 buildLyrics 重排
                 val ls = App.settings.lyricScale
@@ -1033,6 +1036,18 @@ class PlayerActivity : AppCompatActivity() {
                 // 行内上下留白随字号一起伸缩，特大米字不会挤成一坨
                 val padY = (dp(9) * lyricBaseSp() / 14.5f).toInt()
                 setPadding(dp(2), padY, dp(2), padY)
+                // 长按复制这一句：想分享歌词/记一句词时，长按比截图强
+                setOnLongClickListener {
+                    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as? android.content.ClipboardManager
+                    if (cm != null && l.text.isNotBlank()) {
+                        cm.setPrimaryClip(
+                            android.content.ClipData.newPlainText("lyric", l.text)
+                        )
+                        Dialogs.toast(this@PlayerActivity, "已复制这一句")
+                    }
+                    true
+                }
                 setOnClickListener {
                     // 显示用的时间轴是「原始时间 + 校准偏移」，点行跳转要跳回真实播放位置，
                     // 否则校准过 ±500ms 的歌，点哪一行都差半秒
