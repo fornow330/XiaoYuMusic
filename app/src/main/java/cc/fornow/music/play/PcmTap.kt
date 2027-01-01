@@ -48,7 +48,12 @@ object PcmTap {
     @Volatile
     var delayMs: Long = 150L
 
-    val processor: AudioProcessor by lazy { TapProcessor() }
+    /**
+     * 每次建 AudioSink 都新建一个实例。
+     * BaseAudioProcessor 有"是否已挂上"的状态，一个实例被两个 sink 共用时，
+     * 重建播放器（错误恢复、睡眠定时释放）后新的 sink 会configure 失败、直接没声音。
+     */
+    fun newProcessor(): AudioProcessor = TapProcessor()
 
     // ---------------- 实现 ----------------
 
@@ -64,6 +69,20 @@ object PcmTap {
 
     /** 对齐队列最多攒这么多帧，超过就丢最旧的（设备异常时防止无限堆积） */
     private const val MAX_PENDING = 16
+
+    /**
+     * 出帧间隔。
+     * 音频线程每十几毫秒就会进来一次，若每批都推给视图，72 点的历史窗口一秒要滚三四遍，
+     * 看起来只剩抖动、没有"声音从左飘到右"的走向。按 55ms 出一帧，
+     * 窗口就是约 1 秒的视觉历史，和原来挂 Visualizer 时的观感一致。
+     */
+    private const val PUSH_INTERVAL_MS = 55L
+
+    @Volatile
+    private var lastPushAt = 0L
+
+    /** queueInput 里读样本用的复用缓冲：每秒几十批，别每次都 new 一个几 KB 的数组 */
+    private var copyBuf = ByteArray(0)
 
     private class Frame(val wave: ByteArray, val fft: ByteArray?, val dueAt: Long)
 
@@ -106,28 +125,30 @@ object PcmTap {
             val n = inputBuffer.remaining()
             if (n <= 0) return
             // 先把这一批样本整份读出来（原 buffer 的 position 会被 get 走，正好当"已消费"）
-            val copy = ByteArray(n)
-            inputBuffer.get(copy)
+            if (copyBuf.size < n) copyBuf = ByteArray(n)
+            inputBuffer.get(copyBuf, 0, n)
             val out = replaceOutputBuffer(n)
-            out.put(copy)
+            out.put(copyBuf, 0, n)
             out.flip()
-            analyze(copy)
+            // 缓冲是复用的（可能比这一批更长），长度必须显式传进去
+            analyze(copyBuf, n)
         }
 
         override fun onReset() {
             // 换歌/停止时清空分析状态，别让上一首的尾巴留在新歌开头
             recent.fill(0f)
+            lastPushAt = 0L
             synchronized(queueLock) { pending.clear() }
         }
     }
 
     /** 音频线程：把一批 PCM 变成一帧 8-bit 波形 + 32 段频谱 */
-    private fun analyze(buf: ByteArray) {
+    private fun analyze(buf: ByteArray, size: Int) {
         val ch = if (lastChannels > 0) lastChannels else 2
         val isFloat = lastWasFloat
         val bytesPerSample = if (isFloat) 4 else 2
         val frameBytes = bytesPerSample * ch
-        val frames = buf.size / frameBytes
+        val frames = size / frameBytes
         if (frames <= 0) return
         if (edgesFor != lastSampleRate) buildEdges(lastSampleRate)
 
@@ -155,15 +176,24 @@ object PcmTap {
 
         pushRecent(want)
 
+        val now = SystemClock.uptimeMillis()
+        lastFrameAt = now
+        // 到期帧每一批都排：只在出帧那一次排，实际延迟会被出帧间隔再放大 55ms
+        pumpDue()
+        // 按固定间隔出帧，剩下的批次只更新窗口
+        if (now - lastPushAt < PUSH_INTERVAL_MS) return
+        lastPushAt = now
+
         // 8-bit 波形，128 为中心：与 Visualizer 的 waveform 同格式（无符号字节，读的时候再 &0xFF），
         // 波形视图那边直接复用。注意别再减 128——那样静音会被读成满幅。
-        val wave = ByteArray(want)
-        for (i in 0 until want) {
-            wave[i] = ((chunk[i] * 120f + 128f).toInt().coerceIn(0, 255)).toByte()
+        // 波形直接取"最近 1024 个样本"这一整窗，而不是这一批的尾巴：
+        // 一批可能只有一两百帧，出帧间隔却有 55ms，用单批会只画出零头、剩下的时间空着
+        val wave = ByteArray(FFT_SIZE)
+        for (i in 0 until FFT_SIZE) {
+            wave[i] = ((recent[i] * 120f + 128f).toInt().coerceIn(0, 255)).toByte()
         }
 
-        lastFrameAt = SystemClock.uptimeMillis()
-        enqueue(Frame(wave, fftBands(), lastFrameAt + delayMs))
+        enqueue(Frame(wave, fftBands(), now + delayMs))
         pumpDue()
     }
 

@@ -91,20 +91,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var coverLayer: View
     private lateinit var waveHint: TextView
 
-    /** 拾音波形的数据源：只在波形页可见且拿到麦克风权限时才建立 */
-    private var visualizer: android.media.audiofx.Visualizer? = null
-    private var visualizerSession = -1
-    /**
-     * 上次挂 Visualizer 失败的时刻（0 = 没失败过）。
-     * 有的 ROM 直接禁用 AudioEffect：以前失败后 visualizer 还是 null、session 还是旧值，
-     * ticker 每 500ms 就重新 new 一个 Visualizer 再抛一次异常 —— 波形页挂着不动也在
-     * 一直建对象 + 刷日志。失败后退避一段时间再来。
-     */
-    private var visualizerFailAt = 0L
-    private val VISUALIZER_RETRY_MS = 15_000L
     /** 合并页标题上次的文本，避免每次进度刷新都 setText */
     private var mixTitleText: String? = null
-    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val handler = Handler(Looper.getMainLooper())
     private var dragging = false
@@ -176,7 +164,6 @@ class PlayerActivity : AppCompatActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             syncProgress()
-            maybeRebindVisualizer()
             // 封面异步抽出来的那次：skinKey 没变也要重算一次皮肤。
             // 每 6 个 tick（约 3 秒）试一次就够，别让解不出来的歌每 500ms 空转
             if (inited && skinPending && ++skinRetryTicks % 6 == 0) {
@@ -187,26 +174,6 @@ class PlayerActivity : AppCompatActivity() {
             // 暂停时不必每 500ms 空转一次；恢复播放会重新起表。
             // 这里读状态用 isPlayingNow()：player() 在播放器还没建时会顺手 new 一条解码链
             if (inited && PlayerHub.isPlayingNow()) handler.postDelayed(this, 500)
-        }
-    }
-
-    /**
-     * 波形的会话补偿：刚进波形页时播放器常常还没拿到自己的 audioSessionId，
-     * 只能先挂在全局输出混音上，抓到的是整机混音（跟这首歌关系不大）。
-     * 以前只在 400ms 后重挂一次，那一次要是还没好就永远停在混音上了——
-     * 现在每个 tick 顺手看一次，拿到真实会话就切过去。
-     */
-    private fun maybeRebindVisualizer() {
-        if (!inited || currentPage() != Page.MIX) return
-        if (visualizer == null || visualizerSession > 0) return
-        // 刚失败过就别每 tick 重建：不支持 AudioEffect 的机器上这一步只会一路抛异常
-        if (visualizerFailAt > 0 &&
-            android.os.SystemClock.uptimeMillis() - visualizerFailAt < VISUALIZER_RETRY_MS
-        ) return
-        val now = runCatching { PlayerHub.exoOrNull?.audioSessionId ?: 0 }.getOrDefault(0)
-        if (now > 0) {
-            releaseVisualizer()
-            attachVisualizer(now)
         }
     }
 
@@ -261,36 +228,24 @@ class PlayerActivity : AppCompatActivity() {
         wave = findViewById(R.id.wave)
         waveHint = findViewById(R.id.waveHint)
         coverLayer = findViewById(R.id.coverLayer)
-        // 没权限时点提示文字可以再要一次（弹窗被误点"拒绝"后不至于只能重进）
-        waveHint.setOnClickListener {
-            // 已经"不再询问"的权限再 requestPermissions 只会静默失败，
-            // 这种情况直接把用户送到系统设置，别让点一下什么也不发生
-            val asked = getSharedPreferences("xy_music", MODE_PRIVATE)
-                .getBoolean(KEY_RECORD_ASKED, false)
-            val canAsk = !asked || runCatching {
-                shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
-            }.getOrDefault(false)
-            if (!hasRecordPermission() && !canAsk) openRecordSettings()
-            else ensureWavePermissionThenStart(byUser = true)
-        }
-        // 波形数据来源换成播放链路里的 PCM（PcmTap），和当前这首歌天然同步，
-        // 也不需要麦克风权限；视觉器那条老路只在 PCM 拿不到时才有意义
+        // 提示条点一下就把数据出口再接一次：页面从后台回来偶尔会错过第一次绑定
+        waveHint.setOnClickListener { ensureWavePermissionThenStart(byUser = true) }
+        // 波形数据来源是播放链路里的 PCM（PcmTap），和当前这首歌天然同步，也不需要麦克风权限；
+        // 系统 Visualizer 那条老路已经彻底拆掉，这里只留数据出口
         cc.fornow.music.play.PcmTap.sink = { w, f ->
             wave.submitWave(w)
             f?.let { wave.submitFft(it) }
         }
-        // 设备把音频输出给不给 Visualizer：有帧回调但一直静音就是"读不到"。
-        // 这种时候波形只是一条没起伏的线，容易被当成"假波形"，
-        // 与其让用户猜，不如直说清楚（系统从 Android 12 起对普通应用收紧了音频输出读取）
+        // 播放器连续 2.5 秒都在出静音帧：不是"设备不给读"，而是这首/这段确实是静音尾巴，
+        // 或者音频链没把 PCM 交上来。文案按这个说，别再让用户以为是系统限制
         wave.onSignalState = { silent ->
             if (silent) {
                 if (waveHint.visibility != View.VISIBLE) {
-                    waveHint.text =
-                        "这台设备没把音频输出给普通应用（系统限制），波形读不到真实数据；播放不受影响"
+                    waveHint.text = "这段音频几乎没声音，波形是平的；换首歌或调大音量再看"
                     waveHint.visibility = View.VISIBLE
                 }
             } else if (waveHint.text != null &&
-                waveHint.text.startsWith("这台设备没把音频输出")
+                waveHint.text.startsWith("这段音频几乎没声音")
             ) {
                 waveHint.visibility = View.GONE
             }
@@ -421,8 +376,6 @@ class PlayerActivity : AppCompatActivity() {
 
     private companion object {
         const val KEY_PAGE = "playerPage"
-        const val REQ_RECORD = 4003
-        const val KEY_RECORD_ASKED = "record_asked"
     }
 
     /**
@@ -486,10 +439,6 @@ class PlayerActivity : AppCompatActivity() {
         v.animate().alpha(0f).setDuration(140).withEndAction { v.visibility = View.GONE }.start()
     }
 
-    private fun hasRecordPermission(): Boolean =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-
     /** 合并页标题：歌名 + 当前波形画法，切样式/切歌时同步更新 */
     private fun refreshMixTitle() {
         if (!::lyricsTitle.isInitialized) return
@@ -512,20 +461,6 @@ class PlayerActivity : AppCompatActivity() {
         startVisualizer()
     }
 
-    /** 系统设置里这个应用的详情页：权限被"不再询问"拒掉之后唯一的出路 */
-    private fun openRecordSettings() {
-        runCatching {
-            startActivity(
-                Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", packageName, null)
-                )
-            )
-        }.onFailure {
-            cc.fornow.music.ui.Dialogs.toast(this, "打不开系统设置，请到「设置 - 应用 - 权限」里开启麦克风")
-        }
-    }
-
     private fun startVisualizer() {
         // PCM 采集走的是播放器自己的音频链，不需要任何权限，也不需要系统 Visualizer。
         // 这里直接放行，避免再弹"需要麦克风"的提示（那个提示本身就是老方案的副作用）
@@ -536,103 +471,12 @@ class PlayerActivity : AppCompatActivity() {
         waveHint.visibility = View.GONE
     }
 
-    /** 会话从 0 变成真实值后重挂一次；用字段持有，Activity 销毁时能 remove 掉 */
-    private val rebindVisualizer = Runnable {
-        if (isFinishing || isDestroyed) return@Runnable
-        if (!inited || currentPage() != Page.MIX) return@Runnable
-        if (visualizerFailAt > 0 &&
-            android.os.SystemClock.uptimeMillis() - visualizerFailAt < VISUALIZER_RETRY_MS
-        ) return@Runnable
-        val now = runCatching { PlayerHub.player(this).audioSessionId }.getOrDefault(0)
-        if (now > 0 && now != visualizerSession) {
-            releaseVisualizer()
-            attachVisualizer(now)
-        }
-    }
-
-    /** 把 Visualizer 挂到指定的音频会话上（0 = 全局输出混音） */
-    private fun attachVisualizer(sid: Int) {
-        runCatching {
-            // 拿得到本播放器的 audioSession 就只读它，拿不到退回 0（输出混音）
-            val v = if (sid > 0) android.media.audiofx.Visualizer(sid)
-            else android.media.audiofx.Visualizer(0)
-            // 取最大抓取长度（一般 1024）：128 个点的波形只覆盖几毫秒，
-            // 换算成电平会抖成噪点，看不出跟歌的关系
-            val range = android.media.audiofx.Visualizer.getCaptureSizeRange()
-            v.captureSize = if (range[1] >= 1024) 1024 else range[1]
-            v.setDataCaptureListener(
-                object : android.media.audiofx.Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(
-                        vis: android.media.audiofx.Visualizer?,
-                        waveform: ByteArray?,
-                        samplingRate: Int
-                    ) {
-                        // 回调在 Visualizer 自己的线程上：只算电平，绘制丢给主线程
-                        waveform?.let { wave.submitWave(it) }
-                    }
-
-                    override fun onFftDataCapture(
-                        vis: android.media.audiofx.Visualizer?,
-                        fft: ByteArray?,
-                        samplingRate: Int
-                    ) {
-                        // 频谱柱要的是频段能量，波形算不出来，得单独开 FFT 回调
-                        fft?.let { wave.submitFft(it) }
-                    }
-                },
-                android.media.audiofx.Visualizer.getMaxCaptureRate(),
-                true,
-                true
-            )
-            v.enabled = true
-            visualizer = v
-            visualizerSession = sid
-            visualizerFailAt = 0L
-            waveHint.visibility = View.GONE
-        }.onFailure {
-            // 部分 ROM 会直接拒绝：如实提示，不要装成"已开启"，也别马上重试
-            visualizerFailAt = android.os.SystemClock.uptimeMillis()
-            waveHint.text = "这台设备不支持读取音频波形（${it.javaClass.simpleName}）"
-            waveHint.visibility = View.VISIBLE
-        }
-    }
 
     private fun stopVisualizer() {
-        releaseVisualizer()
+        // 数据出口断开就够了：PcmTap 见 sink 为 null 就不再回调，
+        // 已攒在延迟队列里的帧下一批进来时会被丢掉
+        cc.fornow.music.play.PcmTap.sink = null
         if (inited) wave.reset()
-    }
-
-    private fun releaseVisualizer() {
-        visualizer?.let { v ->
-            runCatching { v.enabled = false }
-            runCatching { v.release() }
-        }
-        visualizer = null
-        visualizerSession = -1
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQ_RECORD) return
-        if (hasRecordPermission()) {
-            if (currentPage() == Page.MIX) startVisualizer()
-        } else {
-            val canAskAgain = runCatching {
-                shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
-            }.getOrDefault(false)
-            // 文案与点击行为保持一致：还能问就写"再授权一次"，否则写"查看怎么开启"
-            waveHint.text = if (canAskAgain) {
-                "没有「麦克风」权限，拾音波形无法显示\n点这里再授权一次"
-            } else {
-                // 选了"不再询问"就再也弹不出系统框了，只能指路系统设置，否则用户以为这功能坏了
-                "没有「麦克风」权限，拾音波形无法显示\n点这里查看怎么开启"
-            }
-            waveHint.visibility = View.VISIBLE
-        }
     }
 
     private val gesture by lazy {
@@ -946,7 +790,6 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(rebindVisualizer)
         // 波形视图要没了，断开数据出口，别让音频线程往已销毁的 View 里写
         cc.fornow.music.play.PcmTap.sink = null
         super.onDestroy()

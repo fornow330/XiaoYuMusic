@@ -1,6 +1,6 @@
 # 小羽音乐（XiaoYuMusic）
 
-极简安卓本地音乐播放器。当前版本 v0.5.149
+极简安卓本地音乐播放器。当前版本 v0.5.150
 包名：`cc.fornow.music` · 作者：fornow · 交流群：728403008 · 当前版本 v0.5.92
 
 ## 更新（v0.1.0 新增版本更新）
@@ -1027,6 +1027,14 @@ P
   - 采样率由 `getMaxCaptureRate()/2` 提到满速（约 20 帧/秒），FFT 回调同时开启。
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
+
+## v0.5.150（2026-01-02）
+
+- 修出帧节奏：`PcmTap` 每批 PCM 都往视图推，而音频线程每十几毫秒就进一次，72 点历史窗口一秒滚 3~4 遍，波形只剩抖动。改为固定 `PUSH_INTERVAL_MS = 55ms` 出一帧（窗口约 1 秒），与原来挂 Visualizer 的观感一致；换歌时 `lastPushAt` 清零，第一帧立刻出。
+- 修采集器复用：`PcmTap.processor` 原来是 `by lazy` 单例，被两个 `AudioSink` 共用时（播放器重建后）新 sink 配置会失败、直接没声音。改为 `newProcessor()`，每次 `buildAudioSink` 新建。
+- 优化分配：`queueInput` 的样本缓冲改为可增长复用（`copyBuf`），`analyze(buf, size)` 显式传长度；波形改为从"最近 1024 个样本"整窗生成，不再受单批长度影响。
+- 优化排帧：到期帧每一批都 `pumpDue()`，不再只在出帧时刻排，实际延迟稳定在 150ms 左右。
+- 精简：删掉 Visualizer 时代的死代码（`attachVisualizer` / `releaseVisualizer` / `rebindVisualizer` / `maybeRebindVisualizer` / `hasRecordPermission` / `openRecordSettings` / `onRequestPermissionsResult` 及 4 个字段常量，PlayerActivity 1262→1140 行），AndroidManifest 去掉 `RECORD_AUDIO`，波形提示文案由"设备没把音频输出给普通应用"改为如实的"这段音频几乎没声音"。
 
 ## v0.5.149（2026-01-01）
 

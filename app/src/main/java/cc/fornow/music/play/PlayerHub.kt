@@ -144,7 +144,7 @@ object PlayerHub {
                     enableAudioTrackPlaybackParams: Boolean
                 ): androidx.media3.exoplayer.audio.AudioSink {
                     val chain = androidx.media3.exoplayer.audio.DefaultAudioSink.DefaultAudioProcessorChain(
-                        arrayOf<androidx.media3.common.audio.AudioProcessor>(PcmTap.processor),
+                        arrayOf<androidx.media3.common.audio.AudioProcessor>(PcmTap.newProcessor()),
                         androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor(),
                         androidx.media3.common.audio.SonicAudioProcessor()
                     )

@@ -14,7 +14,8 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * 拾音可视化：数据来自播放器音频会话的 Visualizer，跟正在放的这首曲子同步。
+ * 波形可视化：数据来自播放链路里的 PCM（见 PcmTap），与扬声器出来的是同一段声音，
+ * 并按 AudioTrack 缓冲做了延迟对齐；系统 Visualizer 那条老路已经不用了。
  *
  * 两路数据各管一摊：
  *  - 波形幅值 → 每帧拆成 4 段各算 RMS 电平，起快落慢平滑后推进 96 格历史，
