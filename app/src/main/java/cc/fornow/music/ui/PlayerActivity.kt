@@ -463,7 +463,10 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun startVisualizer() {
         // PCM 采集走的是播放器自己的音频链，不需要任何权限，也不需要系统 Visualizer。
-        // 这里直接放行，避免再弹"需要麦克风"的提示（那个提示本身就是老方案的副作用）
+        // 每次接上数据出口都按当前设置值走一遍：在设置页改完延迟/灵敏度，回到播放页立刻生效
+        val s = App.settings
+        cc.fornow.music.play.PcmTap.delayMs = s.waveDelayMs.toLong().coerceIn(0, 400)
+        cc.fornow.music.play.PcmTap.gain = (s.waveGainPct / 100f).coerceIn(0.5f, 2f)
         cc.fornow.music.play.PcmTap.sink = { w, f ->
             wave.submitWave(w)
             f?.let { wave.submitFft(it) }

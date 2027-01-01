@@ -227,6 +227,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.btnEq).setOnClickListener { EqPanel.show(requireActivity() as AppCompatActivity) }
         view.findViewById<View>(R.id.btnCrossfade).setOnClickListener { cycleCrossfade() }
         view.findViewById<View>(R.id.btnReplayGain).setOnClickListener { toggleReplayGain() }
+        view.findViewById<View>(R.id.btnWaveDelay).setOnClickListener { cycleWaveDelay() }
+        view.findViewById<View>(R.id.btnWaveGain).setOnClickListener { cycleWaveGain() }
         view.findViewById<View>(R.id.btnBackup).setOnClickListener {
             runCatching { Backup.share(requireActivity() as AppCompatActivity) }
                 .onFailure { Dialogs.toast(requireContext(), "导出失败：${it.message}") }
@@ -588,6 +590,44 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         )
     }
 
+    /**
+     * 波形延迟：0 / 75 / 150 / 250 / 400ms 五档。
+     * 觉得波形比鼓点"抢"就往后加，觉得"慢半拍"就往前减——每台机器的 AudioTrack 缓冲不一样。
+     */
+    private fun cycleWaveDelay() {
+        val s = App.settings
+        val order = intArrayOf(0, 75, 150, 250, 400)
+        val at = order.indexOf(s.waveDelayMs).let { if (it < 0) 2 else it }
+        val next = order[(at + 1) % order.size]
+        s.waveDelayMs = next
+        cc.fornow.music.play.PcmTap.delayMs = next.toLong()
+        applyWaveLabels()
+        Dialogs.toast(
+            requireContext(),
+            if (next == 0) "波形不再延迟（会比声音略快）" else "波形延后 ${next}ms 显示"
+        )
+    }
+
+    /** 波形灵敏度：80% / 100% / 130% / 160% 四档，只放大画法，不改动音频本身 */
+    private fun cycleWaveGain() {
+        val s = App.settings
+        val order = intArrayOf(80, 100, 130, 160)
+        val at = order.indexOf(s.waveGainPct).let { if (it < 0) 1 else it }
+        val next = order[(at + 1) % order.size]
+        s.waveGainPct = next
+        cc.fornow.music.play.PcmTap.gain = (next / 100f).coerceIn(0.5f, 2f)
+        applyWaveLabels()
+        Dialogs.toast(requireContext(), "波形灵敏度 ${next}%（播放音量不受影响）")
+    }
+
+    private fun applyWaveLabels() {
+        val s = App.settings
+        runCatching {
+            requireView().findViewById<TextView>(R.id.btnWaveDelay).text = "延迟 ${s.waveDelayMs}ms"
+            requireView().findViewById<TextView>(R.id.btnWaveGain).text = "灵敏度 ${s.waveGainPct}%"
+        }
+    }
+
     private fun cycleCrossfade() {
         val s = App.settings
         val order = intArrayOf(0, 3, 5, 8)
@@ -695,6 +735,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                     lyricFontName(s2.lyricScale)
                 requireView().findViewById<TextView>(R.id.btnGlobalLyricOffset).text =
                     offsetName(s2.lyricOffsetMs)
+                requireView().findViewById<TextView>(R.id.btnWaveDelay).text =
+                    "延迟 ${s2.waveDelayMs}ms"
+                requireView().findViewById<TextView>(R.id.btnWaveGain).text =
+                    "灵敏度 ${s2.waveGainPct}%"
             }
             // 设置里是"开"不等于浮窗真的在屏幕上：缺悬浮窗权限或服务没跑时都不显示，
             // 一律写"已开启"会骗人

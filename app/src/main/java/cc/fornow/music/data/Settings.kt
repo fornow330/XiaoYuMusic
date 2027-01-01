@@ -119,6 +119,20 @@ class Settings(context: Context) {
         get() = sp.getBoolean(KEY_REPLAY_GAIN, false)
         set(v) = sp.edit().putBoolean(KEY_REPLAY_GAIN, v).apply()
 
+    /**
+     * 波形延迟对齐（毫秒）。
+     * PCM 取自播放链路，比扬声器真正出声早一段（AudioTrack 缓冲），五档可调：
+     * 觉得波形"抢在鼓点前面"就加大，觉得"慢半拍"就减小。
+     */
+    var waveDelayMs: Int
+        get() = sp.getInt(KEY_WAVE_DELAY, 150)
+        set(v) = sp.edit().putInt(KEY_WAVE_DELAY, v).apply()
+
+    /** 波形灵敏度（百分比）：100 = 原始电平，越大起伏越夸张 */
+    var waveGainPct: Int
+        get() = sp.getInt(KEY_WAVE_GAIN, 100)
+        set(v) = sp.edit().putInt(KEY_WAVE_GAIN, v).apply()
+
     var lastScanAt: Long
         get() = sp.getLong(KEY_LAST_SCAN, 0L)
         set(v) = sp.edit().putLong(KEY_LAST_SCAN, v).apply()
@@ -147,6 +161,8 @@ class Settings(context: Context) {
         private const val KEY_LYRIC_OFFSET = "lyric_offset"
         private const val KEY_OVERLAY_ACCENT = "overlay_accent"
         private const val KEY_NOTIFY_LYRIC = "notify_lyric"
+        private const val KEY_WAVE_DELAY = "wave_delay_ms"
+        private const val KEY_WAVE_GAIN = "wave_gain_pct"
 
         const val DEFAULT_KEYWORDS =
             "ringtones,notifications,alarms,notification_sound,alarm_sound,whatsapp,telegram," +

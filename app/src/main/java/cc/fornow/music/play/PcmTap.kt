@@ -49,6 +49,14 @@ object PcmTap {
     var delayMs: Long = 150L
 
     /**
+     * 画出来的电平放大倍数（1 = 原始）。
+     * 安静的歌原始电平只有 0.1 左右，波形贴着中线几乎看不出起伏；
+     * 这里只放大"画法"，音频本身一个采样都不改。
+     */
+    @Volatile
+    var gain: Float = 1f
+
+    /**
      * 每次建 AudioSink 都新建一个实例。
      * BaseAudioProcessor 有"是否已挂上"的状态，一个实例被两个 sink 共用时，
      * 重建播放器（错误恢复、睡眠定时释放）后新的 sink 会configure 失败、直接没声音。
@@ -188,9 +196,11 @@ object PcmTap {
         // 波形视图那边直接复用。注意别再减 128——那样静音会被读成满幅。
         // 波形直接取"最近 1024 个样本"这一整窗，而不是这一批的尾巴：
         // 一批可能只有一两百帧，出帧间隔却有 55ms，用单批会只画出零头、剩下的时间空着
+        val g = gain.coerceIn(0.5f, 2f)
         val wave = ByteArray(FFT_SIZE)
         for (i in 0 until FFT_SIZE) {
-            wave[i] = ((recent[i] * 120f + 128f).toInt().coerceIn(0, 255)).toByte()
+            val v = (recent[i] * g).coerceIn(-1f, 1f)
+            wave[i] = ((v * 120f + 128f).toInt().coerceIn(0, 255)).toByte()
         }
 
         enqueue(Frame(wave, fftBands(), now + delayMs))
