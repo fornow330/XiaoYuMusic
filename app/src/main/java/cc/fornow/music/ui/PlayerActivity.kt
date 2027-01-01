@@ -941,12 +941,8 @@ class PlayerActivity : AppCompatActivity() {
         syncUi()
         restartTicker()
         // 从后台回来还停在波形页：把波形重新接上
+        // 回到播放页要重新接上数据出口（onStop 里断开了）；封面页不需要，别白算频谱
         if (currentPage() == Page.MIX) ensureWavePermissionThenStart()
-        // 回到播放页要重新接上数据出口（onStop 里断开了）
-        cc.fornow.music.play.PcmTap.sink = { w, f ->
-            wave.submitWave(w)
-            f?.let { wave.submitFft(it) }
-        }
     }
 
     override fun onDestroy() {

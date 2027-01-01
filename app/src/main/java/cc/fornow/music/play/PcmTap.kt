@@ -7,6 +7,7 @@ import android.os.SystemClock
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -20,7 +21,7 @@ import kotlin.math.sqrt
  * 而且天然和当前这首同步（这正是 MinePlayer、Dawn 的 FFT visualizer、
  * ExoPlayer-With_CustomVisualizer 等项目采用的做法）。
  *
- * 采样在音频线程上做（每 1024 帧一次），只算 RMS 与 32 段 FFT，开销几万次浮点运算，
+ * 采样在音频线程上做，只算 RMS 与 32 段 FFT，开销几万次浮点运算，
  * 相对于每秒几十次的回调可以忽略；结果通过 [sink] 交给波形视图，视图自己再切主线程。
  */
 object PcmTap {
@@ -30,7 +31,7 @@ object PcmTap {
     var lastFrameAt = 0L
         private set
 
-    /** 波形/频谱数据的接收方：参数是 8-bit 波形（128 为中心）与 32 段频谱字节 */
+    /** 波形/频谱数据的接收方：参数是 8-bit 波形（128 为中心，无符号 0..255）与 32 段×2 字节的频谱 */
     @Volatile
     var sink: ((ByteArray, ByteArray?) -> Unit)? = null
 
@@ -38,25 +39,56 @@ object PcmTap {
     fun hasData(): Boolean =
         lastFrameAt > 0L && SystemClock.uptimeMillis() - lastFrameAt < 1500L
 
+    /**
+     * 延迟对齐：AudioProcessor 拿到的 PCM 早于真正从扬声器出来的声音。
+     * 解码后的数据进 AudioTrack 还有一段要缓冲播放，缓冲长度通常在 100~250ms，
+     * 所以直连的波形会比听到的声音"抢"一百多毫秒，快歌鼓点上很明显。
+     * 这里把每一帧连同"该显示的时长"入队，等到期了才交给视图，视觉就和声音对上了。
+     */
+    @Volatile
+    var delayMs: Long = 150L
+
     val processor: AudioProcessor by lazy { TapProcessor() }
 
     // ---------------- 实现 ----------------
 
-    private const val FFT_SIZE = 512
+    /**
+     * 1024 点：44.1kHz 下分辨率 43Hz。512 点时只有 86Hz，
+     * 低频整块（贝斯、底鼓）全挤在一两个 bin 里，频谱柱左边一大片永远同一个高度、看着不动。
+     */
+    private const val FFT_SIZE = 1024
     private const val BANDS = 32
 
-    /** 分析的缓冲复用，避免音频线程每帧都分配几 KB */
-    private val mono = FloatArray(1024)
+    /** 一批 PCM 最多取这么多帧（约 46ms@44.1k），够算 RMS 又不会拖住音频线程 */
+    private const val MAX_FRAMES = 2048
+
+    /** 对齐队列最多攒这么多帧，超过就丢最旧的（设备异常时防止无限堆积） */
+    private const val MAX_PENDING = 16
+
+    private class Frame(val wave: ByteArray, val fft: ByteArray?, val dueAt: Long)
+
+    private val queueLock = Any()
+    private val pending = ArrayDeque<Frame>()
+
+    /** 解析后的一批单声道样本 */
+    private val chunk = FloatArray(MAX_FRAMES)
+
+    /**
+     * 最近 FFT_SIZE 个单声道样本。
+     * ExoPlayer 每次给的数据量不固定（有时只有一两百帧），直接拿单次数据做 FFT 会样本不足、
+     * 低频分辨率虚高；滚一段固定长度的窗口，不管这批多少帧都基于"最新 1024 个样本"。
+     */
+    private val recent = FloatArray(FFT_SIZE)
     private val re = FloatArray(FFT_SIZE)
     private val im = FloatArray(FFT_SIZE)
     private val window = FloatArray(FFT_SIZE) { i ->
         // Hann 窗：不加窗时边界突变会把能量糊到整条频谱上（频谱泄漏）
         (0.5 - 0.5 * cos(2.0 * PI * i / (FFT_SIZE - 1))).toFloat()
     }
-    private val bandEdge = IntArray(BANDS + 1) { i ->
-        // 频段按对数分布：音乐能量集中在低频，线性切分会让左边几根柱狂跳、右边一动不动
-        ((Math.pow(2.0, i * 8.0 / BANDS) - 1.0) * FFT_SIZE / 512.0).toInt().coerceIn(1, FFT_SIZE / 2 - 1)
-    }
+
+    /** 32 段的对数频率边界（bin 下标），由 buildEdges 按真实采样率算出来 */
+    private val bandEdge = IntArray(BANDS + 1)
+    private var edgesFor = 0
 
     private class TapProcessor : BaseAudioProcessor() {
 
@@ -66,7 +98,7 @@ object PcmTap {
             if (enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) {
                 return AudioProcessor.AudioFormat.NOT_SET
             }
-            noteFormat(inputAudioFormat.channelCount, enc == C.ENCODING_PCM_FLOAT)
+            noteFormat(inputAudioFormat.channelCount, enc == C.ENCODING_PCM_FLOAT, inputAudioFormat.sampleRate)
             return inputAudioFormat
         }
 
@@ -84,6 +116,8 @@ object PcmTap {
 
         override fun onReset() {
             // 换歌/停止时清空分析状态，别让上一首的尾巴留在新歌开头
+            recent.fill(0f)
+            synchronized(queueLock) { pending.clear() }
         }
     }
 
@@ -95,8 +129,9 @@ object PcmTap {
         val frameBytes = bytesPerSample * ch
         val frames = buf.size / frameBytes
         if (frames <= 0) return
+        if (edgesFor != lastSampleRate) buildEdges(lastSampleRate)
 
-        val want = if (frames > 1024) 1024 else frames
+        val want = if (frames > MAX_FRAMES) MAX_FRAMES else frames
         val startFrame = frames - want
         for (f in 0 until want) {
             var acc = 0f
@@ -115,26 +150,69 @@ object PcmTap {
                     acc += (((hi shl 8) or lo).toShort().toInt()) / 32768f
                 }
             }
-            mono[f] = (acc / ch).coerceIn(-1f, 1f)
+            chunk[f] = (acc / ch).coerceIn(-1f, 1f)
         }
 
-        // 8-bit 波形，128 为中心：与 Visualizer 的 waveform 同格式，波形视图那边直接复用
+        pushRecent(want)
+
+        // 8-bit 波形，128 为中心：与 Visualizer 的 waveform 同格式（无符号字节，读的时候再 &0xFF），
+        // 波形视图那边直接复用。注意别再减 128——那样静音会被读成满幅。
         val wave = ByteArray(want)
         for (i in 0 until want) {
-            wave[i] = ((mono[i] * 120f + 128f).toInt().coerceIn(0, 255) - 128).toByte()
+            wave[i] = ((chunk[i] * 120f + 128f).toInt().coerceIn(0, 255)).toByte()
         }
 
         lastFrameAt = SystemClock.uptimeMillis()
-        sink?.invoke(wave, fftBands(want))
+        enqueue(Frame(wave, fftBands(), lastFrameAt + delayMs))
+        pumpDue()
     }
 
-    /** 32 段频谱：取尾部 512 帧做 FFT，每段取最大幅值，压到 0..127 的 int8 */
-    private fun fftBands(available: Int): ByteArray? {
-        if (available < FFT_SIZE / 2) return null
-        val from = available - FFT_SIZE
+    /** 入队并按上限裁剪最旧的帧 */
+    private fun enqueue(f: Frame) {
+        synchronized(queueLock) {
+            pending.addLast(f)
+            while (pending.size > MAX_PENDING) pending.removeFirst()
+        }
+    }
+
+    /**
+     * 把已经到期的帧交给视图，只交最后一帧（中间那些过期帧画出来只会是抖动）。
+     * 不另开线程：音频线程本来每十几毫秒就会进来一次，顺手排出即可；
+     * 暂停时队列里剩的帧会在恢复播放的第一次调用里一次排空。
+     */
+    private fun pumpDue() {
+        var latest: Frame? = null
+        val now = SystemClock.uptimeMillis()
+        synchronized(queueLock) {
+            while (true) {
+                val head = pending.firstOrNull() ?: break
+                if (head.dueAt > now) break
+                pending.removeFirst()
+                latest = head
+            }
+        }
+        latest?.let { f -> sink?.invoke(f.wave, f.fft) }
+    }
+
+    /** 把这一批样本推进"最近 1024 个样本"的窗口 */
+    private fun pushRecent(n: Int) {
+        if (n >= FFT_SIZE) {
+            System.arraycopy(chunk, n - FFT_SIZE, recent, 0, FFT_SIZE)
+            return
+        }
+        System.arraycopy(recent, n, recent, 0, FFT_SIZE - n)
+        System.arraycopy(chunk, 0, recent, FFT_SIZE - n, n)
+    }
+
+    /**
+     * 32 段频谱：取最新 1024 个样本做 FFT，每段取最大幅值，压到 0..127。
+     * 频段按对数切分（音乐能量集中在低频，线性切分会让左边几根柱狂跳、右边一动不动），
+     * 并且强制每段边界严格递增——以前直接把 2^(i/4) 取整再 clamp 到 1，
+     * 结果前九段全都是 bin 1，等于九根柱子读同一个频点，画出来就是一片不动的柱墙。
+     */
+    private fun fftBands(): ByteArray? {
         for (i in 0 until FFT_SIZE) {
-            val s = if (from + i >= 0) mono[from + i] else 0f
-            re[i] = s * window[i]
+            re[i] = recent[i] * window[i]
             im[i] = 0f
         }
         fft(re, im)
@@ -149,15 +227,33 @@ object PcmTap {
                 val mag = sqrt(re[k] * re[k] + im[k] * im[k])
                 if (mag > m) m = mag
             }
-            // FFT 幅值与窗长成正比：按 256 归一，再放大到 0..127 的量纲
-            val v = ((m / 256f) * 200f).coerceIn(0f, 127f).toInt()
+            // 满幅单频的正弦在对应 bin 上约等于 窗长/4：按它归一，再放大到 0..127
+            val v = ((m / (FFT_SIZE / 4f)) * 200f).coerceIn(0f, 127f).toInt()
             out[b * 2] = v.toByte()
             out[b * 2 + 1] = 0
         }
         return out
     }
 
-    /** 原地 radix-2 FFT（512 点，足够画 32 段频谱） */
+    /** 按真实采样率把 45Hz~16kHz 对数切成 32 段，映射成 bin 下标 */
+    private fun buildEdges(sampleRate: Int) {
+        val sr = if (sampleRate > 0) sampleRate else 44100
+        val bins = FFT_SIZE / 2
+        val perBin = sr.toDouble() / FFT_SIZE
+        val loHz = max(perBin, 45.0)
+        val hiHz = minOf(16000.0, perBin * (bins - 1))
+        for (i in 0..BANDS) {
+            val hz = if (hiHz <= loHz) loHz else loHz * Math.pow(hiHz / loHz, i.toDouble() / BANDS)
+            var b = Math.round(hz / perBin).toInt().coerceIn(1, bins - 1)
+            // 严格递增：低端分辨率不够时就往后挪一个 bin，绝不让两段读同一个频点
+            val prev = if (i == 0) 0 else bandEdge[i - 1]
+            b = max(prev + 1, b).coerceAtMost(bins)
+            bandEdge[i] = b
+        }
+        edgesFor = sr
+    }
+
+    /** 原地 radix-2 FFT（1024 点，足够画 32 段频谱） */
     private fun fft(re: FloatArray, im: FloatArray) {
         val n = re.size
         var j = 0
@@ -209,9 +305,13 @@ object PcmTap {
     @Volatile
     private var lastWasFloat = false
 
+    @Volatile
+    private var lastSampleRate = 44100
+
     /** 由 TapProcessor 在 configure 时调用（同文件内，保持状态简单） */
-    private fun noteFormat(channels: Int, isFloat: Boolean) {
+    private fun noteFormat(channels: Int, isFloat: Boolean, sampleRate: Int) {
         lastChannels = channels
         lastWasFloat = isFloat
+        lastSampleRate = if (sampleRate > 0) sampleRate else 44100
     }
 }

@@ -283,8 +283,9 @@ class WaveView @JvmOverloads constructor(
             var m = 0f
             for (k in 0 until seg) {
                 val idx = (i * seg + k) * 2
-                val re = bytes[idx].toInt()
-                val im = bytes[idx + 1].toInt()
+                // PcmTap 交上来的是无符号幅度字节（0..127），别当有符号读，否则 128 以上会翻成负数
+                val re = bytes[idx].toInt() and 0xFF
+                val im = bytes[idx + 1].toInt() and 0xFF
                 val mag = sqrt((re * re + im * im).toDouble()).toFloat()
                 if (mag > m) m = mag
             }
@@ -459,16 +460,20 @@ class WaveView @JvmOverloads constructor(
     private fun drawDots(canvas: Canvas, w: Float, h: Float) {
         val cy = h / 2f
         val stepX = w / (POINTS - 1)
-        val maxR = dp(4.6f)
+        // 原来位移只有 ±7dp、半径最大 5.4dp，放在几十上百 dp 高的视图里几乎看不出在动，
+        // 看着就像一排固定不动的点；按视图高度取振幅，点也跟着放大，动静才对得上声音
+        val swing = ((h / 2f - dp(8f)) * 0.55f).coerceIn(dp(6f), dp(26f))
+        val maxR = (h * 0.06f).coerceIn(dp(2.2f), dp(7f))
         val r0 = Color.red(color)
         val g0 = Color.green(color)
         val b0 = Color.blue(color)
         fillPaint.shader = null
         for (i in 0 until POINTS) {
             val amp = sampleAt(i)
-            val dy = (if (i % 2 == 0) 1 else -1) * amp * dp(7f)
-            fillPaint.color = Color.argb((60 + 190 * amp).toInt(), r0, g0, b0)
-            canvas.drawCircle(i * stepX, cy + dy, dp(0.8f) + maxR * amp, fillPaint)
+            val dy = (if (i % 2 == 0) 1 else -1) * amp * swing
+            // 静音时几乎透明（原来固定 60 的底透明度，看着就是一排常亮的点）
+            fillPaint.color = Color.argb((18 + 237 * amp).toInt().coerceIn(0, 255), r0, g0, b0)
+            canvas.drawCircle(i * stepX, cy + dy, dp(0.6f) + maxR * amp, fillPaint)
         }
     }
 
