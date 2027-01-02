@@ -311,6 +311,10 @@ object Covers {
         val uri = ContentUris.withAppendedId(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id
         )
+        // loadThumbnail 是 API 29 才有的方法；minSdk 是 24，低版本上调用会抛
+        // NoSuchMethodError —— 它是 Error 不是 Exception，下面那个 catch 根本抓不住，直接崩。
+        // 低版本没有这条路就认「抽不到封面」，封面另有 MediaMetadataRetriever 那条路兜着
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
         val bmp: Bitmap = try {
             ctx.contentResolver.loadThumbnail(uri, Size(512, 512), null)
         } catch (e: Exception) {

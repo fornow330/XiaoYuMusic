@@ -954,10 +954,29 @@ object Dialogs {
             ))
             .setAutoCancel(true)
             .build()
-        runCatching {
-            androidx.core.app.NotificationManagerCompat.from(ctx).notify(4321, n)
+        val nm = androidx.core.app.NotificationManagerCompat.from(ctx)
+        // Android 13+ 发通知要 POST_NOTIFICATIONS：没有它 notify() 会被系统静默丢弃
+        // （部分 ROM 还会抛 SecurityException）。先显式查一次，把原因说给用户听
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                ctx, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            toast(activity, "没有「通知」权限：到系统设置里允许「小羽音乐」发通知再试")
+            return
         }
-        toast(activity, "已发测试通知，看看通知栏有没有出现")
+        // 没有通知权限时 notify 会被系统直接丢弃，先说清楚原因，
+        // 不要让用户以为"点了没反应"
+        if (!nm.areNotificationsEnabled()) {
+            toast(activity, "这个应用的通知被关掉了：到系统设置里打开「小羽音乐」的通知再试")
+            return
+        }
+        val r = runCatching { nm.notify(4321, n) }
+        if (r.isSuccess) {
+            toast(activity, "已发测试通知，看看通知栏有没有出现")
+        } else {
+            toast(activity, "发不出去：${r.exceptionOrNull()?.message}")
+        }
     }
 
     /** 测试通知用的渠道：跟播放通知同一个，缺了就建 */

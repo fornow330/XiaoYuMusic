@@ -11,6 +11,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -19,6 +20,7 @@ import cc.fornow.music.R
 import cc.fornow.music.ui.PlayerActivity
 import kotlinx.coroutines.launch
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
@@ -99,8 +101,10 @@ class PlaybackService : MediaSessionService() {
                         refreshNotification()
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
+                    // 要用 SessionError 里的错误码：SessionResult 上那个同名常量不是合法值，
+                    // 控制器那边会把它当成"未知结果"，以后 media3 收紧校验还会直接抛异常
                     return Futures.immediateFuture(
-                        SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+                        SessionResult(SessionError.ERROR_NOT_SUPPORTED)
                     )
                 }
             })

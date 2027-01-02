@@ -1028,6 +1028,16 @@ P
 - **频谱柱改用 FFT**：512 组复数分 32 段取最大幅值，`/96` 归一后开 `^0.7` 提小信号，低中高频不再是同一份波形的变形。
 - `WaveView` 数据接口：`submit(bytes)` → `submitWave(bytes)` + `submitFft(bytes)`，`reset()` 同时清电平历史与频谱。
 
+## v0.5.154（2026-01-02）
+
+把 `gradle lintRelease` 当成发版门禁跑了一遍，76 个 error 全清，其中两个是**低版本必崩的真 bug**：
+
+- `util/Covers.kt`：`ContentResolver.loadThumbnail` 是 API 29 才有的方法，minSdk 24 上会抛 `NoSuchMethodError` —— 它是 `Error` 不是 `Exception`，外层 `catch (e: Exception)` 根本抓不住，**点开就闪退**。改为 API < 29 直接返回 null，封面另有 `MediaMetadataRetriever` 那条路兜着。
+- `data/Library.kt`：`ThreadLocal.withInitial` 是 API 26 才有的方法，Android 7.0/7.1 上**一排序就闪退**。改为 `object : ThreadLocal<Collator>() { override fun initialValue() }`，语义等价、API 1 就有。
+- `play/PlaybackService.kt`：自定义命令返回 `SessionResult.RESULT_ERROR_NOT_SUPPORTED` 不是合法值（lint `WrongConstant`），改用 `SessionError.ERROR_NOT_SUPPORTED`。
+- `ui/Dialogs.kt`：测试通知先查 `POST_NOTIFICATIONS`（Android 13+）与通知总开关，没权限时直接告诉用户去哪打开，而不是"点了没反应"。
+- `PcmTap` / `Eq` / `EqPanel` / `LyricNotification` / `PlaybackService` / `PlayerHub` / `SettingsFragment` 补 `@OptIn(UnstableApi::class)`：60+ 条 `UnsafeOptInUsageError` 消失。意义不只是消噪音——media3 标记 `UnstableApi` 的接口随时可能改签名，标注之后升级时会在编译期报出来，不会变成运行时静默失效。
+
 ## v0.5.151（2026-01-02）
 
 - 新增「波形延迟」设置（设置 → 播放与音效 → 延迟）：`0 / 75 / 150 / 250 / 400ms` 五档，`Settings.waveDelayMs`，直接写 `PcmTap.delayMs`。延迟对齐不能再写死——每台机器的 AudioTrack 缓冲不同，用户要能自己校准到“鼓点和波形同一时刻”。

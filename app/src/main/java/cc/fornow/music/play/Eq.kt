@@ -12,6 +12,7 @@ import cc.fornow.music.App
  * 不写死「10 段」——写死的话在只有 5 段的机器上后面几段是无效控件。
  * 效果挂在 ExoPlayer 的 audioSessionId 上，切歌不重建，换 session 时重新挂。
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object Eq {
 
     private const val TAG = "Eq"

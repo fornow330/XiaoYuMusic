@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 /**
  * 全局唯一的播放器实例：UI 直接操作它，PlaybackService 用 MediaSession 包住它出通知/锁屏控制。
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object PlayerHub {
 
     private var exo: ExoPlayer? = null

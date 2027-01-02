@@ -24,6 +24,7 @@ import kotlin.math.sqrt
  * 采样在音频线程上做，只算 RMS 与 32 段 FFT，开销几万次浮点运算，
  * 相对于每秒几十次的回调可以忽略；结果通过 [sink] 交给波形视图，视图自己再切主线程。
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object PcmTap {
 
     /** 最近一次真正拿到 PCM 的时刻；0 表示还没播过 */

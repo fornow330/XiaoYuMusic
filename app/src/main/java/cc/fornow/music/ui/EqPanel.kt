@@ -16,6 +16,7 @@ import cc.fornow.music.play.PlayerHub
  * 均衡器面板：段数按设备实际的来（多数机器 5 段），再加一条低音增强。
  * 没有系统均衡器的机器直接告知不可用，不摆一堆无效滑块。
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object EqPanel {
 
     /** 低音增强挂不上只提示一次，不然拖一下弹一次 */

@@ -1,11 +1,13 @@
 {
-  "versionCode": 184,
-  "versionName": "0.5.151",
+  "versionCode": 187,
+  "versionName": "0.5.154",
   "downloadUrl": "https://my.feishu.cn/drive/folder/CXHWfkrnBlLPmmd7mmKc0motnYl",
   "notes": [
-    "加：设置页「播放与音效」新增「延迟 150ms」——波形延迟对齐五档可调（0/75/150/250/400ms），觉得波形抢在鼓点前就加大、慢半拍就减小，每台机器的 AudioTrack 缓冲不一样",
-    "加：新增「灵敏度 100%」——四档 80/100/130/160%，安静的歌波形贴着中线看不出起伏时调大；只放大画法，音频本身一个采样都不改",
-    "改：波形延迟与灵敏度都记在本地，重启后保留；在设置页改完回到播放页立刻生效",
-    "优化：波形延迟真正按设置值走（之前固定 150ms），到期帧仍然每批 PCM 就排一次，实际延迟与设定值相差不超过一个出帧间隔"
+    "修（真崩溃）：Android 7/8/9 上抽取内嵌封面会直接闪退——loadThumbnail 是 API 29 才有的方法，低版本抛 NoSuchMethodError，而它是 Error 不是 Exception，原来的 catch 抓不住；已按版本分流",
+    "修（真崩溃）：Android 7.0/7.1 上一排序就闪退——ThreadLocal.withInitial 是 API 26 才有的方法，换成一直可用的 initialValue() 写法",
+    "修：通知「喜欢」按钮返回的结果码用了不合法的常量，控制器会当成未知结果；改用 SessionError.ERROR_NOT_SUPPORTED",
+    "修：测试通知不再“点了没反应”——先查 Android 13+ 的 POST_NOTIFICATIONS 与总开关，没权限时直接说明去哪打开",
+    "修（静态检查）：给 media3 的不稳定 API 补上显式标注，lint 的 76 个错误清零，以后升级 media3 一旦签名变化会在编译期报出来，而不是运行时静默失效",
+    "说明：这一版把 gradle lintRelease 纳入了发版门禁，76 errors → 0；剩余警告均为低版本属性提示（clipToOutline 等），不影响功能"
   ]
 }

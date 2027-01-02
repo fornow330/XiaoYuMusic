@@ -186,7 +186,11 @@ object Library {
      * Collator 造一次要加载排序规则，几千首排序时这一下不算白花；
      * 但它内部有状态、不能多线程同时用（扫描和改排序都在 IO 上跑），所以按线程缓存。
      */
-    private val collators = ThreadLocal.withInitial { Collator.getInstance(Locale.CHINA) }
+    // ThreadLocal.withInitial 是 API 26 才加的，minSdk 24 上会抛 NoSuchMethodError（Error，
+    // 不会被 runCatching 抓到）——只要一排序就崩。用一直就有的 initialValue() 写法等价
+    private val collators = object : ThreadLocal<Collator>() {
+        override fun initialValue(): Collator = Collator.getInstance(Locale.CHINA)
+    }
 
     fun sortTracks(list: List<Track>, mode: Int): List<Track> {
         if (list.size < 2) return list

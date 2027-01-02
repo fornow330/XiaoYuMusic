@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
  * 避免自己拼 PendingIntent 把媒体按钮弄坏。
  * 通知 ID 与默认通知一致（1001），否则会同时出现两条媒体通知。
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class LyricNotificationProvider(private val host: PlaybackService) : MediaNotification.Provider {
 
     override fun createNotification(
@@ -229,6 +230,7 @@ class LyricNotificationProvider(private val host: PlaybackService) : MediaNotifi
  * 重建走 MediaSessionService.onUpdateNotification（公开方法），不自己 notify，
  * 免得跟前台通知抢同一个 ID。
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object LyricTicker {
 
     @Volatile
