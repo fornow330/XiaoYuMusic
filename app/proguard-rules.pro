@@ -10,3 +10,8 @@
 
 # 播放服务由系统按类名实例化，不能被改名
 -keep class cc.fornow.music.play.PlaybackService { *; }
+
+# jmac（纯 Java 的 ape 解码器）按压缩等级/文件版本分派到几十个 AntiPredictor / NNFilter 子类，
+# R8 裁掉任何一个都会在解 ape 时冒 ClassNotFoundException
+-keep class davaguine.jmac.** { *; }
+-dontwarn davaguine.jmac.**

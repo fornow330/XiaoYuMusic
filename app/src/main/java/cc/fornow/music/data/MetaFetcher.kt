@@ -180,7 +180,8 @@ object MetaFetcher {
         title: String,
         artist: String,
         album: String,
-        durationSec: Long
+        durationSec: Long,
+        budgetMs: Long = TOTAL_BUDGET_MS
     ): Lyrics? {
         if (title.isBlank()) return null
         // 可空：抓不到也要回一个 null，好让下面知道"这个源已经答过了"

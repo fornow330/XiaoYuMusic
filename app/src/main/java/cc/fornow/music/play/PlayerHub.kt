@@ -12,6 +12,8 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import cc.fornow.music.App
+import cc.fornow.music.data.ApeCache
+import cc.fornow.music.data.ApeCodec
 import cc.fornow.music.data.Track
 import cc.fornow.music.ui.Dialogs
 import cc.fornow.music.util.Covers
@@ -77,7 +79,27 @@ object PlayerHub {
      * 用户只能自己一首首手动跳过；遇到曲库里成批的 ape/wma/midi 就完全没法听。
      */
     private fun onTrackError(ctx: Context, error: PlaybackException) {
-        val path = runCatching { current(ctx)?.path }.getOrNull().orEmpty()
+        val cur = runCatching { current(ctx) }.getOrNull()
+        val path = cur?.path.orEmpty()
+        // .ape：报错是正常的（播放器没有 ape 解码器）。转码后按原队列位置重播，
+        // 而不是像其它格式那样跳到下一首——用户点的是这首，就该听到这首
+        if (cur != null && ApeCodec.isApe(path) && !ApeCache.has(ctx, path)) {
+            lastErrPath = path
+            lastErrAt = android.os.SystemClock.elapsedRealtime()
+            failStreak = 0
+            mainHandler.post { Dialogs.toast(ctx, "这首是 .ape，正在转成可播放的 m4a…") }
+            ApeCache.ensure(ctx, cur) { ok, msg ->
+                if (!ok) {
+                    mainHandler.post { Dialogs.toast(ctx, msg ?: "这首 .ape 转码失败") }
+                    return@ensure
+                }
+                // 换了 uri 必须重建时间线才会用上缓存文件，原地 seek 还是原来那条
+                val q = queue
+                val i = currentIndex(ctx)
+                if (q.isNotEmpty() && i in q.indices) mainHandler.post { play(ctx, q, i) }
+            }
+            return
+        }
         val file = path.substringAfterLast('/')
         val name = file.substringBeforeLast('.').ifBlank { "这首歌" }
         val ext = file.substringAfterLast('.', "").lowercase(Locale.ROOT)
@@ -361,6 +383,17 @@ object PlayerHub {
     fun play(context: Context, tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
         appCtx = context.applicationContext
+        val start = tracks.getOrNull(startIndex.coerceIn(0, tracks.size - 1))
+        // .ape 播放器自己解不了：先把这首转成 m4a（应用私有目录，只转一次），转完再真正开播。
+        // 不这么做的话点开就是一句"格式不受支持"，得用户自己去电脑上想办法
+        if (start != null && ApeCache.needs(context, start)) {
+            Dialogs.toast(context, "这首是 .ape，正在转成可播放的 m4a…")
+            ApeCache.ensure(context, start) { ok, msg ->
+                if (ok) play(context, tracks, startIndex, shuffle)
+                else Dialogs.toast(context, msg ?: "这首 .ape 转码失败")
+            }
+            return
+        }
         queue = tracks
         val p = player(context)
         val items = tracks.map { toMediaItem(context, it) }
@@ -710,7 +743,8 @@ object PlayerHub {
         if (!isUnknown(track.meta?.album ?: track.album)) meta.setAlbumTitle(track.displayAlbum)
         artworkUri(ctx, track)?.let { meta.setArtworkUri(it) }
         return MediaItem.Builder()
-            .setUri(track.uri)
+            // ape 换成转码后的 m4a 缓存；mediaId 仍然用原路径，收藏/次数/歌词都还对着原曲
+            .setUri(ApeCache.uriFor(ctx, track) ?: track.uri)
             .setMediaId(track.path)
             .setMediaMetadata(meta.build())
             .build()

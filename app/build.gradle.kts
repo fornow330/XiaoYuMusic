@@ -11,8 +11,8 @@ android {
         applicationId = "cc.fornow.music"
         minSdk = 24
         targetSdk = 34
-        versionCode = 188
-        versionName = "0.5.155"
+        versionCode = 189
+        versionName = "0.5.156"
         vectorDrawables.useSupportLibrary = true
         // App 自身文案全中文，库自带的几十种语言 strings 只会把 resources.arsc 撑大
         resourceConfigurations += listOf("zh")
@@ -75,4 +75,9 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("io.coil-kt:coil:2.6.0")
+
+    // 纯 Java 的 Monkey's Audio（.ape）解码器：194KB，不含 native 库。
+    // 只用它的 decoder 包，player/JavaSound 那部分在 Android 上不会被加载。
+    // 走本地 jar 而不是依赖仓库：JitPack 上这份的 POM 解析不过
+    implementation(files("libs/jmac.jar"))
 }

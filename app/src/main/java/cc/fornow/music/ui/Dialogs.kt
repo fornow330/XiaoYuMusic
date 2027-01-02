@@ -1189,36 +1189,21 @@ object Dialogs {
     private fun fetchLyrics(activity: AppCompatActivity, track: Track, onChanged: () -> Unit) {
         val dlg = progress(activity, "正在获取歌词…")
         activity.lifecycleScope.launch {
-            val r = withProgress(dlg) {
-                MetaFetcher.lyrics(
-                    track.displayTitle, track.displayArtist, track.displayAlbum, track.duration / 1000
-                )
-            }
+            // 走 Enricher.fetchLyrics：它会按「原样 → 去掉版本后缀 → 文件名拆解 → 只要歌名」
+            // 四组关键词依次试，比自己拿原样标签问一次命中率高得多
+            val r = withProgress(dlg) { cc.fornow.music.data.Enricher.fetchLyrics(track) }
             if (activity.isFinishing || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)) return@launch
             if (r.isFailure) {
                 toast(activity, "获取歌词失败：${r.exceptionOrNull()?.message ?: "网络异常"}")
                 return@launch
             }
-            val lyr = r.getOrNull()
-            val text = lyr?.synced?.ifBlank { null } ?: lyr?.plain
-            if (text.isNullOrBlank() || stripLrc(text).isBlank()) {
-                toast(activity, "没找到可用歌词")
+            val text = track.meta?.lyrics
+            if (r.getOrDefault(false).not() || text.isNullOrBlank() || stripLrc(text).isBlank()) {
+                toast(activity, "没找到可用歌词：歌名带版本后缀时，可以先把歌名改干净再试一次")
                 return@launch
             }
-            val o = track.meta?.copy() ?: MetaOverride()
-            // 只有真的换到了另一份歌词才清偏移。以前是无条件清零：
-            // 用户校准好的歌，手滑点一下「重新获取」抓到一模一样的词，辛苦对齐的偏移就没了
-            val sameLyrics = text == o.lyrics
-            o.lyrics = text
-            if (!sameLyrics) o.lyrOffsetMs = 0
-            MetaStore.put(track.path, o)
-            track.meta = o
-            // 和 Enricher.fetchLyrics 保持一致：立刻落盘。只走合并写的话，
-            // 用户抓完歌词马上切歌/退后台把进程划掉，这份歌词就白抓了
-            withContext(Dispatchers.IO) {
-                MetaStore.flush()
-                Library.refreshMeta()
-            }
+            // 落盘与刷新在 Enricher 里已经做过，这里只换列表里这一条的实例
+            withContext(Dispatchers.IO) { Library.refreshMeta() }
             // 落盘这一下要几十毫秒，期间用户可能已经退出去了；
             // showLyrics 里是直接 popup 一个 AlertDialog，页面没了再 show() 会 BadTokenException 崩掉
             if (activity.isFinishing ||

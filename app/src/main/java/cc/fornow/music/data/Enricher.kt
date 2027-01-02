@@ -93,17 +93,41 @@ object Enricher {
         return s.replace(SPACE_RE, " ").trim()
     }
 
-    /** 只补歌词，不动其它字段（播放页「联网获取歌词」用） */
+    /** 每组关键词给多少毫秒：三个源并行，2.2 秒足够拿到快的那两个 */
+    private const val LYRIC_BUDGET_MS = 2200L
+
+    /**
+     * 只补歌词，不动其它字段（播放页「联网获取歌词」用）。
+     *
+     * 「实在找不到歌词」多半不是音源没有，而是**搜索词本身就查不到**：
+     * 标签里的歌名常带「(Live)」「(女声版)」「feat.xxx」，或者干脆整串文件名
+     * 「01 - 半壶纱 - 刘珂矣」。以前只拿原样的歌名+歌手问一次，查不到就结束了。
+     * 现在按「原样 → 去掉版本后缀 → 从文件名拆 → 只留歌名」四组依次试，
+     * 拿到带时间轴的就停；全程只拿到纯文本的话，用第一份纯文本兜底。
+     */
     suspend fun fetchLyrics(track: Track): Boolean = withContext(Dispatchers.IO) {
         // album 和 autoEnrich 一样只用真值：displayAlbum 在没有专辑时会兜底成「未知专辑」，
         // 拿它去过滤音源，lrclib 那边直接命中不了
         val album = track.meta?.album?.takeIf { it.isNotBlank() }
             ?: track.album.takeIf { !isUnknown(it) }
             ?: ""
-        val l = MetaFetcher.lyrics(
-            track.displayTitle, track.displayArtist, album, track.duration / 1000
-        ) ?: return@withContext false
-        val text = l.synced?.ifBlank { null } ?: l.plain?.ifBlank { null } ?: return@withContext false
+        var plain: String? = null
+        for (q in lyricQueries(track, album)) {
+            val l = MetaFetcher.lyrics(q.first, q.second, q.third, track.duration / 1000, LYRIC_BUDGET_MS)
+                ?: continue
+            val synced = l.synced?.ifBlank { null }
+            val any = synced ?: l.plain?.ifBlank { null } ?: continue
+            if (synced == null) {
+                if (plain == null) plain = any
+                continue
+            }
+            return@withContext saveLyrics(track, any)
+        }
+        val text = plain ?: return@withContext false
+        saveLyrics(track, text)
+    }
+
+    private fun saveLyrics(track: Track, text: String): Boolean {
         val old = track.meta?.copy() ?: MetaOverride()
         // 只有换到的是另一份歌词才清偏移（时间轴跟上一份不一样，旧校准会整首对不上）。
         // 抓回来的是同一份词时保留用户已经校准过的偏移，否则"重新获取"一次就白调了
@@ -112,8 +136,59 @@ object Enricher {
         MetaStore.put(track.path, o)
         MetaStore.flush()
         track.meta = o
-        true
+        return true
     }
+
+    /** 依次尝试的查询组合：越靠前越精确，越靠后越宽容 */
+    private fun lyricQueries(track: Track, album: String): List<Triple<String, String, String>> {
+        val out = ArrayList<Triple<String, String, String>>(4)
+        fun add(t: String, a: String, al: String) {
+            val tt = t.trim()
+            if (tt.isBlank()) return
+            val aa = if (isUnknown(a)) "" else a.trim()
+            if (out.any { it.first == tt && it.second == aa }) return
+            out.add(Triple(tt, aa, al))
+        }
+        val title = track.displayTitle
+        val artist = track.displayArtist
+        add(title, artist, album)
+        val clean = cleanTitle(title)
+        add(clean, artist, "")
+        // 文件名往往比标签干净：整串文件名的标签里，歌名是"01 - 半壶纱 - 刘珂矣"这种
+        fileNameParts(track.path, artist)?.let { add(it.first, it.second, "") }
+        // 歌手在源里写法不同（周杰伦 / Jay Chou），最后丢掉歌手只拿歌名试一次
+        add(clean.ifBlank { title }, "", "")
+        return out
+    }
+
+    /**
+     * 从文件名里猜 (歌名, 歌手)。
+     * 去掉扩展名、开头的音轨号、方括号里的噪声；「01 - 歌名 - 歌手」和「歌名 - 歌手」都认。
+     */
+    private fun fileNameParts(path: String, knownArtist: String): Pair<String, String>? {
+        var name = path.substringAfterLast('/').substringBeforeLast('.')
+        name = name.replace(BRACKET_RE, " ").replace(NOISE_RE, " ")
+        name = name.replace(Regex("""^\s*\d{1,3}\s*[.\-_、]\s*"""), " ")
+        name = name.replace(SPACE_RE, " ").trim()
+        if (name.isBlank() || name.length < 2) return null
+        val parts = name.split(" - ", " – ", "—", "_", "~")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        return when {
+            // 「01 - 歌名 - 歌手」：三段时中间那段是歌名
+            parts.size >= 3 -> parts[1] to parts[2]
+            parts.size == 2 -> {
+                // 分隔符方向不可靠：解析出的第一段如果正好是已知歌手，说明是「歌手 - 歌名」
+                val ka = if (isUnknown(knownArtist)) "" else knownArtist
+                val swap = ka.isNotBlank() && norm0(parts[0]) == norm0(ka)
+                if (swap) parts[1] to parts[0] else parts[0] to parts[1]
+            }
+            else -> name to ""
+        }
+    }
+
+    private fun norm0(x: String): String =
+        x.lowercase(java.util.Locale.ROOT).replace(Regex("""[\s\-_.,;:!?·'"~|/\\+&()（）\[\]【】]"""), "")
 
     /**
      * 把选定的候选落到本地。
