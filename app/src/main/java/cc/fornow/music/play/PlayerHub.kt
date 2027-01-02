@@ -9,12 +9,15 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import cc.fornow.music.App
 import cc.fornow.music.data.Track
+import cc.fornow.music.ui.Dialogs
 import cc.fornow.music.util.Covers
 import cc.fornow.music.util.isUnknown
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -60,6 +63,51 @@ object PlayerHub {
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** 连着头几首都解不了（整批格式都不支持）时，自动跳歌只会一首首空转，到上限就停下 */
+    private var failStreak = 0
+    private val MAX_FAIL_STREAK = 3
+    /** 上一条错误提示的曲目与时刻：主界面和播放页都挂着监听，别让它弹两遍 */
+    @Volatile private var lastErrPath: String? = null
+    @Volatile private var lastErrAt = 0L
+
+    /**
+     * 一首歌解不了时：说清楚是哪首、什么格式，然后自动跳到下一首。
+     * 以前只在界面上弹一条 toast 就停在这一首，顺序播放也跟着一起卡住，
+     * 用户只能自己一首首手动跳过；遇到曲库里成批的 ape/wma/midi 就完全没法听。
+     */
+    private fun onTrackError(ctx: Context, error: PlaybackException) {
+        val path = runCatching { current(ctx)?.path }.getOrNull().orEmpty()
+        val file = path.substringAfterLast('/')
+        val name = file.substringBeforeLast('.').ifBlank { "这首歌" }
+        val ext = file.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val why = if (ext.isNotEmpty()) ".$ext ${error.errorCodeName}" else error.errorCodeName
+        val now = android.os.SystemClock.elapsedRealtime()
+        // 同一首在 1.5 秒内重试出来的错误只提示一次（错误回调可能连着来好几次）
+        val show = path != lastErrPath || now - lastErrAt > 1500
+        if (show) {
+            lastErrPath = path
+            lastErrAt = now
+        }
+        failStreak++
+        if (failStreak >= MAX_FAIL_STREAK) {
+            failStreak = 0
+            mainHandler.post {
+                runCatching { pause() }
+                if (show) Dialogs.toast(ctx, "连续 $MAX_FAIL_STREAK 首都无法播放，已暂停（$why）——这些格式可能不被支持")
+            }
+            return
+        }
+        mainHandler.post {
+            val jumped = runCatching { next(ctx) }.getOrDefault(false)
+            if (show) {
+                Dialogs.toast(
+                    ctx,
+                    "「$name」无法播放（$why）" + if (jumped) "，已自动跳到下一首" else "；队列里没有下一首"
+                )
+            }
+        }
+    }
 
     /**
      * @param applyNow 改完立刻把音量按新基准重设一次。
@@ -180,7 +228,18 @@ object PlayerHub {
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (isPlaying) Fade.refresh() else Fade.stop()
+                    if (isPlaying) {
+                        // 真的出声了才算这一批歌里有能播的，失败计数归零
+                        failStreak = 0
+                        Fade.refresh()
+                    } else {
+                        Fade.stop()
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    val ctx = appCtx ?: return
+                    onTrackError(ctx, error)
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

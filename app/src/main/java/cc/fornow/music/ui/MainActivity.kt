@@ -113,8 +113,8 @@ class MainActivity : AppCompatActivity() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = updateMini()
         override fun onPlaybackStateChanged(playbackState: Int) = updateMini()
         override fun onPlayerError(error: PlaybackException) {
-            // 格式不支持（比如某些 ape / midi）时别一声不响地停住
-            Dialogs.toast(this@MainActivity, "这首歌无法播放（${error.errorCodeName}），可能格式不受支持")
+            // 提示文案与"自动跳到下一首"统一在 PlayerHub.onTrackError 里做（那里能拿到文件名/格式，
+            // 也只有一个出口）。这里只刷新界面，否则主界面和播放页会各弹一次同样的话
             updateMini()
         }
     }

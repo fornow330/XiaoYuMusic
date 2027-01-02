@@ -156,7 +156,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            Dialogs.toast(this@PlayerActivity, "这首歌无法播放（${error.errorCodeName}），可能格式不受支持")
+            // 同 MainActivity：提示与自动跳过由 PlayerHub 统一处理，这里只同步界面状态
             syncUi()
         }
     }
