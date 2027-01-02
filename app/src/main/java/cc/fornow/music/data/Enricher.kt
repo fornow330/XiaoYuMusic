@@ -175,13 +175,15 @@ object Enricher {
             .map { it.trim() }
             .filter { it.isNotBlank() }
         return when {
-            // 「01 - 歌名 - 歌手」：三段时中间那段是歌名
-            parts.size >= 3 -> parts[1] to parts[2]
-            parts.size == 2 -> {
+            // 开头的音轨号已经在上面的正则里剥掉了，剩下的「A - B - C」多半是
+            // 「歌名 - 歌手 - 专辑」。取中间那段当歌名会把歌手名当成歌名去搜，必然查不到
+            parts.size >= 2 -> {
+                val title0 = parts[0]
+                val artist0 = parts[1]
                 // 分隔符方向不可靠：解析出的第一段如果正好是已知歌手，说明是「歌手 - 歌名」
                 val ka = if (isUnknown(knownArtist)) "" else knownArtist
-                val swap = ka.isNotBlank() && norm0(parts[0]) == norm0(ka)
-                if (swap) parts[1] to parts[0] else parts[0] to parts[1]
+                val swap = ka.isNotBlank() && norm0(title0) == norm0(ka)
+                if (swap) artist0 to title0 else title0 to artist0
             }
             else -> name to ""
         }

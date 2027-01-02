@@ -66,6 +66,12 @@ object PlayerHub {
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /**
+     * 每次 play() 自增。ape 转码要十几秒，回调回来时用户很可能已经点了别的歌，
+     * 拿旧 token 的回调必须放弃，否则会把队列抢回之前那一份
+     */
+    @Volatile private var playToken = 0
+
     /** 连着头几首都解不了（整批格式都不支持）时，自动跳歌只会一首首空转，到上限就停下 */
     private var failStreak = 0
     private val MAX_FAIL_STREAK = 3
@@ -93,10 +99,14 @@ object PlayerHub {
                     mainHandler.post { Dialogs.toast(ctx, msg ?: "这首 .ape 转码失败") }
                     return@ensure
                 }
-                // 换了 uri 必须重建时间线才会用上缓存文件，原地 seek 还是原来那条
+                // 换了 uri 必须重建时间线才会用上缓存文件，原地 seek 还是原来那条。
+                // 但转码这十几秒里用户可能已经切到别的歌了，只在这一首仍是当前曲时才重播
                 val q = queue
-                val i = currentIndex(ctx)
-                if (q.isNotEmpty() && i in q.indices) mainHandler.post { play(ctx, q, i) }
+                val i = currentIndex(ctx).takeIf { it in q.indices }
+                    ?: q.indexOfFirst { it.path == path }
+                if (q.isNotEmpty() && i in q.indices && q[i].path == path) {
+                    mainHandler.post { play(ctx, q, i) }
+                }
             }
             return
         }
@@ -383,12 +393,14 @@ object PlayerHub {
     fun play(context: Context, tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
         appCtx = context.applicationContext
+        val token = ++playToken
         val start = tracks.getOrNull(startIndex.coerceIn(0, tracks.size - 1))
         // .ape 播放器自己解不了：先把这首转成 m4a（应用私有目录，只转一次），转完再真正开播。
         // 不这么做的话点开就是一句"格式不受支持"，得用户自己去电脑上想办法
         if (start != null && ApeCache.needs(context, start)) {
             Dialogs.toast(context, "这首是 .ape，正在转成可播放的 m4a…")
             ApeCache.ensure(context, start) { ok, msg ->
+                if (token != playToken) return@ensure
                 if (ok) play(context, tracks, startIndex, shuffle)
                 else Dialogs.toast(context, msg ?: "这首 .ape 转码失败")
             }

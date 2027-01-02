@@ -230,6 +230,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.btnReplayGain).setOnClickListener { toggleReplayGain() }
         view.findViewById<View>(R.id.btnWaveDelay).setOnClickListener { cycleWaveDelay() }
         view.findViewById<View>(R.id.btnWaveGain).setOnClickListener { cycleWaveGain() }
+        view.findViewById<View>(R.id.btnApeCache).setOnClickListener { clearApeCache() }
         view.findViewById<View>(R.id.btnBackup).setOnClickListener {
             runCatching { Backup.share(requireActivity() as AppCompatActivity) }
                 .onFailure { Dialogs.toast(requireContext(), "导出失败：${it.message}") }
@@ -627,6 +628,40 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             requireView().findViewById<TextView>(R.id.btnWaveDelay).text = "延迟 ${s.waveDelayMs}ms"
             requireView().findViewById<TextView>(R.id.btnWaveGain).text = "灵敏度 ${s.waveGainPct}%"
         }
+        runCatching {
+            val mb = cc.fornow.music.data.ApeCache.totalBytes(requireContext()) / 1024f / 1024f
+            requireView().findViewById<TextView>(R.id.btnApeCache).text =
+                "ape 转码缓存 " + String.format(java.util.Locale.US, "%.1f", mb) + "MB"
+        }
+    }
+
+    /**
+     * ape 转出来的 m4a 存在应用私有目录，一首歌几 MB。听得多时会一直涨，
+     * 这里让用户能看到占用、能一键清掉（下次播到再自动重转）。
+     */
+    private fun clearApeCache() {
+        val ctx = requireContext()
+        val mb = cc.fornow.music.data.ApeCache.totalBytes(ctx) / 1024f / 1024f
+        if (mb < 0.1f) {
+            Dialogs.toast(ctx, "没有需要清理的 ape 转码缓存")
+            return
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("清理 ape 转码缓存")
+            .setMessage(
+                String.format(java.util.Locale.US, "当前占用 %.1fMB。\n", mb) +
+                    "清掉之后，下次播放 .ape 会重新转一次（一首歌几秒到几十秒）。"
+            )
+            .setPositiveButton("清理") { _, _ ->
+                if (cc.fornow.music.data.ApeCache.clear(ctx)) {
+                    applyWaveLabels()
+                    Dialogs.toast(ctx, "已清理")
+                } else {
+                    Dialogs.toast(ctx, "正在转码，等这首转完再清理")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun cycleCrossfade() {
