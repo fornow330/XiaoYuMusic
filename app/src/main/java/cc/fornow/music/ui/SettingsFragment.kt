@@ -189,6 +189,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 (activity as? MainActivity)?.requestMusicPermission()
             }
         }
+        view.findViewById<View>(R.id.btnAllFiles).setOnClickListener { askAllFiles() }
         view.findViewById<View>(R.id.btnNotifSelfCheck).setOnClickListener {
             Dialogs.notifSelfCheck(requireActivity() as AppCompatActivity)
         }
@@ -636,6 +637,53 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     }
 
     /**
+     * 「所有文件访问」：Android 11 起 File API 读不到共享存储里的非媒体文件，
+     * 同目录的 .lrc 歌词因此整套失效（联网搜不到的小众/翻唱歌，本地往往本来就有词）。
+     * 授权后 LocalLrc 的 File.list 才能生效，文件夹页也才列得出目录。
+     */
+    private fun askAllFiles() {
+        val ctx = requireContext()
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            Dialogs.toast(ctx, "本机系统不需要这个授权，同目录 .lrc 可以直接读")
+            return
+        }
+        if (android.os.Environment.isExternalStorageManager()) {
+            Dialogs.toast(ctx, "已授权：同目录 .lrc 歌词与文件夹列表都能读了")
+            return
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("授予「所有文件访问」")
+            .setMessage(
+                "Android 11 起，本应用只能通过媒体库读到歌，读不到同目录下的 .lrc 歌词，" +
+                    "文件夹页也列不出目录。\n\n" +
+                    "授权后：本地同名歌词会自动生效（联网搜不到的小众、翻唱、现场版往往本地本来就有词），" +
+                    "文件夹筛选也能正常工作。\n\n" +
+                    "不授权不影响播放、联网歌词等其它功能。授权在系统设置里随时可以收回。"
+            )
+            .setPositiveButton("去授权") { _, _ ->
+                val ok = runCatching {
+                    startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            android.net.Uri.parse("package:" + ctx.packageName)
+                        )
+                    )
+                }.isSuccess
+                if (!ok) {
+                    runCatching {
+                        startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
+                            )
+                        )
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /**
      * ape 转出来的 m4a 存在应用私有目录，一首歌几 MB。听得多时会一直涨，
      * 这里让用户能看到占用、能一键清掉（下次播到再自动重转）。
      */
@@ -744,6 +792,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             collectInfo.text = "收藏 ${cc.fornow.music.data.Collect.favoritesCount()} 首 · " +
                 "播放列表 ${names.size} 个" +
                 if (names.isEmpty()) "" else "（${names.joinToString("、")}）"
+        }
+        runCatching {
+            val ok = android.os.Build.VERSION.SDK_INT < 30 ||
+                android.os.Environment.isExternalStorageManager()
+            requireView().findViewById<TextView>(R.id.btnAllFiles).text =
+                if (ok) "所有文件访问：已授权" else "所有文件访问：未授权"
         }
         if (::soundInfo.isInitialized) {
             val s2 = App.settings

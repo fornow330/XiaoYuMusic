@@ -47,6 +47,19 @@
                 android:text="检查权限" />
         </LinearLayout>
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnAllFiles"
+                style="@style/SettingsButton"
+                android:tag="accent_text"
+                android:layout_marginTop="8dp"
+                android:text="所有文件访问：未授权" />
+        </LinearLayout>
+
         <TextView
             style="@style/SettingsHeader"
             android:tag="accent_text"

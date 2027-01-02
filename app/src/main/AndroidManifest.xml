@@ -13,6 +13,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Android 11 起共享存储里的**非媒体文件**用 File API 是读不到的：READ_MEDIA_AUDIO
+         只放行媒体文件。不授权时「同目录同名 .lrc 歌词」整套失效（File.list 直接返回 null），
+         文件夹页也列不出目录。这是可选提升，不授权仍可用（走联网歌词）。
+         只由用户手动在系统设置里授予，App 内不做强制申请。 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- 拾音波形（Visualizer）需要：只读本机播放输出的波形，不上传、不录音存档 -->
     <!-- Android 10 及以下把标签写回 MP3 文件需要它；11 及以上走 MediaStore 写请求。
          以前写的是 maxSdkVersion=28，但代码在 SDK<30 时都会申请这个权限，
